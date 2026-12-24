@@ -61,10 +61,12 @@ input:focus,select:focus{outline:2px solid #0e7c6633;border-color:#0e7c66}
 .tot{font-size:16px;font-weight:700}
 .empty{color:#8a97a3;text-align:center;padding:26px}
 tr.clickable{cursor:pointer}tr.clickable:hover td{background:#f0f7f4}
-.advgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-bottom:14px}
-.advcard{background:#fff;border:1px solid #d5dde4;border-radius:14px;padding:13px;text-align:right;cursor:pointer;color:#33414f}
-.advcard:hover{border-color:#0e7c66}.advcard.on{background:#e6f2ef;border-color:#0e7c66;color:#0e7c66;font-weight:700}
-.advcard small{display:block;color:#7a8794;font-weight:400;margin-top:4px;line-height:1.5}
+.dd{position:relative;display:inline-block}
+.dd-menu{position:absolute;top:calc(100% + 6px);inset-inline-start:0;background:#fff;border:1px solid #d5dde4;border-radius:12px;box-shadow:0 10px 28px #1c27331f;min-width:250px;max-width:88vw;z-index:40;padding:6px;display:none}
+.dd.open .dd-menu{display:block}
+.dd-menu button{display:block;width:100%;text-align:right;background:none;border:0;padding:9px 12px;border-radius:8px;cursor:pointer;font-size:14px;color:#33414f;white-space:nowrap}
+.dd-menu button:hover{background:#f0f7f4}
+.dd-menu button.on{background:#e6f2ef;color:#0e7c66;font-weight:700}
 @media(max-width:760px){nav{width:64px}nav button span{display:none}main{padding:13px}.grid2{grid-template-columns:1fr}}
 
 .list-tools{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 11px}
@@ -90,7 +92,7 @@ th .sort-arrow{font-size:10px;color:#0e7c66}
 <div class="layout"><nav id="nav"></nav><main id="main"></main></div>
 <div id="login" style="position:fixed;inset:0;background:#f6f7f9;z-index:50;display:none;align-items:center;justify-content:center;padding:16px">
  <div style="background:#fff;border:1px solid #e3e8ee;border-radius:18px;padding:28px;width:100%;max-width:380px">
-  <h2 style="margin:0 0 6px;text-align:center">نظام إدارة الأعمال</h2><div style="text-align:center;color:#7a8794;font-size:13px;margin-bottom:18px">تسجيل الدخول إلى حساب المنشأة</div>
+  <h2 style="margin:0 0 6px;text-align:center">نظام إدارة الأعمال</h2>
   <div class="f"><label>كود المنشأة</label><input id="lc" placeholder="مثال: main" dir="ltr" style="text-align:left" autocomplete="organization"></div>
   <div class="f"><label>اسم المستخدم</label><input id="lu" placeholder="اسم المستخدم" dir="ltr" style="text-align:left" autocomplete="username"></div>
   <div class="f"><label>كلمة المرور</label><input id="lp" type="password" autocomplete="current-password" onkeydown="if(event.key==='Enter')doLogin()"></div>
@@ -1663,7 +1665,7 @@ function vAcc(){
   ["chart","دليل الحسابات"],["analytic","الحسابات التحليلية"],["tax","الضريبة"],["reports","التقارير"],["advanced","الأدوات المتقدمة"]];
  if(isAdminUser())tabs.push(["settings","إعدادات المحاسبة"]);
  $("#main").innerHTML=`<h2>المحاسبة</h2>
- <div class="bar">${tabs.map(([k,t])=>`<button class="btn ${accTab===k?"":"sec"} sm" onclick="accTab='${k}';render()">${t}</button>`).join("")}</div>
+ ${tabBar("acc",tabs,accTab)}
  <div id="accBody"></div>`;
  ({dash:accDash,invoices:()=>accDocs("sales"),bills:()=>accDocs("purch"),payments:accPayments,
    entries:accEntries,bank:accBank,chart:accChart,analytic:accAnalytic,tax:accTax,reports:accReports,advanced:()=>advView("acc","accBody"),settings:()=>{$("#accBody").innerHTML=moduleSettingsPanel("acc");}}[accTab]||accDash)();
@@ -1801,8 +1803,7 @@ function exportPayments(){
 function delPayment(id){const p=S.payments.find(x=>x.id===id);if(p)singleDelete("payments",id,"الدفعة "+p.no,true);}
 function accEntries(){
  $("#accBody").innerHTML=`<div class="panel"><div class="bar"><h3 style="margin:0">التحكم في حذف القيود</h3><div class="sp"></div>
- <label><input type="checkbox" ${S.journalSettings&&S.journalSettings.allowDeletePosted?"checked":""} onchange="toggleJournalDelete(this.checked)"> السماح بحذف القيود المرحّلة</label></div>
- <div style="color:#7a8794;font-size:13px">الحذف يحتاج سببًا ويُسجل في سجل التدقيق. الفترة المقفلة تمنع الحذف دائمًا. البديل المحاسبي الأسلم للمرحّل هو قيد عكسي.</div></div>
+ <label><input type="checkbox" ${S.journalSettings&&S.journalSettings.allowDeletePosted?"checked":""} onchange="toggleJournalDelete(this.checked)"> السماح بحذف القيود المرحّلة</label></div></div>
  <div class="panel"><div class="bar"><h3 style="margin:0">القيود اليومية</h3><div class="sp"></div>
  ${bulkBar("journals")}
  <button class="btn sec sm" onclick="exportJournals()">تصدير Excel</button>
@@ -2012,7 +2013,6 @@ function accAnalytic(){
  ${bulkBar("analytic")}
  <button class="btn sec sm" onclick="exportAnalytic()">تصدير Excel</button>
  <button class="btn sm" onclick="editAnalytic()">+ تحليلي</button></div>
- <div style="color:#7a8794;font-size:13px;margin-bottom:10px">مراكز تكلفة/مشاريع مستقلة عن دليل الحسابات، تُربط بسطور القيود لتحليل الإيرادات والمصروفات.</div>
  ${tbl([chkHead("analytic"),"الحساب التحليلي","مدين","دائن","الرصيد"],
   S.analytic.map(a=>{const b=bal[a.id]||{dr:0,cr:0};
    return `<tr${rowOpen(`viewAnalytic('${a.id}')`)}><td>${delChk("analytic",a.id)}</td><td>${esc(a.name)}</td>
@@ -2068,7 +2068,67 @@ function accTax(){
 function exportVat(){const v=vatReport(S);
  csvExport("تقرير الضريبة",["البند","الوعاء","الضريبة"],
   [["مبيعات",v.outputBase,v.output],["مشتريات",v.inputBase,v.input],["الصافي المستحق","",v.net]]);}
-/* ---------- module reports: Odoo-style report types ---------- */
+/* ---------- one-level navigation: dropdowns from module tabs ---------- */
+const REPORT_MENUS={
+ acc:[["tb","ميزان المراجعة"],["gl","دفتر الأستاذ"],["pl","قائمة الدخل"],
+  ["bs","الميزانية العمومية"],["equity","قائمة التغير في حقوق الملكية"],
+  ["cf","قائمة التدفقات النقدية"],["partner","كشف شريك"],["aging","أعمار الديون"]],
+ sales:[["customer","المبيعات حسب العميل"],["product","المبيعات حسب المنتج"],
+  ["salesperson","المبيعات حسب المندوب"],["month","المبيعات حسب الشهر"],
+  ["marginProduct","الهامش حسب المنتج"],["marginCustomer","الهامش حسب العميل"],
+  ["marginOrder","الهامش حسب الأمر"]],
+ purch:[["vendor","المشتريات حسب المورد"],["product","المشتريات حسب المنتج"],
+  ["month","المشتريات حسب الشهر"],["performance","أداء الموردين"]],
+ inv:[["valuation","تقييم المخزون"],["location","المخزون حسب الموقع"],
+  ["moves","حركات المخزون"],["low","أصناف منخفضة"],
+  ["expiry","قرب انتهاء الصلاحية"],["aging","تقادم المخزون"]],
+ hr:[["headcount","الموظفون حسب القسم"],["payroll","ملخص مسيرات الرواتب"],
+  ["attendance","ملخص الحضور"],["leave","طلبات الإجازة"],
+  ["expiry","انتهاء المستندات"],["endService","مكافأة نهاية الخدمة"]],
+ pos:[["day","المبيعات اليومية"],["product","المبيعات حسب المنتج"],
+  ["payment","حسب طريقة الدفع"],["cashier","حسب الكاشير"],["session","حسب الجلسة"]],
+ mfg:[["production","الإنتاج حسب المنتج"],["consumption","استهلاك المكونات"],
+  ["cost","تكلفة أوامر التصنيع"],["wip","إنتاج تحت التشغيل WIP"]]};
+function toggleDD(btn){
+ const dd=btn.closest(".dd"),was=dd.classList.contains("open");
+ document.querySelectorAll(".dd.open").forEach(d=>d.classList.remove("open"));
+ if(!was)dd.classList.add("open");}
+document.addEventListener("click",e=>{
+ if(!e.target.closest(".dd"))document.querySelectorAll(".dd.open").forEach(d=>d.classList.remove("open"));});
+function pickMenu(mod,kind,key){
+ if(kind==="reports"){
+  if(mod==="acc"){accTab="reports";repKind=key;}
+  else{repSel[mod]=key;
+   if(mod==="inv")invTab="reports";else if(mod==="sales")salesTab="analysis";
+   else if(mod==="purch")purchTab="analysis";else if(mod==="hr")hrTab="reports";
+   else if(mod==="pos")posTab="reports";else if(mod==="mfg")mfgTab="reports";}
+ }else{
+  advGroup[mod]=key;
+  if(mod==="acc")accTab="advanced";else if(mod==="inv")invTab="advanced";
+  else if(mod==="sales")salesTab="advanced";else if(mod==="purch")purchTab="advanced";
+  else if(mod==="hr")hrTab="advanced";}
+ render();}
+function tabBar(mod,tabs,cur){
+ return `<div class="bar">${tabs.map(([k,t])=>{
+  if(k==="reports"||k==="analysis"){
+   const sel=mod==="acc"?repKind:repSel[mod];
+   return `<span class="dd"><button class="btn ${cur===k?"":"sec"} sm" onclick="toggleDD(this)">${t} ▾</button>
+    <span class="dd-menu">${(REPORT_MENUS[mod]||[]).map(([rk,rt])=>
+     `<button class="${cur===k&&sel===rk?"on":""}" onclick="pickMenu('${mod}','reports','${rk}')">${rt}</button>`).join("")}</span></span>`;}
+  if(k==="advanced"){
+   const groups=advGroups(mod);
+   return `<span class="dd"><button class="btn ${cur===k?"":"sec"} sm" onclick="toggleDD(this)">${t} ▾</button>
+    <span class="dd-menu">${groups.map(g=>
+     `<button class="${cur===k&&advGroup[mod]===g[0]?"on":""}" onclick="pickMenu('${mod}','advanced','${g[0]}')">${g[1]}</button>`).join("")}</span></span>`;}
+  return `<button class="btn ${cur===k?"":"sec"} sm" onclick="pickTab('${mod}','${k}')">${t}</button>`;
+ }).join("")}</div>`;}
+function pickTab(mod,k){
+ if(mod==="acc")accTab=k;else if(mod==="inv")invTab=k;
+ else if(mod==="sales")salesTab=k;else if(mod==="purch")purchTab=k;
+ else if(mod==="hr")hrTab=k;else if(mod==="pos")posTab=k;
+ else if(mod==="mfg")mfgTab=k;
+ render();}
+/* ---------- module reports ---------- */
 let repSel={sales:"customer",purch:"vendor",inv:"valuation",mfg:"production",pos:"day",hr:"headcount"};
 let CUR_REP=null;
 function exportCurReport(){if(CUR_REP)csvExport(CUR_REP.t,CUR_REP.head,CUR_REP.rows);}
@@ -2078,11 +2138,6 @@ function moduleReports(bodyId,mod,defs,extra){
  if(!defs[repSel[mod]])repSel[mod]=keys[0];
  const sel=repSel[mod],d=defs[sel];CUR_REP=d;
  $("#"+bodyId).innerHTML=`
- <div class="cards">${keys.map(k=>`
-  <div class="card" style="cursor:pointer;${k===sel?"outline:2px solid #0e7c66":""}" onclick="repSel['${mod}']='${k}';render()">
-   <div class="t" style="font-weight:700;color:#1c2733">${esc(defs[k].t)}</div>
-   <div style="color:#7a8794;font-size:13px;margin-top:4px">${esc(defs[k].d||"")}</div>
-  </div>`).join("")}</div>
  ${extra||""}
  <div class="panel"><div class="bar"><h3 style="margin:0">${esc(d.t)}</h3><div class="sp"></div>
   <button class="btn sec sm" onclick="printCurReport()">طباعة</button>
@@ -2091,12 +2146,8 @@ function moduleReports(bodyId,mod,defs,extra){
  </div>`;
 }
 function accReports(){
- const kinds=[["tb","ميزان المراجعة"],["gl","دفتر الأستاذ"],["pl","قائمة الدخل"],
-  ["bs","الميزانية العمومية"],["equity","قائمة التغير في حقوق الملكية"],
-  ["cf","قائمة التدفقات النقدية"],["partner","كشف شريك"],["aging","أعمار الديون"]];
  $("#accBody").innerHTML=`
- <div class="bar">${kinds.map(([k,t])=>`<button class="btn ${repKind===k?"":"sec"} sm" onclick="repKind='${k}';render()">${t}</button>`).join("")}
- <div class="sp"></div>
+ <div class="bar"><div class="sp"></div>
  <label style="font-size:13px;color:#5b6a77">قفل الفترة حتى</label>
  <input type="date" id="lock_date" value="${S.lockDate||""}">
  <button class="btn sec sm" onclick="S.lockDate=document.getElementById('lock_date').value;save();render();alert(S.lockDate?'تم قفل الفترة حتى '+S.lockDate:'تم فتح الفترة')">تطبيق القفل</button>
@@ -2262,7 +2313,6 @@ function repEquity(){
  <button class="btn sec sm" onclick="exportEquity()">تصدير Excel</button></div>
  ${tbl(["البند","المبلغ"],rows.map(r=>`<tr${r.tot?' class="tot"':""}><td>${esc(r.cells[0])}</td>
   <td class="num">${fmt(r.cells[1])}</td></tr>`))}
- <div style="color:#5b6a77;font-size:13px;margin-top:8px">منذ بداية التشغيل حتى اليوم، ومطابقة لإجمالي حقوق الملكية وأرباح الفترة في الميزانية العمومية.</div>
  </div>`;
 }
 function exportEquity(){
@@ -2292,7 +2342,6 @@ function repCashFlow(){
  <button class="btn sec sm" onclick="exportCashFlow()">تصدير Excel</button></div>
  ${tbl(["البند","المبلغ"],rows.map(r=>`<tr${r.tot?' class="tot"':""}><td>${esc(r.cells[0])}</td>
   <td class="num">${r.cells[1]===""?"":fmt(r.cells[1])}</td></tr>`))}
- <div style="color:#5b6a77;font-size:13px;margin-top:8px">بالطريقة المباشرة من القيود المرحّلة المؤثرة على الصندوق والبنك منذ بداية التشغيل: التشغيلية من الإيرادات والمصروفات والعملاء والموردين والمخزون، والاستثمارية من الأصول الثابتة (حسابات 12xx فأعلى)، والتمويلية من رأس المال والقروض.</div>
  </div>`;
 }
 function exportCashFlow(){
@@ -2352,7 +2401,7 @@ function vInv(){
   ["reorder","إعادة الطلب"],["locations","المستودعات والمواقع"],["reports","التقارير"],["advanced","الأدوات المتقدمة"]];
  if(isAdminUser())tabs.push(["settings","إعدادات المخزون"]);
  $ ("#main").innerHTML=`<h2>المخزون</h2>
- <div class="bar">${tabs.map(([k,t])=>`<button class="btn ${invTab===k?"":"sec"} sm" onclick="invTab='${k}';render()">${t}</button>`).join("")}</div>
+ ${tabBar("inv",tabs,invTab)}
  <div id="invBody"></div>`;
  ({dash:invDash,products:invProducts,ops:invOps,count:invCount,reorder:invReorder,
    locations:invLocations,reports:invReports,advanced:()=>advView("inv","invBody"),settings:()=>{$("#invBody").innerHTML=moduleSettingsPanel("inv");}}[invTab]||invDash)();
@@ -2817,23 +2866,23 @@ function invReports(){
    <option value="fifo" ${S.invSettings.valuation==="fifo"?"selected":""}>FIFO</option></select>
   <div class="sp"></div><span class="tot">الإجمالي: ${fmt(val.total)} ${cur()} · تكلفة المنصرف التراكمية: ${fmt(val.cogs)} ${cur()}</span></div></div>`:"";
  moduleReports("invBody","inv",{
-  valuation:{t:"تقييم المخزون",d:"قيمة الرصيد الحالي بطريقة التقييم المختارة",
+  valuation:{t:"تقييم المخزون",
    head:["المنتج","الكمية","تكلفة الوحدة","القيمة"],
    rows:val.rows.map(r=>[itemOf(r.item).name,r.qty,r.unitCost,r.value])},
-  location:{t:"المخزون حسب الموقع",d:"الأرصدة موزعة على المستودعات والمواقع",
+  location:{t:"المخزون حسب الموقع",
    head:["المنتج","الموقع","الكمية"],
    rows:byLoc.filter(r=>r.qty!==0).map(r=>[itemOf(r.item).name,locName(r.location),r.qty])},
-  moves:{t:"حركات المخزون",d:"كل الحركات: استلام وتسليم وتحويل وتسوية وإتلاف",
+  moves:{t:"حركات المخزون",
    head:["التاريخ","المرجع","النوع","المنتج","من","إلى","الكمية","التكلفة","لوت/سيريال","الانتهاء"],
    rows:S.movements.slice().reverse().map(m=>[m.date,m.ref||"",OP_TYPES[m.opType]||m.type||"",
     itemOf(m.item).name,locName(m.fromLoc),locName(m.toLoc),m.qty,m.cost||0,m.lot||"",m.expiry||""])},
-  low:{t:"أصناف منخفضة",d:"أصناف عند حد التنبيه أو تحته",
+  low:{t:"أصناف منخفضة",
    head:["المنتج","الرصيد","الحد الأدنى"],
    rows:low.map(i=>[i.name,stockOf(S,i.id),+i.minQty||+i.alert||0])},
-  expiry:{t:"قرب انتهاء الصلاحية",d:"لوتات تنتهي خلال فترة التنبيه",
+  expiry:{t:"قرب انتهاء الصلاحية",
    head:["المنتج","اللوت","الموقع","الكمية","الانتهاء","الأيام المتبقية"],
    rows:exp.map(r=>[itemOf(r.item).name,r.lot||"—",locName(r.location),r.qty,r.expiry,r.daysLeft])},
-  aging:{t:"تقادم المخزون",d:"عمر الرصيد منذ آخر وارد",
+  aging:{t:"تقادم المخزون",
    head:["المنتج","الكمية","آخر وارد","العمر (يوم)","الفئة","القيمة"],rows:aging}
  },extra);
 }
@@ -2869,7 +2918,7 @@ function vPurch(){
   ["agreements","اتفاقيات الشراء"],["analysis","التقارير"],["advanced","الأدوات المتقدمة"]];
  if(isAdminUser())tabs.push(["settings","إعدادات المشتريات"]);
  $("#main").innerHTML=`<h2>المشتريات</h2>
- <div class="bar">${tabs.map(([k,t])=>`<button class="btn ${purchTab===k?"":"sec"} sm" onclick="purchTab='${k}';render()">${t}</button>`).join("")}</div>
+ ${tabBar("purch",tabs,purchTab)}
  <div id="purchBody"></div>`;
  ({dash:purchDash,orders:purchOrders,vendors:purchVendors,agreements:purchAgreements,analysis:purchAnalysis,advanced:()=>advView("purch","purchBody"),settings:()=>{$("#purchBody").innerHTML=moduleSettingsPanel("purch");}}[purchTab]||purchDash)();
 }
@@ -3195,16 +3244,16 @@ function rfqFromAgreement(id){
 function purchAnalysis(){
  const an=purchaseAnalysis(S),perf=vendorPerformance(S);
  moduleReports("purchBody","purch",{
-  vendor:{t:"المشتريات حسب المورد",d:"قيمة أوامر الشراء المؤكدة قبل الضريبة",
+  vendor:{t:"المشتريات حسب المورد",
    head:["المورد","القيمة قبل الضريبة"],
    rows:an.byVendor.map(r=>[vendorOf(r.key).name,r.value])},
-  product:{t:"المشتريات حسب المنتج",d:"قيمة المشتريات لكل منتج قبل الضريبة",
+  product:{t:"المشتريات حسب المنتج",
    head:["المنتج","القيمة قبل الضريبة"],
    rows:an.byProduct.map(r=>[itemOf(r.key).name,r.value])},
-  month:{t:"المشتريات حسب الشهر",d:"تطور المشتريات شهريًا قبل الضريبة",
+  month:{t:"المشتريات حسب الشهر",
    head:["الشهر","القيمة قبل الضريبة"],
    rows:an.byMonth.map(r=>[r.key,r.value])},
-  performance:{t:"أداء الموردين",d:"الالتزام بالموعد والتأخير وفروق الأسعار",
+  performance:{t:"أداء الموردين",
    head:["المورد","أوامر","القيمة","تسليم في الموعد %","متوسط تأخير (أيام)","فرق السعر عن التكلفة %"],
    rows:perf.map(m=>[vendorOf(m.vendor).name,m.orders,m.value,
     m.onTimePct===null?"—":m.onTimePct,m.avgDelayDays===null?"—":m.avgDelayDays,
@@ -3261,7 +3310,7 @@ function vSales(){
  const tabs=[["dash","لوحة المبيعات"],["orders","عروض وأوامر البيع"],["customers","العملاء وقوائم الأسعار"],["analysis","التقارير"],["advanced","الأدوات المتقدمة"]];
  if(isAdminUser())tabs.push(["settings","إعدادات المبيعات"]);
  $("#main").innerHTML=`<h2>المبيعات</h2>
- <div class="bar">${tabs.map(([k,t])=>`<button class="btn ${salesTab===k?"":"sec"} sm" onclick="salesTab='${k}';render()">${t}</button>`).join("")}</div>
+ ${tabBar("sales",tabs,salesTab)}
  <div id="salesBody"></div>`;
  ({dash:salesDash,orders:salesOrders,customers:salesCustomers,analysis:salesAnalysisView,advanced:()=>advView("sales","salesBody"),settings:()=>{$("#salesBody").innerHTML=moduleSettingsPanel("sales");}}[salesTab]||salesDash)();
 }
@@ -3650,25 +3699,25 @@ function salesAnalysisView(){
    <div style="color:#7a8794;font-size:13px">${mg.marginPct}%</div></div></div>`;
  const mh=["الإيراد","التكلفة","الهامش","الهامش %"];
  moduleReports("salesBody","sales",{
-  customer:{t:"المبيعات حسب العميل",d:"قيمة أوامر البيع المؤكدة قبل الضريبة",
+  customer:{t:"المبيعات حسب العميل",
    head:["العميل","القيمة قبل الضريبة"],
    rows:an.byCustomer.map(r=>[customerOf(r.key).name,r.value])},
-  product:{t:"المبيعات حسب المنتج",d:"قيمة المبيعات لكل منتج قبل الضريبة",
+  product:{t:"المبيعات حسب المنتج",
    head:["المنتج","القيمة قبل الضريبة"],
    rows:an.byProduct.map(r=>[itemOf(r.key).name,r.value])},
-  salesperson:{t:"المبيعات حسب المندوب",d:"أداء مناديب المبيعات قبل الضريبة",
+  salesperson:{t:"المبيعات حسب المندوب",
    head:["المندوب","القيمة قبل الضريبة"],
    rows:an.bySalesperson.map(r=>[r.key,r.value])},
-  month:{t:"المبيعات حسب الشهر",d:"تطور المبيعات شهريًا قبل الضريبة",
+  month:{t:"المبيعات حسب الشهر",
    head:["الشهر","القيمة قبل الضريبة"],
    rows:an.byMonth.map(r=>[r.key,r.value])},
-  marginProduct:{t:"الهامش حسب المنتج",d:"إيراد وتكلفة وهامش كل منتج",
+  marginProduct:{t:"الهامش حسب المنتج",
    head:["المنتج",...mh],
    rows:mg.byProduct.map(r=>[itemOf(r.key).name,r.revenue,r.cost,r.margin,r.marginPct])},
-  marginCustomer:{t:"الهامش حسب العميل",d:"ربحية كل عميل",
+  marginCustomer:{t:"الهامش حسب العميل",
    head:["العميل",...mh],
    rows:mg.byCustomer.map(r=>[customerOf(r.key).name,r.revenue,r.cost,r.margin,r.marginPct])},
-  marginOrder:{t:"الهامش حسب الأمر",d:"ربحية كل أمر بيع",
+  marginOrder:{t:"الهامش حسب الأمر",
    head:["الأمر","العميل",...mh],
    rows:mg.byOrder.map(r=>[r.key,customerOf(r.customer).name,r.revenue,r.cost,r.margin,r.marginPct])}
  },extra);
@@ -3903,7 +3952,7 @@ const HR_TABS=[["dash","نظرة عامة"],["employees","الموظفون"],["a
 function vHr(){initHrMonth();
  const tabs=isAdminUser()?[...HR_TABS,["settings","إعدادات الموارد البشرية"]]:HR_TABS;
  $("#main").innerHTML=`<h2>الموارد البشرية</h2>
- <div class="bar">${tabs.map(([k,t])=>`<button class="btn ${hrTab===k?"":"sec"} sm" onclick="hrTab='${k}';render()">${t}</button>`).join("")}</div>
+ ${tabBar("hr",tabs,hrTab)}
  <div id="hrBody"></div>`;
  ({dash:hrDash,employees:hrEmployees,attendance:hrAttendance,leave:hrLeave,payroll:hrPayroll,loans:hrLoans,reports:hrReports,advanced:()=>advView("hr","hrBody"),settings:hrSettingsView}[hrTab]||hrDash)();
 }
@@ -4222,26 +4271,26 @@ function hrReports(){
  const extra=repSel.hr==="attendance"?`<div class="panel"><div class="bar"><h3 style="margin:0">شهر الحضور</h3>
   <input type="month" value="${hrMonth}" onchange="hrMonth=this.value;render()"></div></div>`:"";
  moduleReports("hrBody","hr",{
-  headcount:{t:"الموظفون حسب القسم",d:"توزيع الموظفين النشطين على الأقسام",
+  headcount:{t:"الموظفون حسب القسم",
    head:["القسم","العدد"],
    rows:headcountByDept(S).map(r=>[deptName(r.department),r.count])},
-  payroll:{t:"ملخص مسيرات الرواتب",d:"إجمالي وصافي وتكلفة الشركة لكل مسير",
+  payroll:{t:"ملخص مسيرات الرواتب",
    head:["الشهر","إجمالي","تأمينات موظف","تأمينات شركة","صافي","تكلفة الشركة","الحالة"],
    rows:S.payrollRuns.map(r=>{const t=payrollTotals(r.lines);
     return[r.month,t.gross,t.gosiEmp,t.gosiEmployer,t.net,t.employerCost,r.state];})},
-  attendance:{t:"ملخص الحضور",d:"حضور وغياب وساعات وتأخير وإضافي للشهر المختار",
+  attendance:{t:"ملخص الحضور",
    head:["الموظف","أيام حضور","غياب","ساعات","تأخير (دقيقة)","إضافي (ساعة)"],
    rows:S.employees.filter(e=>e.active!==false).map(e=>{const a=attendanceSummary(S,e.id,hrMonth);
     return[e.name,a.days,a.absent,a.hours,a.lateMin,a.overtimeHours];})},
-  leave:{t:"طلبات الإجازة",d:"كل طلبات الإجازة وحالاتها",
+  leave:{t:"طلبات الإجازة",
    head:["الموظف","النوع","من","إلى","أيام","الحالة"],
    rows:S.leaveRequests.slice().reverse().map(r=>[empOf(r.employee).name,
     (S.leaveTypes.find(t=>t.id===r.type)||{}).name||"—",r.from,r.to,r.days,
     r.state==="approved"?"معتمدة":r.state==="refused"?"مرفوضة":"بانتظار الاعتماد"])},
-  expiry:{t:"انتهاء المستندات",d:"إقامات وجوازات وشهادات صحية قرب الانتهاء",
+  expiry:{t:"انتهاء المستندات",
    head:["الموظف","المستند","الانتهاء","الأيام المتبقية"],
    rows:alerts.map(a=>[a.name,a.doc,a.date,a.daysLeft])},
-  endService:{t:"مكافأة نهاية الخدمة",d:"تقدير مبسط قبل نسب الاستقالة — راجعه مع نظام العمل",
+  endService:{t:"مكافأة نهاية الخدمة",
    head:["الموظف","سنوات الخدمة","الأجر الشامل","التقدير"],
    rows:S.employees.filter(e=>e.active!==false).map(e=>{const x=endOfService(S,e,today());
     return[e.name,x.years,x.wage,x.amount];})}
@@ -4261,8 +4310,6 @@ function hrSettingsView(){const _hrPanel=moduleSettingsPanel("hr");
  <div class="f"><label>ساعات الدوام اليومية</label><input id="hs_hours" type="number" step="0.5" value="${c.standardHours}"></div>
  <div class="f"><label>معامل العمل الإضافي</label><input id="hs_ot" type="number" step="0.1" value="${c.overtimeMultiplier}"></div>
  <div class="f"><label>أيام الشهر لحساب اليومية</label><input id="hs_days" type="number" value="${c.workDaysPerMonth}"></div></div>
- <div style="color:#7a8794;font-size:13px;margin-bottom:12px">أنواع الإجازات وأيامها تُدار من تبويب الإجازات، وتنعكس فورًا على الأرصدة والرواتب.</div>
- <div style="color:#a35b06;font-size:13px;margin-bottom:12px">النسب الافتراضية 9.75% موظف و11.75% شركة للسعودي الخاضع، وقاعدة الاشتراك هنا الأساسي + بدل السكن. تحقق من النسب والحدود الحالية في التأمينات الاجتماعية قبل الاعتماد، فهي تختلف بالجنسية ونوع الاشتراك.</div>
  <button class="btn" onclick="saveHrSettings()">حفظ</button></div>`;
 }
 function saveHrSettings(){
@@ -4304,8 +4351,7 @@ async function loadCompanies(){
     <option value="demo">بيانات تجريبية</option>
     <option value="empty">فارغة — دليل حسابات ومستودع فقط</option></select></div>
   </div>
-  <button class="btn" onclick="createCompany()">إنشاء منشأة</button>
-  <div style="color:#7a8794;font-size:13px;margin-top:10px">كل منشأة بياناتها ومستخدموها وإعداداتها معزولة تمامًا. مستخدمو المنشأة يسجلون دخول بكودها، أو بصيغة اسم المستخدم@الكود.</div>`;}
+  <button class="btn" onclick="createCompany()">إنشاء منشأة</button>`;}
 async function companyApi(body){
  const r=await fetch("/api/companies",{method:"POST",
   headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
@@ -4334,7 +4380,7 @@ function editCompany(cid){
    <div class="f"><label>اسم المنشأة</label><input id="ce_name" value="${esc(c.name)}"></div>
    <div class="f"><label>كود المنشأة (كود تسجيل الدخول)</label>
     <input id="ce_code" dir="ltr" value="${esc(c.code)}" ${isDef?"disabled":""}>
-    ${isDef?'<div style="color:#7a8794;font-size:12px">كود المنشأة الافتراضية محمي ولا يمكن تغييره.</div>':""}</div>
+    </div>
    <div class="f"><label>الحالة</label><select id="ce_active" ${isDef?"disabled":""}>
     <option value="1" ${c.active?"selected":""}>نشطة</option>
     <option value="0" ${!c.active?"selected":""}>موقوفة</option></select></div>
@@ -4364,17 +4410,24 @@ async function saveCompanyEdit(){
 function auditLogPanel(){
  return `<div class="panel"><div class="bar"><h3 style="margin:0">سجل تدقيق الحذف والعكس — مراجعة المدير للتعديلات</h3><div class="sp"></div>
  <button class="btn sec sm" onclick="exportAudit()">تصدير Excel</button></div>
- <div style="color:#7a8794;font-size:13px;margin-bottom:10px">كل حذف أو عكس أو تصفير من أي شاشة مسجل هنا بالمستخدم والسبب، لمراجعة مدير المنشأة.</div>
  ${tbl(["الوقت","المستخدم","الإجراء","المرجع","البيان","مدين","دائن","السبب"],
   (S.auditLog||[]).slice().reverse().map(a=>`<tr><td>${esc(a.at)}</td><td>${esc(a.user)}</td><td>${esc(a.action)}</td>
   <td>${esc(a.ref||"")} ${esc(a.date||"")}</td><td>${esc(a.desc||"")}</td>
   <td class="num">${fmt(a.debit)}</td><td class="num">${fmt(a.credit)}</td><td>${esc(a.reason||"")}</td></tr>`))}
  </div>`;
 }
+let setTab="general";
 function vSet(){
  const g=gs(),isAdmin=ME&&(ME.super||ME.role==="admin"),isSuper=ME&&ME.super;
+ const setTabs=[["general","الإعدادات العامة"],
+  ...(isSuper?[["companies","المنشآت"]]:[]),
+  ...(isAdmin?[["audit","مراجعة المدير للتعديلات"],["users","المستخدمون والصلاحيات"]]:[]),
+  ["data","البيانات"],
+  ...(isAdmin?[["danger","تصفير النظام"]]:[])];
+ if(!setTabs.some(([k])=>k===setTab))setTab="general";
  $("#main").innerHTML=`<h2>الإعدادات</h2>
- <div class="panel"><h3>الإعدادات العامة</h3>
+ <div class="bar">${setTabs.map(([k,t])=>`<button class="btn ${setTab===k?"":"sec"} sm" onclick="setTab='${k}';render()">${t}</button>`).join("")}</div>
+ <div class="panel" data-set="general"><h3>الإعدادات العامة</h3>
  <div class="grid2">
   <div class="f"><label>اسم الشركة</label><input id="c_name" value="${esc(S.company.name)}"></div>
   <div class="f"><label>شعار نصي (يظهر في الطباعة)</label><input id="c_logo" value="${esc(S.company.logoText||"")}"></div>
@@ -4397,17 +4450,16 @@ function vSet(){
   <textarea id="g_terms" rows="3">${esc(g.invoiceTerms||"")}</textarea></div>
  <button class="btn" onclick="saveCompany()">حفظ الإعدادات</button></div>
 
- ${isSuper?`<div class="panel"><h3>المنشآت</h3><div id="companiesBox">جارٍ التحميل…</div></div>`:""}
- ${isAdmin?auditLogPanel():""}
- ${isAdmin?`<div class="panel"><h3>المستخدمون والصلاحيات — ${esc(ME.company?ME.company.name:"")}</h3><div id="usersBox">جارٍ التحميل…</div></div>`:""}
- <div class="panel"><h3>البيانات</h3>
+ ${isSuper?`<div class="panel" data-set="companies"><h3>المنشآت</h3><div id="companiesBox">جارٍ التحميل…</div></div>`:""}
+ ${isAdmin?'<div data-set="audit">'+auditLogPanel()+'</div>':""}
+ ${isAdmin?`<div class="panel" data-set="users"><h3>المستخدمون والصلاحيات — ${esc(ME.company?ME.company.name:"")}</h3><div id="usersBox">جارٍ التحميل…</div></div>`:""}
+ <div class="panel" data-set="data"><h3>البيانات</h3>
  <div class="bar">
   <button class="btn sec" onclick="exportBackup()">تنزيل نسخة احتياطية</button>
   <button class="btn sec" onclick="document.getElementById('imp').click()">استيراد نسخة احتياطية</button>
  </div></div>
- ${isAdmin?`<div class="panel" style="border:1px solid #ecc9c6">
+ ${isAdmin?`<div class="panel" data-set="danger" style="border:1px solid #ecc9c6">
   <h3 style="color:#b3261e">منطقة الخطر — تصفير النظام</h3>
-  <div style="color:#5b6a77;margin-bottom:12px">حذف نهائي لا يمكن التراجع عنه. سيتم تنزيل نسخة احتياطية تلقائيًا قبل التنفيذ، ويبقى سجل تدقيق بعملية التصفير.</div>
   <div class="f"><label><input type="radio" name="resetMode" value="transactions" checked style="width:auto">
    حذف كل المعاملات فقط — فواتير وقيود ودفعات وأوامر وحركات مخزون وحضور ورواتب، مع الاحتفاظ بالحسابات والأصناف والعملاء والموردين والموظفين. الأرصدة والمخزون يصبحان صفرًا.</label></div>
   <div class="f"><label><input type="radio" name="resetMode" value="factoryDemo" style="width:auto">
@@ -4421,8 +4473,9 @@ function vSet(){
   <button class="btn danger" onclick="resetSystem()">تصفير النظام الآن</button>
   ${S.auditLog&&S.auditLog.some(a=>a.action==="تصفير النظام")?`<div style="color:#7a8794;font-size:13px;margin-top:12px">آخر تصفير: ${esc((S.auditLog.find(a=>a.action==="تصفير النظام")||{}).at||"")} — ${esc((S.auditLog.find(a=>a.action==="تصفير النظام")||{}).mode||"")}</div>`:""}
  </div>`:""}`;
- if(isAdmin)loadUsers();
- if(isSuper)loadCompanies();
+ document.querySelectorAll("[data-set]").forEach(el=>el.style.display=el.dataset.set===setTab?"":"none");
+ if(isAdmin&&setTab==="users")loadUsers();
+ if(isSuper&&setTab==="companies")loadCompanies();
 }
 let USERS_META=null;
 async function loadUsers(){
@@ -4437,7 +4490,6 @@ async function loadUsers(){
   <div class="bar" style="margin-top:12px">
    <button class="btn sec" onclick="resetRoleDefaults()">إعادة تطبيق صلاحيات الأدوار الافتراضية</button>
   </div>
-  <div style="color:#7a8794;font-size:13px">فصل مهام: كل دور يعمل في وحدته فقط، وباقي الوحدات عرض فقط. إعادة التطبيق تشمل المستخدمين غير المخصّصين، والصلاحيات المخصّصة يدويًا محفوظة كما هي.</div>
   <h3 style="margin-top:16px">مستخدم جديد</h3>
   <div class="grid2">
    <div class="f"><label>اسم المستخدم (إنجليزي)</label><input id="u_username" autocomplete="off"></div>
@@ -4446,8 +4498,7 @@ async function loadUsers(){
    <div class="f"><label>الدور</label><select id="u_role">
     ${Object.entries(roles).map(([k,v])=>`<option value="${k}">${v}</option>`).join("")}</select></div>
   </div>
-  <button class="btn" onclick="createUser()">إنشاء مستخدم</button>
-  <div style="color:#7a8794;font-size:13px;margin-top:10px">حساب مدير النظام الرئيسي لا يظهر هنا. الصلاحيات الافتراضية حسب الدور، ويمكن تخصيصها بالضغط على المستخدم.</div>`;
+  <button class="btn" onclick="createUser()">إنشاء مستخدم</button>`;
 }
 async function userApi(body){
  const r=await fetch("/api/users",{method:"POST",headers:{"Content-Type":"application/json"},
@@ -4540,8 +4591,7 @@ function moduleSettingsPanel(mod){
   ${accF("ms_acc_adv","حساب دفعات العملاء المقدمة","advances")}
   ${accF("ms_acc_wip","حساب إنتاج تحت التشغيل WIP","wip")}
   ${accF("ms_acc_card","حساب وسيط مدفوعات الشبكة","card")}
- </div>
- <div style="color:#7a8794;font-size:13px">الحسابات الافتراضية تُستخدم في القيود الجديدة فقط، ولا تغيّر القيود المرحّلة. بداية السنة المالية وبادئة الفاتورة وشروطها في الإعدادات العامة.</div></div>
+ </div></div>
 `,
  inv:`<div class="panel"><h3>إعدادات المخزون</h3><div class="grid2">
   <div class="f"><label>طريقة التقييم</label><select id="ms_valuation">
@@ -4558,8 +4608,7 @@ function moduleSettingsPanel(mod){
   ${chkField("ms_reorder","تفعيل مقترحات إعادة الطلب",iv.reorderEnabled!==false)}
   ${chkField("ms_tracking","تفعيل تتبع اللوت/السيريال",iv.trackingEnabled!==false)}
   ${chkField("ms_barcode","تفعيل الباركود في المنتجات",iv.barcodeEnabled!==false)}
- </div>
- <div style="color:#7a8794;font-size:13px">المستودعات والمواقع تُدار من المخزون ← المستودعات والمواقع. تغيير طريقة التقييم يسوّي فرق قيمة المخزون مع الميزانية فورًا.</div></div>
+ </div></div>
 `,
  sales:`<div class="panel"><h3>إعدادات المبيعات</h3><div class="grid2">
   <div class="f"><label>صلاحية عرض السعر الافتراضية (يوم)</label><input id="ms_qtvalid" type="number" value="${sa.quotationValidityDays}"></div>
@@ -4593,8 +4642,7 @@ function moduleSettingsPanel(mod){
   <div class="f"><label>آيبان المنشأة لملف حماية الأجور WPS</label><input id="ms_wps_iban" value="${esc(hr.wpsEmployerIban||"")}" dir="ltr"></div>
   <div class="f"><label>رقم المنشأة في حماية الأجور</label><input id="ms_wps_est" value="${esc(hr.wpsEstablishmentId||"")}"></div>
   <div class="f"><label>بنك الرواتب</label><input id="ms_wps_bank" value="${esc(hr.wpsBank||"")}"></div>
- </div>
- <div style="color:#7a8794;font-size:13px">نسب التأمينات وساعات العمل ومعامل الإضافي أسفل هذه الشاشة، وأنواع الإجازات في تبويب الإجازات.</div></div>
+ </div></div>
 `,
  pos:`<div class="panel"><h3>إعدادات نقطة البيع</h3><div class="grid2">
   <div class="f"><label>موقع البيع الافتراضي</label><select id="ms_pos_loc">
@@ -4602,12 +4650,12 @@ function moduleSettingsPanel(mod){
   ${chkField("ms_pos_neg","السماح بالبيع بمخزون سالب",ps.allowNegativeStock)}
   <div class="f"><label>ترويسة الإيصال</label><input id="ms_pos_head" value="${esc(ps.receiptHeader||"")}"></div>
   <div class="f"><label>تذييل الإيصال</label><input id="ms_pos_foot" value="${esc(ps.receiptFooter||"")}"></div>
- </div><div style="color:#7a8794;font-size:13px">الأسعار قبل ضريبة القيمة المضافة، والنقدي يدخل الصندوق والشبكة تدخل وسيط مدفوعات الشبكة.</div></div>`,
+ </div></div>`,
  mfg:`<div class="panel"><h3>إعدادات التصنيع</h3><div class="grid2">
   <div class="f"><label>موقع الإنتاج الافتراضي</label><select id="ms_mfg_loc">
    ${S.locations.map(l=>`<option value="${l.id}" ${mf.defaultLocation===l.id?"selected":""}>${esc(l.name)}</option>`).join("")}</select></div>
   ${chkField("ms_mfg_neg","السماح بالإنتاج بمخزون مكونات سالب",mf.allowNegativeStock)}
- </div><div style="color:#7a8794;font-size:13px">تكلفة المنتج = المكونات المستهلكة + ساعات العمل × تكلفة ساعة مركز العمل، وتُرحّل عبر حساب إنتاج تحت التشغيل WIP.</div></div>`};
+ </div></div>`};
  return (panels[mod]||"")+`<div class="panel"><button class="btn" onclick="saveModuleSettings('${mod}')">حفظ الإعدادات</button></div>`;
 }
 function saveModuleSettings(mod){
@@ -4850,12 +4898,12 @@ function advExpenseApprove(id){const e=S.expenseClaims.find(x=>x.id===id);if(!e|
 /* advanced tools: secondary grouped sub-tabs inside each module, daily work first */
 let advGroup={};
 function advCommonGroups(){return[
- ["activities","الأنشطة والملاحظات","متابعات وملاحظات على السجلات",()=>{
+ ["activities","الأنشطة والملاحظات",()=>{
   const open=S.activities.filter(a=>a.state==="مفتوح");
   return `<div class="bar"><button class="btn sec sm" onclick="advActivity()">+ نشاط/ملاحظة</button>
    <span class="badge ${open.length?"warn":"ok"}">أنشطة مفتوحة: ${open.length}</span></div>
    ${advTable("activities",["المرجع","العنوان","النوع","الاستحقاق","الحالة","المستخدم",""],a=>`<tr><td>${esc(a.ref)}</td><td>${esc(a.title)}<div style="color:#7a8794;font-size:12px">${esc(a.note||"")}</div></td><td>${a.type}</td><td>${a.due}</td><td>${a.state}</td><td>${esc(a.user)}</td><td><button class="btn sec sm" onclick="advActDone('${a.id}')">${a.state==="مفتوح"?"إنجاز":"إعادة فتح"}</button></td>`)}`;}],
- ["attachments","المرفقات","روابط ملفات مرتبطة بالسجلات",()=>`
+ ["attachments","المرفقات",()=>`
   <div class="bar"><button class="btn sec sm" onclick="advAttach()">+ مرفق</button></div>
   ${advTable("attachmentsMeta",["المرجع","الملف","الرابط","ملاحظة"],a=>`<tr><td>${esc(a.ref)}</td><td>${esc(a.name)}</td><td>${a.url?`<a href="${esc(a.url)}" target="_blank" rel="noopener">فتح</a>`:"—"}</td><td>${esc(a.size)}</td>`)}`]
 ];}
@@ -4863,23 +4911,23 @@ function advGroups(mod){
  ensureAdv();
  const G={
  acc:[
-  ["bank","التسوية البنكية","استيراد كشف البنك ومطابقته",()=>`
+  ["bank","التسوية البنكية",()=>`
    <div class="bar"><button class="btn sec sm" onclick="advBankImport()">استيراد كشف بنك</button>
    <button class="btn sec sm" onclick="advBankAutoMatch();alert('تمت التسوية التلقائية')">تسوية تلقائية</button></div>
    ${advTable("bankStatements",["التاريخ","البيان","المبلغ","المرجع","الحالة","سوّي مع"],b=>`<tr><td>${b.date}</td><td>${esc(b.desc)}</td><td class="num">${fmt(b.amount)}</td><td>${esc(b.ref)}</td><td>${esc(b.state)}</td><td>${esc(b.matched||"—")}</td>`)}`],
-  ["recurring","القيود المتكررة والمؤجلة","إيجارات ومصروفات دورية",()=>`
+  ["recurring","القيود المتكررة والمؤجلة",()=>`
    <div class="bar"><button class="btn sec sm" onclick="advRecurring()">+ قيد متكرر</button></div>
    ${advTable("recurringEntries",["الاسم","التكرار","القادم","المبلغ",""],r=>`<tr><td>${esc(r.name)}</td><td>${r.freq}</td><td>${r.next}</td><td class="num">${fmt(r.amount)}</td><td><button class="btn sec sm" onclick="advRunRecurring('${r.id}')">تشغيل الآن</button></td>`)}`],
-  ["assets","الأصول الثابتة والإهلاك","سجل الأصول والإهلاك الشهري",()=>`
+  ["assets","الأصول الثابتة والإهلاك",()=>`
    <div class="bar"><button class="btn sec sm" onclick="advAsset()">+ أصل ثابت</button></div>
    ${advTable("assets",["الأصل","التكلفة","المهلك","القيمة الدفترية",""],a=>`<tr><td>${esc(a.name)}</td><td class="num">${fmt(a.cost)}</td><td class="num">${fmt(a.depreciated)}</td><td class="num">${fmt(a.cost-a.depreciated)}</td><td><button class="btn sec sm" onclick="advDepreciate('${a.id}')">إهلاك شهر</button></td>`)}`],
-  ["budgets","الموازنات","المخطط مقابل الفعلي",()=>`
+  ["budgets","الموازنات",()=>`
    <div class="bar"><button class="btn sec sm" onclick="advBudget()">+ موازنة</button></div>
    ${advTable("budgets",["الموازنة","الفترة","الحساب","المخطط","الفعلي","الفرق"],b=>`<tr><td>${esc(b.name)}</td><td>${b.period}</td><td>${esc(accName(b.account))}</td><td class="num">${fmt(b.amount)}</td><td class="num">${fmt(budgetActual(b))}</td><td class="num">${fmt(b.amount-budgetActual(b))}</td>`)}`],
-  ["currencies","العملات وأسعار الصرف","عملات التعامل وأسعارها",()=>`
+  ["currencies","العملات وأسعار الصرف",()=>`
    <div class="bar"><button class="btn sec sm" onclick="advCurrency()">+ عملة</button></div>
    ${advTable("currencies",["الكود","الاسم","السعر مقابل الريال"],c=>`<tr><td>${esc(c.code)}</td><td>${esc(c.name)}</td><td class="num">${c.rate}</td>`)}`],
-  ["closing","الإقفال والتسلسلات","إقفال السنة وفحص الترقيم",()=>{syncSequences();return `
+  ["closing","الإقفال والتسلسلات",()=>{syncSequences();return `
    <div class="bar"><button class="btn sec sm" onclick="advFiscalClose()">إقفال سنة مالية</button>
    <button class="btn sec sm" onclick="advSeqRepair()">فحص التسلسلات</button></div>
    <h4>تسلسلات الترقيم</h4>
@@ -4888,65 +4936,65 @@ function advGroups(mod){
    ${advTable("fiscalClosings",["السنة","إيرادات","مصروفات","صافي"],f=>`<tr><td>${esc(f.year)}</td><td class="num">${fmt(f.revenue)}</td><td class="num">${fmt(f.expenses)}</td><td class="num">${fmt(f.profit)}</td>`)}`;}] 
  ],
  sales:[
-  ["crm","فرص البيع CRM","متابعة العملاء المحتملين",()=>`
+  ["crm","فرص البيع CRM",()=>`
    <div class="bar"><button class="btn sec sm" onclick="advLead()">+ فرصة بيع</button></div>
    ${advTable("crmLeads",["العميل المحتمل","الجوال","القيمة","المرحلة","الخطوة التالية",""],l=>`<tr><td>${esc(l.name)}</td><td>${esc(l.phone)}</td><td class="num">${fmt(l.value)}</td><td>${esc(l.stage)}</td><td>${esc(l.next)}</td><td><button class="btn sec sm" onclick="advLeadStage('${l.id}')">المرحلة التالية</button></td>`)}`],
-  ["pricelist","قواعد قوائم الأسعار","خصومات وأسعار حسب الكمية",()=>`
+  ["pricelist","قواعد قوائم الأسعار",()=>`
    <div class="bar"><button class="btn sec sm" onclick="advPriceRule()">+ قاعدة أسعار</button></div>
    ${advTable("pricelistRules",["القاعدة","الصنف","من كمية","النوع","القيمة"],r=>`<tr><td>${esc(r.name)}</td><td>${esc(itemOf(r.item).name)}</td><td class="num">${r.minQty}</td><td>${r.type}</td><td class="num">${r.value}</td>`)}`],
-  ["recurringInv","الفواتير المتكررة والاشتراكات","فوترة دورية للعملاء",()=>`
+  ["recurringInv","الفواتير المتكررة والاشتراكات",()=>`
    <div class="bar"><button class="btn sec sm" onclick="advRecInv()">+ فاتورة متكررة</button></div>
    ${advTable("recurringInvoices",["العميل","الصنف","الكمية","السعر","التكرار","القادم",""],r=>`<tr><td>${esc(customerOf(r.customer).name)}</td><td>${esc(itemOf(r.item).name)}</td><td class="num">${r.qty}</td><td class="num">${fmt(r.price)}</td><td>${r.freq}</td><td>${r.next}</td><td><button class="btn sec sm" onclick="advRunRecInv('${r.id}')">إنشاء الآن</button></td>`)}`],
-  ["portal","بوابة العميل","رابط قراءة فقط لفاتورة",()=>`
+  ["portal","بوابة العميل",()=>`
    <div class="bar"><button class="btn sec sm" onclick="advPortal()">رابط بوابة عميل</button></div>
    ${advTable("portalTokens",["الفاتورة","ينتهي","أُنشئ"],x=>`<tr><td>${esc((S.sales.find(d=>d.id===x.docId)||{}).no||"—")}</td><td>${x.expires}</td><td>${x.at}</td>`)}`],
-  ["templates","قوالب الرسائل","رسائل جاهزة للعملاء",()=>`
+  ["templates","قوالب الرسائل",()=>`
    <div class="bar"><button class="btn sec sm" onclick="advTemplate()">+ قالب رسالة</button>
    <button class="btn sec sm" onclick="advSendTemplate()">إرسال بقالب</button></div>
    ${advTable("emailTemplates",["القالب","الموضوع"],t=>`<tr><td>${esc(t.name)}</td><td>${esc(t.subject)}</td>`)}`]
  ],
  inv:[
-  ["variants","متغيرات المنتجات","أحجام وألوان كأصناف مستقلة",()=>`
+  ["variants","متغيرات المنتجات",()=>`
    <div class="bar"><button class="btn sec sm" onclick="advVariant()">+ متغير منتج</button></div>
    ${tbl(["المتغير","المنتج الأساسي","سعر البيع","الرصيد","الحالة"],
     S.items.filter(i=>i.parentItem).map(i=>`<tr${rowOpen(`viewProduct('${i.id}')`)}><td>${esc(i.name)}</td>
      <td>${esc(itemOf(i.parentItem).name)}</td><td class="num">${fmt(i.price)}</td>
      <td class="num">${stockOf(S,i.id)}</td>
      <td>${stockOf(S,i.id)<=(+i.minQty||+i.alert||0)?'<span class="badge warn">منخفض</span>':'<span class="badge ok">متوفر</span>'}</td></tr>`))}`],
-  ["reservations","حجز المخزون","المتاح بعد الحجز",()=>{
+  ["reservations","حجز المخزون",()=>{
    const avail=i=>stockOf(S,i.id)-S.reservations.filter(r=>r.item===i.id&&r.state==="محجوز").reduce((t,r)=>t+ +r.qty,0);
    return `<div class="bar"><button class="btn sec sm" onclick="advReserve()">حجز مخزون</button></div>
    <h4>المتاح بعد الحجز</h4>
    ${tbl(["الصنف","الرصيد","المحجوز","المتاح"],S.items.map(i=>`<tr${rowOpen(`viewProduct('${i.id}')`)}><td>${esc(i.name)}</td><td class="num">${stockOf(S,i.id)}</td><td class="num">${stockOf(S,i.id)-avail(i)}</td><td class="num">${avail(i)}</td></tr>`))}
    <h4>الحجوزات</h4>
    ${advTable("reservations",["الصنف","الكمية","لأمر/عميل","حتى","الحالة"],r=>`<tr><td>${esc(itemOf(r.item).name)}</td><td class="num">${r.qty}</td><td>${esc(r.ref)}</td><td>${r.until}</td><td>${r.state}</td>`)}`;}],
-  ["routes","قواعد المسارات","تحويلات بين المواقع",()=>`
+  ["routes","قواعد المسارات",()=>`
    <div class="bar"><button class="btn sec sm" onclick="advRoute()">+ قاعدة مسار</button></div>
    ${advTable("stockRoutes",["المسار","من","إلى","المحفز",""],r=>`<tr><td>${esc(r.name)}</td><td>${esc(locName(r.fromLoc))}</td><td>${esc(locName(r.toLoc))}</td><td>${esc(r.trigger)}</td><td><button class="btn sec sm" onclick="advRouteRun('${r.id}')">تنفيذ</button></td>`)}`],
-  ["quality","فحوص الجودة","فحص الاستلامات",()=>`
+  ["quality","فحوص الجودة",()=>`
    <div class="bar"><button class="btn sec sm" onclick="advQuality()">فحص جودة</button></div>
    ${advTable("qualityChecks",["التاريخ","الصنف","المرجع","النتيجة","ملاحظة"],q=>`<tr><td>${q.date}</td><td>${esc(itemOf(q.item).name)}</td><td>${esc(q.ref)}</td><td>${q.result}</td><td>${esc(q.note)}</td>`)}`],
-  ["landed","التكاليف الإضافية","شحن وجمارك على الاستلام",()=>`
+  ["landed","التكاليف الإضافية",()=>`
    <div class="bar"><button class="btn sec sm" onclick="advLanded()">تكلفة إضافية</button></div>
    ${advTable("landedCosts",["التاريخ","المرجع","الوصف","المبلغ","للوحدة"],l=>`<tr><td>${l.date}</td><td>${esc(l.ref)}</td><td>${esc(l.desc)}</td><td class="num">${fmt(l.amount)}</td><td class="num">${fmt(l.perUnit)}</td>`)}`]
  ],
  purch:[
-  ["quotes","مقارنة عروض الموردين","أفضل سعر لكل طلب",()=>{
+  ["quotes","مقارنة عروض الموردين",()=>{
    const best={};for(const q of S.vendorQuotes){if(!best[q.req]||q.price<best[q.req].price)best[q.req]=q;}
    return `<div class="bar"><button class="btn sec sm" onclick="advVendorQuote()">+ عرض مورد</button></div>
    ${advTable("vendorQuotes",["الطلب/الصنف","المورد","السعر","التوريد","صالح حتى","الأفضل"],q=>`<tr><td>${esc(q.req)}</td><td>${esc(vendorOf(q.vendor).name)}</td><td class="num">${fmt(q.price)}</td><td class="num">${q.lead} يوم</td><td>${q.valid}</td><td>${best[q.req]===q?'<span class="badge ok">الأقل سعرًا</span>':""}</td>`)}`;}],
-  ["approvals","الاعتمادات","طلبات اعتماد المشتريات",()=>`
+  ["approvals","الاعتمادات",()=>`
    <div class="bar"><button class="btn sec sm" onclick="advApproval()">طلب اعتماد</button></div>
    ${advTable("approvals",["المرجع","العنوان","المبلغ","المعتمد","الحالة",""],a=>`<tr><td>${esc(a.ref)}</td><td>${esc(a.title)}</td><td class="num">${fmt(a.amount)}</td><td>${esc(a.approver)}</td><td>${esc(a.state)}</td><td><button class="btn sec sm" onclick="advApprove('${a.id}',true)">اعتماد</button> <button class="btn sec sm" onclick="advApprove('${a.id}',false)">رفض</button></td>`)}`],
-  ["landed","التكاليف الإضافية","شحن وجمارك على الاستلام",()=>`
+  ["landed","التكاليف الإضافية",()=>`
    <div class="bar"><button class="btn sec sm" onclick="advLanded()">تكلفة إضافية</button></div>
    ${advTable("landedCosts",["التاريخ","المرجع","الوصف","المبلغ","للوحدة"],l=>`<tr><td>${l.date}</td><td>${esc(l.ref)}</td><td>${esc(l.desc)}</td><td class="num">${fmt(l.amount)}</td><td class="num">${fmt(l.perUnit)}</td>`)}`]
  ],
  hr:[
-  ["expenses","مطالبات مصروفات الموظفين","اعتماد وترحيل المصروفات",()=>`
+  ["expenses","مطالبات مصروفات الموظفين",()=>`
    <div class="bar"><button class="btn sec sm" onclick="advExpense()">مطالبة مصروف</button></div>
    ${advTable("expenseClaims",["التاريخ","الموظف","الوصف","المبلغ","الحالة",""],e=>`<tr><td>${e.date}</td><td>${esc(empOf(e.employee).name)}</td><td>${esc(e.desc)}</td><td class="num">${fmt(e.amount)}</td><td>${e.state}</td><td><button class="btn sec sm" onclick="advExpenseApprove('${e.id}')">اعتماد</button></td>`)}`],
-  ["approvals","الاعتمادات","طلبات اعتماد الموارد البشرية",()=>`
+  ["approvals","الاعتمادات",()=>`
    <div class="bar"><button class="btn sec sm" onclick="advApproval()">طلب اعتماد</button></div>
    ${advTable("approvals",["المرجع","العنوان","المبلغ","المعتمد","الحالة",""],a=>`<tr><td>${esc(a.ref)}</td><td>${esc(a.title)}</td><td class="num">${fmt(a.amount)}</td><td>${esc(a.approver)}</td><td>${esc(a.state)}</td><td><button class="btn sec sm" onclick="advApprove('${a.id}',true)">اعتماد</button> <button class="btn sec sm" onclick="advApprove('${a.id}',false)">رفض</button></td>`)}`]
  ]};
@@ -4957,9 +5005,7 @@ function advView(mod,boxId){
  if(!groups.some(g=>g[0]===advGroup[mod]))advGroup[mod]=groups[0][0];
  const cur=groups.find(g=>g[0]===advGroup[mod]);
  document.getElementById(boxId).innerHTML=`
- <div class="advgrid">${groups.map(([k,t,d])=>
-  `<button class="advcard ${k===cur[0]?"on":""}" onclick="advGroup['${mod}']='${k}';render()">${t}<small>${d}</small></button>`).join("")}</div>
- <div class="panel"><h3>${cur[1]}</h3>${cur[3]()}</div>`;
+ <div class="panel"><h3>${cur[1]}</h3>${cur[2]()}</div>`;
  applyPermUI();
 }
 const _origRender=render;
@@ -4997,7 +5043,6 @@ function exportWPS(id,format){ensureNewModules();const r=S.payrollRuns.find(x=>x
  const v=wpsValidate(r);
  if(v.errors.length){openModal(`<h3>ملف حماية الأجور — أخطاء يجب إصلاحها</h3>
   <div class="empty" style="text-align:right;color:#b3261e">${v.errors.map(esc).join("<br>")}</div>
-  <div>عدّل بيانات الموظفين (الآيبان والبنك ورقم الإقامة) ثم أعد التصدير. لم يتم إنشاء ملف.</div>
   <div class="foot"><button class="btn sec" onclick="closeModal()">إغلاق</button></div>`);return;}
  const hr=ms("hr"),empIban=String(hr.wpsEmployerIban||"").replace(/\s/g,"").toUpperCase();
  const head=["Employee ID","Employee Name","IBAN","Bank","Amount","Currency","Salary Month","Employer IBAN","Establishment ID"];
@@ -5017,8 +5062,7 @@ const POS_TABS=[["sell","البيع"],["orders","الطلبات والمرتجع
 function openPosSession(){return (S.posSessions||[]).find(s=>s.state==="open");}
 function vPos(){ensureNewModules();
  const tabs=isAdminUser()?[...POS_TABS,["settings","إعدادات نقطة البيع"]]:POS_TABS;
- $("#main").innerHTML=`<h2>نقطة البيع</h2><div class="bar">${tabs.map(([k,t])=>
-  `<button class="btn ${posTab===k?"":"sec"} sm" onclick="posTab='${k}';render()">${t}</button>`).join("")}</div><div id="posBody"></div>`;
+ $("#main").innerHTML=`<h2>نقطة البيع</h2>${tabBar("pos",tabs,posTab)}<div id="posBody"></div>`;
  ({sell:posSell,orders:posOrdersView,sessions:posSessionsView,reports:posReports,
    settings:()=>{$("#posBody").innerHTML=moduleSettingsPanel("pos");}}[posTab]||posSell)();}
 function posSessionTotals(sess){const orders=S.posOrders.filter(o=>o.sessionId===sess.id);
@@ -5242,20 +5286,20 @@ function posReports(){
   <div class="card"><div class="t">نقدي</div><div class="v num">${fmt(cash)}</div></div>
   <div class="card"><div class="t">شبكة/بطاقة</div><div class="v num">${fmt(card)}</div></div></div>`;
  moduleReports("posBody","pos",{
-  day:{t:"المبيعات اليومية",d:"صافي مبيعات نقطة البيع كل يوم",
+  day:{t:"المبيعات اليومية",
    head:["اليوم","الصافي"],
    rows:Object.entries(byDay).sort().reverse().map(([d,v])=>[d,Math.round(v*100)/100])},
-  product:{t:"المبيعات حسب المنتج",d:"كمية وقيمة كل منتج قبل الضريبة",
+  product:{t:"المبيعات حسب المنتج",
    head:["المنتج","الكمية","القيمة قبل الضريبة"],
    rows:Object.entries(byProduct).map(([id,r])=>[itemOf(id).name,r.qty,Math.round(r.amount*100)/100])},
-  payment:{t:"حسب طريقة الدفع",d:"نقدي مقابل شبكة/بطاقة",
+  payment:{t:"حسب طريقة الدفع",
    head:["طريقة الدفع","المبلغ"],
    rows:[["نقدي",Math.round(cash*100)/100],["شبكة/بطاقة",Math.round(card*100)/100]]},
-  cashier:{t:"حسب الكاشير",d:"طلبات ومبيعات كل مستخدم",
+  cashier:{t:"حسب الكاشير",
    head:["الكاشير","طلبات","الإجمالي","نقدي","شبكة"],
    rows:Object.entries(byCashier).map(([u,r])=>[u,r.orders,
     Math.round(r.total*100)/100,Math.round(r.cash*100)/100,Math.round(r.card*100)/100])},
-  session:{t:"حسب الجلسة",d:"مبيعات ودرج وفرق كل جلسة",
+  session:{t:"حسب الجلسة",
    head:["الجلسة","التاريخ","الكاشير","افتتاح","صافي المبيعات","متوقع بالدرج","معدود","الفرق","الحالة"],
    rows:S.posSessions.slice().reverse().map(s=>{const t=posSessionTotals(s);
     return[s.no,s.date,s.user||"",+s.openingCash||0,t.net,t.expectedCash,
@@ -5274,8 +5318,7 @@ let mfgTab="orders",bomLines=[],moLines=[];
 const MFG_TABS=[["orders","أوامر التصنيع"],["boms","قوائم المواد BOM"],["centers","مراكز العمل"],["reports","التقارير"]];
 function vMfg(){ensureNewModules();
  const tabs=isAdminUser()?[...MFG_TABS,["settings","إعدادات التصنيع"]]:MFG_TABS;
- $("#main").innerHTML=`<h2>التصنيع</h2><div class="bar">${tabs.map(([k,t])=>
-  `<button class="btn ${mfgTab===k?"":"sec"} sm" onclick="mfgTab='${k}';render()">${t}</button>`).join("")}</div><div id="mfgBody"></div>`;
+ $("#main").innerHTML=`<h2>التصنيع</h2>${tabBar("mfg",tabs,mfgTab)}<div id="mfgBody"></div>`;
  ({orders:mfgOrders,boms:mfgBoms,centers:mfgCenters,reports:mfgReports,
    settings:()=>{$("#mfgBody").innerHTML=moduleSettingsPanel("mfg");}}[mfgTab]||mfgOrders)();}
 function bomOf(id){return S.boms.find(b=>b.id===id)||{lines:[],qty:1};}
@@ -5360,7 +5403,6 @@ function produceMO(id){const m=S.manufacturingOrders.find(x=>x.id===id);
  <div class="f"><label>الكمية المنتجة فعليًا</label><input id="mo_produced" type="number" step="any" value="${m.qty}"></div>
  <div class="f"><label>هالك/خردة (لا تدخل المخزون)</label><input id="mo_scrap" type="number" step="any" value="0"></div>
  <div class="f"><label>ساعات العمل الفعلية</label><input id="mo_actual_labor" type="number" step="any" value="${m.laborHours||0}"></div></div>
- <div>المكونات تُستهلك بنسبة الكمية المنتجة + الهالك إلى الكمية المخططة، وتكلفة المنتج النهائي = المكونات + العمل.</div>
  <div class="foot"><button class="btn" onclick="doProduceMO('${id}')">اعتماد الإنتاج</button>
  <button class="btn sec" onclick="closeModal()">إلغاء</button></div>`);}
 function doProduceMO(id){const m=S.manufacturingOrders.find(x=>x.id===id);
@@ -5463,19 +5505,19 @@ function mfgReports(){
   <div class="card"><div class="t">رصيد WIP</div><div class="v num">${fmt(wip)}</div></div></div>`;
  const stateAr={draft:"مسودة",confirmed:"مؤكد",done:"منتج",cancel:"ملغي",cancelled:"ملغي"};
  moduleReports("mfgBody","mfg",{
-  production:{t:"الإنتاج حسب المنتج",d:"كمية منتجة وتكلفة ومتوسط تكلفة الوحدة",
+  production:{t:"الإنتاج حسب المنتج",
    head:["المنتج","كمية منتجة","تكلفة إجمالية","متوسط تكلفة الوحدة"],
    rows:Object.entries(byProduct).map(([id,r])=>[itemOf(id).name,r.qty,
     Math.round(r.cost*100)/100,r.qty?Math.round(r.cost/r.qty*100)/100:0])},
-  consumption:{t:"استهلاك المكونات",d:"كمية وقيمة المكونات المستهلكة في الإنتاج",
+  consumption:{t:"استهلاك المكونات",
    head:["المكون","كمية مستهلكة","قيمة الاستهلاك"],
    rows:Object.entries(compUse).map(([id,r])=>[itemOf(id).name,r.qty,Math.round(r.cost*100)/100])},
-  cost:{t:"تكلفة أوامر التصنيع",d:"مكونات وعمل وإجمالي وتكلفة وحدة كل أمر",
+  cost:{t:"تكلفة أوامر التصنيع",
    head:["الأمر","المنتج","كمية منتجة","مكونات","عمل","إجمالي","تكلفة الوحدة","الحالة"],
    rows:S.manufacturingOrders.map(m=>{const c=manufacturingCost(m);
     return[m.no,itemOf(m.product).name,m.qtyProduced||0,c.components,c.labor,c.total,c.unit,
      stateAr[m.state]||m.state];})},
-  wip:{t:"إنتاج تحت التشغيل WIP",d:"أوامر مفتوحة ورصيد حساب WIP",
+  wip:{t:"إنتاج تحت التشغيل WIP",
    head:["الأمر","المنتج","الكمية المخططة","تكلفة تقديرية","الحالة"],
    rows:S.manufacturingOrders.filter(m=>["draft","confirmed"].includes(m.state))
     .map(m=>[m.no,itemOf(m.product).name,m.qty||0,manufacturingCost(m).total,stateAr[m.state]||m.state])
