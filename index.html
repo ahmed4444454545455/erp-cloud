@@ -62,7 +62,7 @@ input:focus,select:focus{outline:2px solid #0e7c6633;border-color:#0e7c66}
 </head>
 <body>
 <header>
-  <h1 id="coName">نظام ERP</h1><span class="ver">سحابي 6.4 — إذن استلام/تسليم تلقائي</span>
+  <h1 id="coName">نظام ERP</h1><span class="ver">سحابي 6.5 — فصل الفواتير عن الأوامر</span>
   <div class="sp"></div>
   <button class="btn sec sm" onclick="changePassword()">تغيير كلمة المرور</button>
   <button class="btn sec sm" onclick="logout()">تسجيل خروج</button>
@@ -996,7 +996,7 @@ function delScopeItems(scope){
  if(scope==="salesInv")return S.sales.filter(d=>d.kind==="فاتورة"||d.kind==="إشعار دائن");
  if(scope==="salesOrd")return S.sales.filter(d=>d.kind==="عرض سعر"||d.kind==="أمر بيع");
  if(scope==="purchBill")return S.purch.filter(d=>d.kind==="فاتورة");
- if(scope==="purchOrd")return S.purch.filter(d=>d.kind!=="فاتورة");
+ if(scope==="purchOrd")return S.purch.filter(d=>d.kind==="طلب عرض سعر"||d.kind==="أمر شراء");
  if(scope==="bankJournals")return S.journals.filter(j=>["بنك","صندوق"].includes(j.journal));
  return S[scope]||[];
 }
@@ -2143,20 +2143,20 @@ function purchDash(){
  </div>`;
 }
 function purchOrders(){
- const docs=S.purch.slice().reverse();
+ const docs=S.purch.filter(d=>d.kind==="طلب عرض سعر"||d.kind==="أمر شراء").slice().reverse();
  $("#purchBody").innerHTML=`<div class="panel"><div class="bar">
-  <h3 style="margin:0">طلبات عروض الأسعار وأوامر الشراء والفواتير</h3><div class="sp"></div>
-  ${bulkBar("purch")}
+  <h3 style="margin:0">طلبات عروض الأسعار وأوامر الشراء</h3><div class="sp"></div>
+  ${bulkBar("purchOrd")}
   <button class="btn sec sm" onclick="exportPurchases()">تصدير Excel</button>
-  <button class="btn sec sm" onclick="editDoc('purch')">+ فاتورة مورد</button>
+  <button class="btn sec sm" onclick="view='acc';accTab='bills';render()">فواتير الموردين</button>
   <button class="btn sm" onclick="editPO()">+ طلب عرض سعر</button></div>
- ${tbl([chkHead("purch"),"الرقم","التاريخ","النوع","المورد","المتوقع/الاستحقاق","الإجمالي","الحالة",""],
-  docs.map(d=>{const t=calcDoc(d.lines,d.discount,d.vat);const isPO=d.kind!=="فاتورة";
+ ${tbl([chkHead("purchOrd"),"الرقم","التاريخ","النوع","المورد","المتوقع","الإجمالي","الحالة",""],
+  docs.map(d=>{const t=calcDoc(d.lines,d.discount,d.vat);const isPO=true;
    const match=isPO&&d.kind==="أمر شراء"?threeWayMatch(S,d):null;
-   return `<tr><td>${delChk("purch",d.id)}</td><td>${esc(d.no)}${match&&!match.ok?' <span class="badge warn">مطابقة</span>':""}</td>
+   return `<tr><td>${delChk("purchOrd",d.id)}</td><td>${esc(d.no)}${match&&!match.ok?' <span class="badge warn">مطابقة</span>':""}</td>
    <td>${d.date}</td><td>${esc(d.kind)}</td><td>${esc(vendorOf(d.party).name)}</td>
-   <td>${isPO?(d.expectedDate||""):(d.dueDate||"")}</td><td class="num">${fmt(t.total)}</td>
-   <td>${isPO?poBadge(d.state):accBadge(docStatus(S,"purch",d))}</td>
+   <td>${d.expectedDate||""}</td><td class="num">${fmt(t.total)}</td>
+   <td>${poBadge(d.state)}</td>
    <td>
    ${isPO?`<button class="btn sec sm" onclick="viewPO('${d.id}')">فتح</button>
     <button class="btn sec sm" onclick="printDoc('purch','${d.id}')">طباعة</button>
@@ -2166,17 +2166,15 @@ function purchOrders(){
     ${d.state==="confirmed"?`<button class="btn sm" onclick="receivePO('${d.id}')">استلام</button>
      <button class="btn sec sm" onclick="billFromPO('${d.id}')">إنشاء فاتورة</button>`:""}
     ${!["done","cancel"].includes(d.state)?`<button class="btn danger sm" onclick="cancelPO('${d.id}')">إلغاء</button>`:""}`
-   :`<button class="btn sec sm" onclick="printDoc('purch','${d.id}')">طباعة</button>
-    ${d.posted?"":`<button class="btn sec sm" onclick="editDoc('purch','${d.id}')">تعديل</button>
-    <button class="btn sm" onclick="postDoc('purch','${d.id}')">ترحيل</button>`}`}
+   :""}
    <button class="btn danger sm" onclick="delDoc('purch','${d.id}')">حذف</button>
    </td></tr>`;}))}
  </div>`;
 }
 function exportPurchases(){
- csvExport("المشتريات",["الرقم","التاريخ","النوع","المورد","الحالة","قبل الضريبة","الضريبة","الإجمالي"],
-  S.purch.map(d=>{const t=calcDoc(d.lines,d.discount,d.vat);
-   return[d.no,d.date,d.kind,vendorOf(d.party).name,d.kind==="فاتورة"?docStatus(S,"purch",d):PO_STATES[d.state],t.net,t.vat,t.total];}));}
+ csvExport("طلبات وأوامر الشراء",["الرقم","التاريخ","النوع","المورد","الحالة","قبل الضريبة","الضريبة","الإجمالي"],
+  S.purch.filter(d=>d.kind==="طلب عرض سعر"||d.kind==="أمر شراء").map(d=>{const t=calcDoc(d.lines,d.discount,d.vat);
+   return[d.no,d.date,d.kind,vendorOf(d.party).name,PO_STATES[d.state],t.net,t.vat,t.total];}));}
 let poLines=[];
 function poLineFromItem(vendorId,itemId){
  const i=itemOf(itemId),vp=vendorPrice(vendorId,itemId,1);
@@ -2275,6 +2273,9 @@ function viewPO(id){
    <td class="num">${fmt(l.price)}</td><td class="num">${l.discount||0}</td><td class="num">${l.tax===undefined?15:l.tax}</td></tr>`;}))}
  <div class="tot" style="margin-top:12px">قبل الضريبة ${fmt(t.net)} + ضريبة ${fmt(t.vat)} = ${fmt(t.total)} ر.س</div>
  ${(()=>{const op=pendingOrderOp("purch",d.id);return op?`<div class="panel" style="background:#f0f7f2">إذن الاستلام <b>${esc(op.no)}</b> — ${OP_STATE[op.state]} في المخزون ← العمليات</div>`:"";})()}
+ ${(()=>{const bills=S.purch.filter(x=>x.kind==="فاتورة"&&x.sourcePoId===d.id);
+   return bills.length?`<div class="panel">فواتير المورد المرتبطة: ${bills.map(b=>esc(b.no)+" ("+docStatus(S,"purch",b)+")").join("، ")}
+   <button class="btn sec sm" onclick="closeModal();view='acc';accTab='bills';render()">فتح فواتير الموردين</button></div>`:"";})()}
  <div class="foot">
  ${d.state==="confirmed"?`<button class="btn" onclick="receivePO('${d.id}')">استلام منتجات</button>
   <button class="btn sec" onclick="billFromPO('${d.id}')">إنشاء فاتورة مورد</button>`:""}
@@ -2325,8 +2326,8 @@ function billFromPO(id){
  const bill={id:uid(),no:"BILL-"+(S.purch.filter(x=>x.kind==="فاتورة").length+1).toString().padStart(4,"0"),
   kind:"فاتورة",date:today(),dueDate:due.toISOString().slice(0,10),party:d.party,pay:"آجل",
   discount:d.discount||0,vat:15,posted:false,sourcePoId:d.id,lines};
- S.purch.push(bill);refreshPOState(d);save();closeModal();purchTab="orders";render();
- alert("تم إنشاء فاتورة المورد "+bill.no+" من الكميات المستلمة");}
+ S.purch.push(bill);refreshPOState(d);save();closeModal();view="acc";accTab="bills";render();
+ alert("تم إنشاء فاتورة المورد "+bill.no+" من الكميات المستلمة — هتلاقيها في المحاسبة ← فواتير الموردين للترحيل");}
 function purchVendors(){
  $("#purchBody").innerHTML=`<div class="panel"><div class="bar"><h3 style="margin:0">الموردون</h3><div class="sp"></div>
  ${bulkBar("suppliers")}
@@ -2506,23 +2507,23 @@ function salesDash(){
  </div>`;
 }
 function salesOrders(){
- const docs=S.sales.slice().reverse();
+ const docs=S.sales.filter(d=>d.kind==="عرض سعر"||d.kind==="أمر بيع").slice().reverse();
  $("#salesBody").innerHTML=`<div class="panel"><div class="bar">
-  <h3 style="margin:0">عروض الأسعار وأوامر البيع والفواتير</h3><div class="sp"></div>
-  ${bulkBar("sales")}
+  <h3 style="margin:0">عروض الأسعار وأوامر البيع</h3><div class="sp"></div>
+  ${bulkBar("salesOrd")}
   <button class="btn sec sm" onclick="exportSales()">تصدير Excel</button>
-  <button class="btn sec sm" onclick="editDoc('sales')">+ فاتورة عميل</button>
+  <button class="btn sec sm" onclick="view='acc';accTab='invoices';render()">فواتير العملاء</button>
   <button class="btn sm" onclick="editSO()">+ عرض سعر</button></div>
- ${tbl([chkHead("sales"),"الرقم","التاريخ","النوع","العميل","المندوب","الصلاحية/التسليم","الإجمالي","الحالة",""],
+ ${tbl([chkHead("salesOrd"),"الرقم","التاريخ","النوع","العميل","المندوب","الصلاحية/التسليم","الإجمالي","الحالة",""],
   docs.map(d=>{const t=calcDoc(d.lines,d.discount,d.vat);const isSO=d.kind==="عرض سعر"||d.kind==="أمر بيع";
    const avail=isSO&&d.state==="confirmed"?stockAvailability(S,d):null;
    const credit=isSO?creditCheck(S,d.party):null;
-   return `<tr><td>${delChk("sales",d.id)}</td><td>${esc(d.no)}${d.downPayment?' <span class="badge">دفعة مقدمة</span>':""}${avail&&!avail.ok?' <span class="badge warn">مخزون</span>':""}${credit&&credit.over?' <span class="badge warn">ائتمان</span>':""}</td>
+   return `<tr><td>${delChk("salesOrd",d.id)}</td><td>${esc(d.no)}${d.downPayment?' <span class="badge">دفعة مقدمة</span>':""}${avail&&!avail.ok?' <span class="badge warn">مخزون</span>':""}${credit&&credit.over?' <span class="badge warn">ائتمان</span>':""}</td>
    <td>${d.date}</td><td>${esc(d.kind)}</td><td>${esc(customerOf(d.party).name)}</td>
    <td>${esc(d.salesperson||"—")}</td>
-   <td>${isSO?(d.kind==="عرض سعر"?(d.validityDate||""):(d.deliveryDate||"")):(d.dueDate||"")}</td>
+   <td>${d.kind==="عرض سعر"?(d.validityDate||""):(d.deliveryDate||"")}</td>
    <td class="num">${fmt(t.total)}</td>
-   <td>${isSO?soBadge(d.state):accBadge(docStatus(S,"sales",d))}</td>
+   <td>${soBadge(d.state)}</td>
    <td>
    ${isSO?`<button class="btn sec sm" onclick="viewSO('${d.id}')">فتح</button>
     <button class="btn sec sm" onclick="printDoc('sales','${d.id}')">طباعة</button>
@@ -2534,18 +2535,15 @@ function salesOrders(){
      <button class="btn sec sm" onclick="downPaymentSO('${d.id}')">دفعة مقدمة</button>
      <button class="btn sec sm" onclick="returnSO('${d.id}')">مرتجع</button>`:""}
     ${!["done","cancel"].includes(d.state)?`<button class="btn danger sm" onclick="cancelSO('${d.id}')">إلغاء</button>`:""}`
-   :`<button class="btn sec sm" onclick="printDoc('sales','${d.id}')">طباعة</button>
-    ${d.posted?"":`<button class="btn sec sm" onclick="editDoc('sales','${d.id}')">تعديل</button>
-    <button class="btn sm" onclick="postDoc('sales','${d.id}')">ترحيل</button>`}`}
+   :""}
    <button class="btn danger sm" onclick="delDoc('sales','${d.id}')">حذف</button>
    </td></tr>`;}))}
  </div>`;
 }
 function exportSales(){
- csvExport("المبيعات",["الرقم","التاريخ","النوع","العميل","المندوب","الحالة","قبل الضريبة","الضريبة","الإجمالي"],
-  S.sales.map(d=>{const t=calcDoc(d.lines,d.discount,d.vat);
-   return[d.no,d.date,d.kind,customerOf(d.party).name,d.salesperson||"",
-    (d.kind==="عرض سعر"||d.kind==="أمر بيع")?SO_STATES[d.state]:docStatus(S,"sales",d),
+ csvExport("عروض وأوامر البيع",["الرقم","التاريخ","النوع","العميل","المندوب","الحالة","قبل الضريبة","الضريبة","الإجمالي"],
+  S.sales.filter(d=>d.kind==="عرض سعر"||d.kind==="أمر بيع").map(d=>{const t=calcDoc(d.lines,d.discount,d.vat);
+   return[d.no,d.date,d.kind,customerOf(d.party).name,d.salesperson||"",SO_STATES[d.state],
     t.net,t.vat,t.total];}));}
 let soLines=[];
 function soLineFromItem(customerId,itemId){
@@ -2668,6 +2666,9 @@ function viewSO(id){
  <div class="tot" style="margin-top:12px">قبل الضريبة ${fmt(t.net)} + ضريبة ${fmt(t.vat)} = ${fmt(t.total)} ر.س
  ${mg?` · الهامش ${fmt(mg.margin)} (${mg.marginPct}%)`:""}</div>
  ${(()=>{const op=pendingOrderOp("sales",d.id);return op?`<div class="panel" style="background:#f0f7f2">إذن التسليم <b>${esc(op.no)}</b> — ${OP_STATE[op.state]} في المخزون ← العمليات</div>`:"";})()}
+ ${(()=>{const invs=S.sales.filter(x=>(x.kind==="فاتورة"||x.kind==="إشعار دائن")&&x.sourceSoId===d.id);
+   return invs.length?`<div class="panel">الفواتير المرتبطة: ${invs.map(b=>esc(b.no)+" ("+docStatus(S,"sales",b)+")").join("، ")}
+   <button class="btn sec sm" onclick="closeModal();view='acc';accTab='invoices';render()">فتح فواتير العملاء</button></div>`:"";})()}
  <div class="foot">
  ${d.state==="confirmed"?`<button class="btn" onclick="deliverSO('${d.id}')">تسليم منتجات</button>
   <button class="btn sec" onclick="invoiceFromSO('${d.id}')">إنشاء فاتورة</button>
@@ -2727,8 +2728,8 @@ function invoiceFromSO(id){
  if(dpTotal>0){inv.deductedDownPayment=Math.round(dpTotal*100)/100;
   inv.deductedDownPaymentNet=Math.round(dpNet*100)/100;
   inv.deductedDownPaymentVat=Math.round(dpVat*100)/100;}
- S.sales.push(inv);refreshSOState(d);save();closeModal();salesTab="orders";render();
- alert("تم إنشاء الفاتورة "+inv.no+(dpTotal>0?" مع خصم دفعة مقدمة "+fmt(dpTotal):""));}
+ S.sales.push(inv);refreshSOState(d);save();closeModal();view="acc";accTab="invoices";render();
+ alert("تم إنشاء الفاتورة "+inv.no+(dpTotal>0?" مع خصم دفعة مقدمة "+fmt(dpTotal):"")+" — هتلاقيها في المحاسبة ← فواتير العملاء للترحيل");}
 function downPaymentSO(id){
  const d=S.sales.find(x=>x.id===id),t=calcDoc(d.lines,d.discount,d.vat);
  openModal(`<h3>فاتورة دفعة مقدمة — ${esc(d.no)}</h3>
@@ -2751,8 +2752,8 @@ function saveDownPaymentSO(id){
   salesperson:d.salesperson||"",
   lines:[{id:uid(),item:"",qty:1,unitKind:"base",price:net,discount:0,tax:15,cost:0,
    desc:"دفعة مقدمة عن "+d.no}]};
- S.sales.push(inv);save();closeModal();salesTab="orders";render();
- alert("تم إنشاء فاتورة الدفعة المقدمة "+inv.no+" — رحّلها من القائمة");}
+ S.sales.push(inv);save();closeModal();view="acc";accTab="invoices";render();
+ alert("تم إنشاء فاتورة الدفعة المقدمة "+inv.no+" — رحّلها من المحاسبة ← فواتير العملاء");}
 function returnSO(id){
  const d=S.sales.find(x=>x.id===id);
  openModal(`<h3>مرتجع / إشعار دائن — ${esc(d.no)}</h3>
@@ -2790,8 +2791,8 @@ function saveReturnSO(id){
  if(val>0)S.journals.push({id:uid(),date:today(),ref:cn.no,journal:"مبيعات",state:"posted",partner:d.party,
   desc:"عكس تكلفة مرتجع "+d.no,
   lines:[{account:"a4",debit:val,credit:0},{account:"a9",debit:0,credit:val}]});
- S.sales.push(cn);save();closeModal();salesTab="orders";render();
- alert("تم استلام المرتجع وإنشاء الإشعار الدائن "+cn.no+" — رحّله من القائمة");}
+ S.sales.push(cn);save();closeModal();view="acc";accTab="invoices";render();
+ alert("تم استلام المرتجع وإنشاء الإشعار الدائن "+cn.no+" — رحّله من المحاسبة ← فواتير العملاء");}
 function salesCustomers(){
  $("#salesBody").innerHTML=`<div class="panel"><div class="bar"><h3 style="margin:0">العملاء</h3><div class="sp"></div>
  ${bulkBar("customers")}
