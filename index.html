@@ -62,9 +62,9 @@ input:focus,select:focus{outline:2px solid #0e7c6633;border-color:#0e7c66}
 </head>
 <body>
 <header>
-  <h1 id="coName">نظام ERP</h1><span class="ver">سحابي 7.1 — فصل مهام الصلاحيات</span>
+  <h1 id="coName">نظام ERP</h1><span class="ver">سحابي 8.0 — عزل المنشآت</span>
   <div class="sp"></div>
-  <span id="meInfo" class="badge"></span>
+  <span id="meInfo" class="badge"></span><span id="coSwitchBox"></span>
   <button class="btn sec sm" onclick="changePassword()">تغيير كلمة المرور</button>
   <button class="btn sec sm" onclick="logout()">تسجيل خروج</button>
   <button class="btn sec sm" onclick="exportBackup()">نسخة احتياطية</button>
@@ -75,6 +75,7 @@ input:focus,select:focus{outline:2px solid #0e7c6633;border-color:#0e7c66}
 <div id="login" style="position:fixed;inset:0;background:#f6f7f9;z-index:50;display:none;align-items:center;justify-content:center;padding:16px">
  <div style="background:#fff;border:1px solid #e3e8ee;border-radius:18px;padding:28px;width:100%;max-width:380px">
   <h2 style="margin:0 0 18px;text-align:center">نظام ERP السحابي</h2>
+  <div class="f"><label>كود المنشأة</label><input id="lc" placeholder="main" autocomplete="organization"></div>
   <div class="f"><label>اسم المستخدم</label><input id="lu" value="admin" autocomplete="username"></div>
   <div class="f"><label>كلمة المرور</label><input id="lp" type="password" autocomplete="current-password" onkeydown="if(event.key==='Enter')doLogin()"></div>
   <div id="lerr" style="color:#b3261e;font-size:13px;min-height:18px;margin-bottom:8px"></div>
@@ -149,7 +150,8 @@ function cur(){return gs().currency||"ر.س";}
 function fmtDate(d){if(!d)return"";const p=String(d).slice(0,10).split("-");
  if(p.length!==3)return d;const f=gs().dateFormat||"yyyy-mm-dd";
  return f.replace("yyyy",p[0]).replace("mm",p[1]).replace("dd",p[2]);}
-function save(){localStorage.setItem("erpSystemV1",JSON.stringify(S));clearTimeout(saveTimer);
+function lsKey(){return "erpSystemV1:"+((ME&&ME.company&&ME.company.id)||"default");}
+function save(){try{localStorage.setItem(lsKey(),JSON.stringify(S));}catch(e){}clearTimeout(saveTimer);
  saveTimer=setTimeout(()=>{try{fetch("/api/data",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(S)})
  .then(async r=>{if(r.status===401)checkAuth();
   else if(r.status===403&&!permWarned){permWarned=true;
@@ -158,16 +160,20 @@ function save(){localStorage.setItem("erpSystemV1",JSON.stringify(S));clearTimeo
  .catch(()=>{});}catch(e){}},250);}
 async function load(){
  try{const r=await fetch("/api/data");const j=await r.json();if(j&&j.accounts){S=j;migrate();save();return;}}catch(e){}
- try{S=JSON.parse(localStorage.getItem("erpSystemV1"));}catch(e){}
- if(!S||!S.accounts)S=seed();migrate();save();
+ try{S=JSON.parse(localStorage.getItem(lsKey()));}catch(e){}
+ if(!S||!S.accounts){S=(ME&&ME.company&&ME.company.seedMode==="empty")
+   ?resetState(seed(),"factoryEmpty",seed):seed();
+  if(ME&&ME.company&&ME.company.name)S.company.name=ME.company.name;}
+ migrate();save();
 }
 async function checkAuth(){try{const r=await fetch("/api/me");
   if(r.ok){ME=await r.json();document.getElementById("login").style.display="none";return true;}}catch(e){}
  document.getElementById("login").style.display="flex";return false;}
 async function doLogin(){const u=document.getElementById("lu").value.trim(),pw=document.getElementById("lp").value;
- const r=await fetch("/api/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({user:u,password:pw})});
+ const co=(document.getElementById("lc")||{}).value||"";
+ const r=await fetch("/api/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({user:u,password:pw,company:co.trim()})});
  if(r.ok){document.getElementById("login").style.display="none";await checkAuth();await load();render();}
- else document.getElementById("lerr").textContent="اسم المستخدم أو كلمة المرور غير صحيحة";}
+ else document.getElementById("lerr").textContent="كود المنشأة أو اسم المستخدم أو كلمة المرور غير صحيحة";}
 async function logout(){await fetch("/api/logout",{method:"POST"});location.reload();}
 async function changePassword(){
  const current=prompt("كلمة المرور الحالية");if(!current)return;
@@ -817,7 +823,13 @@ function go(v){if(!can(v,"view")){alert("لا تملك صلاحية عرض هذ�
 function render(){
  if(!can(view,"view"))view=NAV.find(([k])=>can(k,"view"))?.[0]||"dash";
  $("#coName").textContent=(S.company.logoText?S.company.logoText+" — ":"")+(S.company.name||"نظام ERP");
- const mi=$("#meInfo");if(mi&&ME)mi.textContent=actorName()+" · "+(ME.roleName||ME.role);
+ const mi=$("#meInfo");if(mi&&ME)mi.textContent=actorName()+" · "+(ME.roleName||ME.role)
+  +(ME.company?" · "+ME.company.name+" ("+ME.company.code+")":"");
+ const csb=$("#coSwitchBox");
+ if(csb&&ME&&ME.super&&ME.companies&&ME.companies.length>1)
+  csb.innerHTML=`<select onchange="switchCompany(this.value)" title="التبديل بين المنشآت">
+   ${ME.companies.map(c=>`<option value="${esc(c.id)}" ${ME.company&&c.id===ME.company.id?"selected":""}>${esc(c.name)} (${esc(c.code)})${c.active?"":" — موقوفة"}</option>`).join("")}</select>`;
+ else if(csb)csb.innerHTML="";
  renderNav();
  ({dash:vDash,acc:vAcc,inv:vInv,sales:vSales,purch:vPurch,hr:vHr,rep:vRep,set:vSet}[view]||vDash)();
  applyPermUI();
@@ -3490,8 +3502,56 @@ function exportStock(){
   S.items.map(i=>{const v=valuation(S,S.invSettings.valuation).rows.find(r=>r.item===i.id)||{unitCost:i.cost,value:0};
    return[i.code,i.name,stockOf(S,i.id),i.unit,v.unitCost,v.value];}));
 }
+async function switchCompany(cid){
+ const r=await fetch("/api/switch-company",{method:"POST",
+  headers:{"Content-Type":"application/json"},body:JSON.stringify({companyId:cid})});
+ if(r.ok){await checkAuth();await load();view="dash";render();}
+ else alert("تعذر التبديل بين المنشآت");}
+let COMPANIES=null;
+async function loadCompanies(){
+ const box=$("#companiesBox");if(!box)return;
+ try{const r=await fetch("/api/companies");if(!r.ok)throw 0;
+  COMPANIES=await r.json();}catch(e){box.innerHTML='<div class="empty">تعذر تحميل المنشآت</div>';return;}
+ box.innerHTML=`
+  ${tbl(["المنشأة","الكود","الحالة","إجراءات"],
+   COMPANIES.companies.map(c=>`<tr><td>${esc(c.name)}${c.id===COMPANIES.current?' <span class="badge ok">الحالية</span>':""}</td>
+    <td dir="ltr">${esc(c.code)}</td>
+    <td>${c.active?'<span class="badge ok">نشطة</span>':'<span class="badge warn">موقوفة</span>'}</td>
+    <td><button class="btn sec sm" onclick="switchCompany('${esc(c.id)}')">فتح</button>
+     ${c.id!=="default"?`<button class="btn sec sm" onclick="companyAction('${c.active?"disable":"enable"}','${esc(c.id)}')">${c.active?"إيقاف":"تفعيل"}</button>
+     <button class="btn danger sm" onclick="delCompany('${esc(c.id)}','${esc(c.name)}')">حذف</button>`:""}</td></tr>`))}
+  <h3 style="margin-top:16px">منشأة جديدة</h3>
+  <div class="grid2">
+   <div class="f"><label>اسم المنشأة</label><input id="co_name"></div>
+   <div class="f"><label>كود المنشأة (إنجليزي صغير)</label><input id="co_code" dir="ltr" placeholder="company1"></div>
+   <div class="f"><label>اسم مستخدم أدمن المنشأة</label><input id="co_admin" dir="ltr"></div>
+   <div class="f"><label>اسم الأدمن</label><input id="co_admin_name"></div>
+   <div class="f"><label>كلمة مرور الأدمن</label><input id="co_admin_pw" type="password" autocomplete="new-password"></div>
+   <div class="f"><label>البيانات الأولى</label><select id="co_seed">
+    <option value="demo">بيانات تجريبية</option>
+    <option value="empty">فارغة — دليل حسابات ومستودع فقط</option></select></div>
+  </div>
+  <button class="btn" onclick="createCompany()">إنشاء منشأة</button>
+  <div style="color:#7a8794;font-size:13px;margin-top:10px">كل منشأة بياناتها ومستخدموها وإعداداتها معزولة تمامًا. مستخدمو المنشأة يسجلون دخول بكودها، أو بصيغة اسم المستخدم@الكود.</div>`;}
+async function companyApi(body){
+ const r=await fetch("/api/companies",{method:"POST",
+  headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+ const j=await r.json().catch(()=>({}));
+ if(!r.ok){alert(j.error||"تعذر التنفيذ");return false;}
+ await checkAuth();loadCompanies();renderNav();return true;}
+async function createCompany(){
+ if(await companyApi({action:"create",name:$("#co_name").value.trim(),
+  code:$("#co_code").value.trim(),adminUsername:$("#co_admin").value.trim(),
+  adminName:$("#co_admin_name").value.trim(),
+  adminPassword:$("#co_admin_pw").value,seedMode:$("#co_seed").value}))
+  alert("تم إنشاء المنشأة. افتحها من زر «فتح» أو سجل دخول أدمنها بكودها.");}
+async function companyAction(action,cid){await companyApi({action,companyId:cid});}
+async function delCompany(cid,name){
+ if(confirm("حذف منشأة «"+name+"» وكل بياناتها ومستخدميها نهائيًا؟")
+  &&confirm("تأكيد أخير: لا يمكن التراجع عن حذف المنشأة."))
+  await companyApi({action:"delete",companyId:cid});}
 function vSet(){
- const g=gs(),isAdmin=ME&&ME.super;
+ const g=gs(),isAdmin=ME&&(ME.super||ME.role==="admin"),isSuper=ME&&ME.super;
  $("#main").innerHTML=`<h2>الإعدادات</h2>
  <div class="panel"><h3>الإعدادات العامة</h3>
  <div class="grid2">
@@ -3515,7 +3575,8 @@ function vSet(){
  <div class="f"><label>شروط الفاتورة (تظهر أسفل الفاتورة المطبوعة)</label>
   <textarea id="g_terms" rows="3">${esc(g.invoiceTerms||"")}</textarea></div>
  <button class="btn" onclick="saveCompany()">حفظ الإعدادات</button></div>
- ${isAdmin?`<div class="panel"><h3>المستخدمون والصلاحيات</h3><div id="usersBox">جارٍ التحميل…</div></div>`:""}
+ ${isSuper?`<div class="panel"><h3>المنشآت — عزل البيانات</h3><div id="companiesBox">جارٍ التحميل…</div></div>`:""}
+ ${isAdmin?`<div class="panel"><h3>المستخدمون والصلاحيات — ${esc(ME.company?ME.company.name:"")}</h3><div id="usersBox">جارٍ التحميل…</div></div>`:""}
  <div class="panel"><h3>البيانات</h3>
  <div class="bar">
   <button class="btn sec" onclick="exportBackup()">تنزيل نسخة احتياطية</button>
@@ -3537,6 +3598,7 @@ function vSet(){
   ${S.auditLog&&S.auditLog.some(a=>a.action==="تصفير النظام")?`<div style="color:#7a8794;font-size:13px;margin-top:12px">آخر تصفير: ${esc((S.auditLog.find(a=>a.action==="تصفير النظام")||{}).at||"")} — ${esc((S.auditLog.find(a=>a.action==="تصفير النظام")||{}).mode||"")}</div>`:""}
  </div>`:""}`;
  if(isAdmin)loadUsers();
+ if(isSuper)loadCompanies();
 }
 let USERS_META=null;
 async function loadUsers(){
@@ -3664,11 +3726,12 @@ async function resetSystem(){
  if(!pw){alert("ادخل كلمة مرور الأدمن");return;}
  if(!confirm("سيتم حذف البيانات نهائيًا حسب الخيار المحدد. متأكد؟"))return;
  downloadBackup("erp-backup-before-reset");
- let user="admin";
- try{const me=await fetch("/api/me");if(me.ok)user=(await me.json()).user||"admin";}catch(e){}
+ let user="admin",coCode="";
+ try{const me=await fetch("/api/me");if(me.ok){const j=await me.json();
+  user=j.user||"admin";coCode=(j.company||{}).code||"";}}catch(e){}
  let ok=false;
  try{const r=await fetch("/api/login",{method:"POST",headers:{"Content-Type":"application/json"},
-  body:JSON.stringify({user:user,password:pw})});ok=r.ok;}catch(e){}
+  body:JSON.stringify({user:user,password:pw,company:coCode})});ok=r.ok;}catch(e){}
  if(!ok){alert("كلمة المرور غير صحيحة — لم يتم حذف أي شيء. النسخة الاحتياطية نزلت على جهازك.");return;}
  S=resetState(S,mode,seed);migrate();save();
  try{await fetch("/api/data",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(S)});}catch(e){}

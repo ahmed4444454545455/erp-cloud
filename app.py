@@ -4,7 +4,7 @@ Env vars: PORT, ADMIN_USER, ADMIN_PASSWORD, SECRET_KEY, DATA_DIR, DATABASE_URL
 If DATABASE_URL is set, state+auth persist in PostgreSQL (Neon/Supabase);
 otherwise JSON files under DATA_DIR (local fallback).
 """
-import hashlib, hmac, json, os, re, secrets, time
+import base64, hashlib, hmac, json, os, re, secrets, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -14,6 +14,8 @@ DATA_DIR = Path(os.environ.get("DATA_DIR", APP_DIR / "data"))
 DATA_FILE = DATA_DIR / "data.json"
 AUTH_FILE = DATA_DIR / "auth.json"
 USERS_FILE = DATA_DIR / "users.json"
+COMPANIES_FILE = DATA_DIR / "companies.json"
+DEFAULT_COMPANY_ID = "default"
 SECRET = os.environ.get("SECRET_KEY", "change-me-in-production").encode()
 ADMIN_USER = os.environ.get("ADMIN_USER", "admin")
 DEFAULT_PASSWORD = os.environ.get("ADMIN_PASSWORD", "admin123")
@@ -62,6 +64,67 @@ def _db_put(row_id, obj):
         conn.commit()
 
 
+
+# ---------- companies (tenants) ----------
+def _load_companies_raw():
+    if DB_MODE == "postgres":
+        try:
+            return _db_get("companies")
+        except Exception:
+            return None
+    try:
+        return json.loads(COMPANIES_FILE.read_text(encoding="utf-8"))
+    except Exception:
+        return None
+
+def save_companies(companies):
+    if DB_MODE == "postgres":
+        _db_put("companies", companies)
+        return
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    COMPANIES_FILE.write_text(json.dumps(companies, ensure_ascii=False),
+                              encoding="utf-8")
+
+def load_companies():
+    """Registry of tenants; existing single-company data becomes default."""
+    companies = _load_companies_raw()
+    if not companies:
+        companies = [{"id": DEFAULT_COMPANY_ID, "code": "main",
+                      "name": "الشركة الافتراضية", "active": True,
+                      "seedMode": "demo", "createdAt": int(time.time())}]
+        try:
+            save_companies(companies)
+            # migrate legacy single-tenant state row/file to default tenant
+            if DB_MODE == "postgres":
+                if _db_get("app:" + DEFAULT_COMPANY_ID) is None:
+                    legacy = _db_get("app")
+                    if legacy is not None:
+                        _db_put("app:" + DEFAULT_COMPANY_ID, legacy)
+            else:
+                scoped = DATA_DIR / ("data-" + DEFAULT_COMPANY_ID + ".json")
+                if not scoped.exists() and DATA_FILE.exists():
+                    DATA_DIR.mkdir(parents=True, exist_ok=True)
+                    scoped.write_bytes(DATA_FILE.read_bytes())
+        except Exception:
+            pass
+    return companies
+
+def company_by_id(cid):
+    for c in load_companies():
+        if c.get("id") == cid:
+            return c
+    return None
+
+def company_by_code(code):
+    code = str(code or "").strip().lower()
+    for c in load_companies():
+        if str(c.get("code", "")).lower() == code:
+            return c
+    return None
+
+def public_company(c):
+    return {"id": c["id"], "code": c.get("code", ""), "name": c.get("name", ""),
+            "active": c.get("active", True), "seedMode": c.get("seedMode", "demo")}
 
 # ---------- users / roles / permissions ----------
 MODULES = ["dash", "acc", "inv", "sales", "purch", "hr", "rep", "set"]
@@ -123,13 +186,17 @@ ROLE_NAMES = {"admin": "مدير النظام", "accountant": "محاسب", "sal
 def load_users():
     if DB_MODE == "postgres":
         try:
-            return _db_get("users") or []
+            users = _db_get("users") or []
         except Exception:
-            return []
-    try:
-        return json.loads(USERS_FILE.read_text(encoding="utf-8"))
-    except Exception:
-        return []
+            users = []
+    else:
+        try:
+            users = json.loads(USERS_FILE.read_text(encoding="utf-8"))
+        except Exception:
+            users = []
+    for u in users:  # legacy users belong to the default company
+        u.setdefault("companyId", DEFAULT_COMPANY_ID)
+    return users
 
 def save_users(users):
     if DB_MODE == "postgres":
@@ -149,15 +216,17 @@ def perms_of(user_rec):
                 perms[m] = [a for a in acts if a in ACTIONS]
     return perms
 
-def find_user(username):
+def find_user(username, company_id=None):
     for u in load_users():
-        if u.get("username") == username:
+        if u.get("username") == username and \
+                (company_id is None or u.get("companyId") == company_id):
             return u
     return None
 
 def public_user(u):
     return {"username": u["username"], "name": u.get("name", u["username"]),
             "role": u.get("role", "viewer"), "active": u.get("active", True),
+            "companyId": u.get("companyId", DEFAULT_COMPANY_ID),
             "customized": is_customized(u),
             "perms": u.get("perms") or {}}
 
@@ -181,29 +250,50 @@ def stored_auth():
 def check_password(user, pw):
     return authenticate(user, pw) is not None
 
-def authenticate(user, pw):
+def authenticate(user, pw, company_code=""):
+    user = str(user or "").strip()
+    # username@companycode form
+    if "@" in user:
+        user, _, suffix = user.partition("@")
+        if suffix and not company_code:
+            company_code = suffix
+    company = company_by_code(company_code) if company_code else None
+    if company_code and not company:
+        return None
     if user == ADMIN_USER:
         a = stored_auth()
         ok = (hmac.compare_digest(hash_pw(pw, a["salt"]), a["hash"]) if a
               else hmac.compare_digest(pw, DEFAULT_PASSWORD))
         if ok:
-            return {"username": ADMIN_USER, "name": "مدير النظام",
-                    "role": "admin", "active": True, "super": True}
+            cid = company["id"] if company else DEFAULT_COMPANY_ID
+            return {"username": ADMIN_USER, "name": "مدير النظام العام",
+                    "role": "admin", "active": True, "super": True,
+                    "companyId": cid}
         return None
-    u = find_user(user)
-    if not u or not u.get("active", True):
+    candidates = [u for u in load_users() if u.get("username") == user]
+    if company:
+        candidates = [u for u in candidates
+                      if u.get("companyId") == company["id"]]
+    if len(candidates) != 1:
+        return None  # unknown, or same username in several companies: need code
+    u = candidates[0]
+    if not u.get("active", True):
+        return None
+    comp = company_by_id(u.get("companyId", DEFAULT_COMPANY_ID))
+    if not comp or not comp.get("active", True):
         return None
     if hmac.compare_digest(hash_pw(pw, u["salt"]), u["hash"]):
         return u
     return None
 
 
-def set_password(pw, username=None):
+def set_password(pw, username=None, company_id=None):
     salt = secrets.token_hex(16)
     if username and username != ADMIN_USER:
         users = load_users()
         for u in users:
-            if u["username"] == username:
+            if u["username"] == username and \
+                    (company_id is None or u.get("companyId") == company_id):
                 u["salt"], u["hash"] = salt, hash_pw(pw, salt)
         save_users(users)
         return
@@ -215,52 +305,87 @@ def set_password(pw, username=None):
     AUTH_FILE.write_text(json.dumps(auth), encoding="utf-8")
 
 
-def load_state():
-    """Return state object or None."""
+def _state_file(company_id, backup=False):
+    cid = re.sub(r"[^A-Za-z0-9_-]", "", str(company_id)) or DEFAULT_COMPANY_ID
+    return DATA_DIR / (f"data-{cid}" + ("-backup" if backup else "") + ".json")
+
+def load_state(company_id=DEFAULT_COMPANY_ID):
+    """Return the tenant's state object or None."""
     if DB_MODE == "postgres":
-        return _db_get("app")
-    if DATA_FILE.exists():
+        state = _db_get("app:" + company_id)
+        if state is None and company_id == DEFAULT_COMPANY_ID:
+            state = _db_get("app")  # legacy row before migration
+        return state
+    f = _state_file(company_id)
+    if f.exists():
+        return json.loads(f.read_text(encoding="utf-8"))
+    if company_id == DEFAULT_COMPANY_ID and DATA_FILE.exists():
         return json.loads(DATA_FILE.read_text(encoding="utf-8"))
     return None
 
 
-def save_state(obj, raw):
+def save_state(obj, raw, company_id=DEFAULT_COMPANY_ID):
     if DB_MODE == "postgres":
-        prev = _db_get("app")
+        prev = _db_get("app:" + company_id)
         if prev is not None:
-            _db_put("app_backup", prev)
-        _db_put("app", obj)
+            _db_put("app_backup:" + company_id, prev)
+        _db_put("app:" + company_id, obj)
         return
     DATA_DIR.mkdir(parents=True, exist_ok=True)
-    if DATA_FILE.exists():
+    f = _state_file(company_id)
+    if f.exists():
         try:
-            (DATA_DIR / "data-backup.json").write_bytes(DATA_FILE.read_bytes())
+            _state_file(company_id, backup=True).write_bytes(f.read_bytes())
         except Exception:
             pass
-    tmp = DATA_DIR / "data.tmp"
+    tmp = DATA_DIR / ("data-" + company_id + ".tmp")
     tmp.write_bytes(raw)
-    os.replace(tmp, DATA_FILE)
+    os.replace(tmp, f)
+
+def delete_company_state(company_id):
+    if DB_MODE == "postgres":
+        import psycopg
+        with _db_conn() as conn:
+            with conn.cursor() as cur:
+                cur.execute("DELETE FROM erp_state WHERE id IN (%s,%s)",
+                            ("app:" + company_id, "app_backup:" + company_id))
+            conn.commit()
+        return
+    for backup in (False, True):
+        try:
+            _state_file(company_id, backup=backup).unlink()
+        except Exception:
+            pass
 
 
-def make_token(username=ADMIN_USER):
+def make_token(username=ADMIN_USER, company_id=DEFAULT_COMPANY_ID):
     exp = str(int(time.time()) + 7 * 24 * 3600)
-    payload = f"{exp}.{username}"
+    user_b64 = base64.urlsafe_b64encode(username.encode()).decode().rstrip("=")
+    payload = f"{exp}|{user_b64}|{company_id}"
     sig = hmac.new(SECRET, payload.encode(), hashlib.sha256).hexdigest()
     return f"{payload}.{sig}"
 
 
 def token_user(tok):
-    """Return username from a valid token, else None. Old exp.sig = admin."""
+    """Return (username, company_id) from a valid token, else None.
+
+    Old tokens (exp.username / exp.sig) map to the default company."""
     try:
-        parts = tok.rsplit(".", 1)
-        payload, sig = parts[0], parts[1]
+        payload, sig = tok.rsplit(".", 1)
         good = hmac.new(SECRET, payload.encode(), hashlib.sha256).hexdigest()
         if not hmac.compare_digest(sig, good):
             return None
+        if "|" in payload:
+            exp, user_b64, company_id = payload.split("|", 2)
+            if int(exp) <= time.time():
+                return None
+            username = base64.urlsafe_b64decode(
+                user_b64 + "=" * (-len(user_b64) % 4)).decode()
+            return username, company_id or DEFAULT_COMPANY_ID
         bits = payload.split(".", 1)
         if int(bits[0]) <= time.time():
             return None
-        return bits[1] if len(bits) > 1 else ADMIN_USER
+        return (bits[1] if len(bits) > 1 else ADMIN_USER), DEFAULT_COMPANY_ID
     except Exception:
         return None
 
@@ -372,14 +497,19 @@ class H(BaseHTTPRequestHandler):
         for part in (self.headers.get("Cookie") or "").split(";"):
             part = part.strip()
             if part.startswith("session="):
-                username = token_user(part[8:])
-                if not username:
+                parsed = token_user(part[8:])
+                if not parsed:
                     return None
+                username, company_id = parsed
                 if username == ADMIN_USER:
-                    return {"username": ADMIN_USER, "name": "مدير النظام",
-                            "role": "admin", "active": True, "super": True}
-                u = find_user(username)
-                if u and u.get("active", True):
+                    if not company_by_id(company_id):
+                        company_id = DEFAULT_COMPANY_ID
+                    return {"username": ADMIN_USER, "name": "مدير النظام العام",
+                            "role": "admin", "active": True, "super": True,
+                            "companyId": company_id}
+                u = find_user(username, company_id)
+                comp = company_by_id(company_id)
+                if u and u.get("active", True) and comp and comp.get("active", True):
                     return u
                 return None
         return None
@@ -405,27 +535,48 @@ class H(BaseHTTPRequestHandler):
         if p == "/api/me":
             u = self.session_user()
             if u:
-                return self.send_json(200, {
+                comp = company_by_id(u.get("companyId", DEFAULT_COMPANY_ID)) or {}
+                out = {
                     "user": u["username"], "name": u.get("name", u["username"]),
                     "role": u.get("role", "viewer"),
                     "roleName": ROLE_NAMES.get(u.get("role"), u.get("role")),
-                    "super": bool(u.get("super")), "perms": perms_of(u)})
+                    "super": bool(u.get("super")), "perms": perms_of(u),
+                    "company": public_company(comp) if comp else None}
+                if u.get("super"):
+                    out["companies"] = [public_company(c)
+                                        for c in load_companies()]
+                return self.send_json(200, out)
             return self.send_bytes(401, b'{"error":"login required"}')
+        if p == "/api/companies":
+            u = self.session_user()
+            if not u:
+                return self.send_bytes(401, b'{"error":"login required"}')
+            if u.get("super"):
+                comps = load_companies()
+            else:
+                comps = [c for c in load_companies()
+                         if c["id"] == u.get("companyId")]
+            return self.send_json(200, {
+                "companies": [public_company(c) for c in comps],
+                "current": u.get("companyId", DEFAULT_COMPANY_ID)})
         if p == "/api/users":
             u = self.session_user()
             if not u:
                 return self.send_bytes(401, b'{"error":"login required"}')
-            if not u.get("super"):
-                return self.send_json(403, {"error": "للأدمن فقط"})
+            if not (u.get("super") or u.get("role") == "admin"):
+                return self.send_json(403, {"error": "لأدمن المنشأة فقط"})
+            cid = u.get("companyId", DEFAULT_COMPANY_ID)
             return self.send_json(200, {
-                "users": [public_user(x) for x in load_users()],
+                "users": [public_user(x) for x in load_users()
+                          if x.get("companyId") == cid],
                 "roles": ROLE_NAMES, "rolePerms": ROLE_PERMS,
                 "modules": MODULES, "actions": ACTIONS})
         if p == "/api/data":
             if not self.authed():
                 return self.send_bytes(401, b'{"error":"login required"}')
             try:
-                state = load_state()
+                state = load_state(self.session_user().get(
+                    "companyId", DEFAULT_COMPANY_ID))
             except Exception:
                 return self.send_bytes(500, b'{"error":"database unavailable"}')
             if state is None:
@@ -447,9 +598,10 @@ class H(BaseHTTPRequestHandler):
         if p == "/api/login":
             d = self.body_json()
             rec = authenticate(str(d.get("user", "")).strip(),
-                               str(d.get("password", "")))
+                               str(d.get("password", "")),
+                               str(d.get("company", "")).strip())
             if rec:
-                cookie = (f"session={make_token(rec['username'])}; HttpOnly; "
+                cookie = (f"session={make_token(rec['username'], rec.get('companyId', DEFAULT_COMPANY_ID))}; HttpOnly; "
                           "Path=/; Max-Age=604800; SameSite=Lax")
                 return self.send_bytes(200, b'{"ok":true}', extra={"Set-Cookie": cookie})
             return self.send_bytes(401, b'{"error":"bad credentials"}')
@@ -465,16 +617,106 @@ class H(BaseHTTPRequestHandler):
             if len(pw) < 6:
                 return self.send_bytes(400, b'{"error":"short"}')
             current = str(d.get("current", ""))
-            if current and not authenticate(me["username"], current):
+            comp = company_by_id(me.get("companyId", DEFAULT_COMPANY_ID)) or {}
+            if current and not authenticate(me["username"], current,
+                                            comp.get("code", "")):
                 return self.send_json(403, {"error": "كلمة المرور الحالية غير صحيحة"})
             try:
-                set_password(pw, me["username"])
+                set_password(pw, me["username"],
+                             me.get("companyId", DEFAULT_COMPANY_ID))
             except Exception:
                 return self.send_bytes(500, b'{"error":"database unavailable"}')
             return self.send_bytes(200, b'{"ok":true}')
-        if p == "/api/users":
+        if p == "/api/switch-company":
             if not me.get("super"):
-                return self.send_json(403, {"error": "إدارة المستخدمين للأدمن فقط"})
+                return self.send_json(403, {"error": "التبديل بين المنشآت لمدير النظام العام فقط"})
+            d = self.body_json()
+            comp = company_by_id(str(d.get("companyId", "")))
+            if not comp:
+                return self.send_json(404, {"error": "المنشأة غير موجودة"})
+            cookie = (f"session={make_token(me['username'], comp['id'])}; "
+                      "HttpOnly; Path=/; Max-Age=604800; SameSite=Lax")
+            return self.send_json(200, {"ok": True,
+                                        "company": public_company(comp)},
+                                  extra={"Set-Cookie": cookie})
+        if p == "/api/companies":
+            if not me.get("super"):
+                return self.send_json(403, {"error": "إدارة المنشآت لمدير النظام العام فقط"})
+            d = self.body_json()
+            action = d.get("action", "")
+            companies = load_companies()
+            if action == "create":
+                code = str(d.get("code", "")).strip().lower()
+                name = str(d.get("name", "")).strip()
+                admin_user = str(d.get("adminUsername", "")).strip()
+                admin_pw = str(d.get("adminPassword", ""))
+                if not re.fullmatch(r"[a-z0-9-]{2,32}", code):
+                    return self.send_json(400, {"error": "كود المنشأة حروف إنجليزية صغيرة وأرقام وشرطة، حرفان على الأقل"})
+                if company_by_code(code):
+                    return self.send_json(400, {"error": "كود المنشأة مستخدم"})
+                if not name:
+                    return self.send_json(400, {"error": "اسم المنشأة مطلوب"})
+                if not re.fullmatch(r"[A-Za-z0-9_.-]{3,32}", admin_user) or admin_user == ADMIN_USER:
+                    return self.send_json(400, {"error": "اسم مستخدم أدمن المنشأة غير صالح"})
+                if len(admin_pw) < 6:
+                    return self.send_json(400, {"error": "كلمة مرور أدمن المنشأة 6 أحرف على الأقل"})
+                cid = "co-" + secrets.token_hex(6)
+                companies.append({
+                    "id": cid, "code": code, "name": name, "active": True,
+                    "seedMode": "empty" if d.get("seedMode") == "empty" else "demo",
+                    "createdAt": int(time.time())})
+                users = load_users()
+                salt = secrets.token_hex(16)
+                users.append({
+                    "username": admin_user,
+                    "name": str(d.get("adminName", "")).strip() or admin_user,
+                    "role": "admin", "active": True, "perms": {},
+                    "permsCustom": False, "companyId": cid,
+                    "salt": salt, "hash": hash_pw(admin_pw, salt)})
+                try:
+                    save_companies(companies)
+                    save_users(users)
+                except Exception:
+                    return self.send_bytes(500, b'{"error":"database unavailable"}')
+                return self.send_json(200, {"ok": True, "companies": [
+                    public_company(c) for c in companies]})
+            cid = str(d.get("companyId", ""))
+            target = next((c for c in companies if c["id"] == cid), None)
+            if not target:
+                return self.send_json(404, {"error": "المنشأة غير موجودة"})
+            if action == "update":
+                if d.get("name"):
+                    target["name"] = str(d["name"]).strip()
+            elif action == "disable":
+                if cid == DEFAULT_COMPANY_ID:
+                    return self.send_json(400, {"error": "لا يمكن إيقاف المنشأة الافتراضية"})
+                target["active"] = False
+            elif action == "enable":
+                target["active"] = True
+            elif action == "delete":
+                if cid == DEFAULT_COMPANY_ID:
+                    return self.send_json(400, {"error": "لا يمكن حذف المنشأة الافتراضية"})
+                companies = [c for c in companies if c["id"] != cid]
+                users = [x for x in load_users() if x.get("companyId") != cid]
+                try:
+                    save_companies(companies)
+                    save_users(users)
+                    delete_company_state(cid)
+                except Exception:
+                    return self.send_bytes(500, b'{"error":"database unavailable"}')
+                return self.send_json(200, {"ok": True, "companies": [
+                    public_company(c) for c in companies]})
+            else:
+                return self.send_json(400, {"error": "إجراء غير معروف"})
+            try:
+                save_companies(companies)
+            except Exception:
+                return self.send_bytes(500, b'{"error":"database unavailable"}')
+            return self.send_json(200, {"ok": True, "companies": [
+                public_company(c) for c in companies]})
+        if p == "/api/users":
+            if not (me.get("super") or me.get("role") == "admin"):
+                return self.send_json(403, {"error": "إدارة المستخدمين لأدمن المنشأة فقط"})
             d = self.body_json()
             action = d.get("action", "")
             users = load_users()
@@ -482,8 +724,9 @@ class H(BaseHTTPRequestHandler):
             if action == "create":
                 if not re.fullmatch(r"[A-Za-z0-9_.-]{3,32}", username):
                     return self.send_json(400, {"error": "اسم المستخدم حروف إنجليزية وأرقام، 3 على الأقل"})
-                if username == ADMIN_USER or find_user(username):
-                    return self.send_json(400, {"error": "اسم المستخدم موجود"})
+                if username == ADMIN_USER or find_user(
+                        username, me.get("companyId", DEFAULT_COMPANY_ID)):
+                    return self.send_json(400, {"error": "اسم المستخدم موجود في هذه المنشأة"})
                 pw = str(d.get("password", ""))
                 if len(pw) < 6:
                     return self.send_json(400, {"error": "كلمة المرور 6 أحرف على الأقل"})
@@ -492,6 +735,7 @@ class H(BaseHTTPRequestHandler):
                 users.append({"username": username,
                               "name": str(d.get("name", "")).strip() or username,
                               "role": role, "active": True,
+                              "companyId": me.get("companyId", DEFAULT_COMPANY_ID),
                               "perms": d.get("perms") or {},
                               "permsCustom": bool(d.get("perms")) and not _perms_equal(
                                   d.get("perms"), ROLE_PERMS.get(role, {})),
@@ -501,17 +745,25 @@ class H(BaseHTTPRequestHandler):
                 # (or one named user, clearing customization); customized
                 # users are preserved in the bulk form.
                 for x in users:
+                    if x.get("companyId") != me.get("companyId", DEFAULT_COMPANY_ID):
+                        continue
                     if username and x["username"] != username:
                         continue
                     if username or not is_customized(x):
                         x["perms"] = {}
                         x["permsCustom"] = False
             elif action in ("update", "disable", "enable", "reset", "delete"):
-                target = next((x for x in users if x["username"] == username), None)
+                target = next((x for x in users if x["username"] == username
+                               and x.get("companyId") == me.get(
+                                   "companyId", DEFAULT_COMPANY_ID)), None)
                 if not target:
                     return self.send_json(404, {"error": "المستخدم غير موجود"})
                 if action == "delete":
-                    users = [x for x in users if x["username"] != username]
+                    if username == me["username"] and not me.get("super"):
+                        return self.send_json(400, {"error": "لا يمكنك حذف حسابك"})
+                    users = [x for x in users if not (
+                        x["username"] == username and x.get("companyId") == me.get(
+                            "companyId", DEFAULT_COMPANY_ID))]
                 elif action == "disable":
                     target["active"] = False
                 elif action == "enable":
@@ -543,8 +795,9 @@ class H(BaseHTTPRequestHandler):
                 save_users(users)
             except Exception:
                 return self.send_bytes(500, b'{"error":"database unavailable"}')
-            return self.send_json(200, {"ok": True,
-                                        "users": [public_user(x) for x in users]})
+            return self.send_json(200, {"ok": True, "users": [
+                public_user(x) for x in users
+                if x.get("companyId") == me.get("companyId", DEFAULT_COMPANY_ID)]})
         if p != "/api/data":
             return self.send_bytes(404, b"not found", "text/plain")
         n = int(self.headers.get("Content-Length") or 0)
@@ -553,15 +806,16 @@ class H(BaseHTTPRequestHandler):
             obj = json.loads(body.decode("utf-8"))
         except Exception:
             return self.send_bytes(400, b"bad json", "text/plain")
+        cid = me.get("companyId", DEFAULT_COMPANY_ID)
         try:
-            old_state = load_state()
+            old_state = load_state(cid)
         except Exception:
             old_state = None
         err = guard_save(me, old_state, obj)
         if err:
             return self.send_json(403, {"error": err})
         try:
-            save_state(obj, body)
+            save_state(obj, body, cid)
         except Exception:
             return self.send_bytes(500, b'{"error":"database unavailable"}')
         self.send_bytes(200, b'{"ok":true}')
