@@ -62,7 +62,7 @@ input:focus,select:focus{outline:2px solid #0e7c6633;border-color:#0e7c66}
 </head>
 <body>
 <header>
-  <h1 id="coName">نظام ERP</h1><span class="ver">سحابي 1.0</span>
+  <h1 id="coName">نظام ERP</h1><span class="ver">سحابي 2.0 — محاسبة</span>
   <div class="sp"></div>
   <button class="btn sec sm" onclick="changePassword()">تغيير كلمة المرور</button>
   <button class="btn sec sm" onclick="logout()">تسجيل خروج</button>
@@ -97,7 +97,9 @@ function seed(){const d=today();return{
   {id:"a7",code:"3101",name:"رأس المال",type:"حقوق ملكية"},{id:"a8",code:"4101",name:"إيرادات المبيعات",type:"إيرادات"},
   {id:"a9",code:"5101",name:"تكلفة البضاعة المباعة",type:"مصروفات"},{id:"a10",code:"5102",name:"مصروفات إدارية",type:"مصروفات"},
   {id:"a11",code:"5103",name:"رواتب",type:"مصروفات"}],
- journals:[{id:"j1",date:d,ref:"افتتاحي",desc:"رأس المال الافتتاحي",lines:[{account:"a2",debit:100000,credit:0},{account:"a7",debit:0,credit:100000}]}],
+ journals:[{id:"j1",date:d,ref:"افتتاحي",desc:"رأس المال الافتتاحي",journal:"عام",state:"posted",partner:"",lines:[{account:"a2",debit:100000,credit:0},{account:"a7",debit:0,credit:100000}]}],
+ analytic:[{id:"an1",name:"المبيعات"},{id:"an2",name:"التشغيل"}],
+ payments:[],lockDate:"",
  warehouses:[{id:"w1",name:"المستودع الرئيسي"}],
  items:[
   {id:"i1",code:"1001",name:"أرز بسمتي 10 كجم",unit:"كيس",cost:85,price:120,alert:10},
@@ -116,9 +118,9 @@ let S=null,view="dash",saveTimer=null;
 function save(){localStorage.setItem("erpSystemV1",JSON.stringify(S));clearTimeout(saveTimer);
  saveTimer=setTimeout(()=>{try{fetch("/api/data",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(S)}).then(r=>{if(r.status===401)checkAuth();}).catch(()=>{});}catch(e){}},250);}
 async function load(){
- try{const r=await fetch("/api/data");const j=await r.json();if(j&&j.accounts){S=j;return;}}catch(e){}
+ try{const r=await fetch("/api/data");const j=await r.json();if(j&&j.accounts){S=j;migrate();return;}}catch(e){}
  try{S=JSON.parse(localStorage.getItem("erpSystemV1"));}catch(e){}
- if(!S||!S.accounts)S=seed();save();
+ if(!S||!S.accounts)S=seed();migrate();save();
 }
 async function checkAuth(){try{const r=await fetch("/api/me");if(r.ok){document.getElementById("login").style.display="none";return true;}}catch(e){}
  document.getElementById("login").style.display="flex";return false;}
@@ -141,7 +143,7 @@ function stockOf(state,itemId){let q=0;
  for(const m of state.movements)if(m.item===itemId)q+=(m.type==="وارد"?1:-1)*(+m.qty||0);
  return q;}
 function accountBalance(state,accId){let dr=0,cr=0;
- for(const j of state.journals)for(const l of j.lines)if(l.account===accId){dr+=+l.debit||0;cr+=+l.credit||0;}
+ for(const j of state.journals)if(j.state!=="draft")for(const l of j.lines)if(l.account===accId){dr+=+l.debit||0;cr+=+l.credit||0;}
  return{dr,cr,bal:dr-cr};}
 function trialBalance(state){let td=0,tc=0;const rows=[];
  for(const a of state.accounts){const b=accountBalance(state,a.id);
@@ -152,8 +154,92 @@ function profitLoss(state){let rev=0,exp=0;
   if(a.type==="إيرادات")rev+=b.cr-b.dr;
   if(a.type==="مصروفات")exp+=b.dr-b.cr;}
  return{rev,exp,profit:rev-exp};}
+
+function postedJournals(state){return state.journals.filter(j=>j.state!=="draft");}
+function docTotal(d){return calcDoc(d.lines,d.discount,d.vat).total;}
+function docPaid(state,kind,docId){let t=0;
+ for(const pay of (state.payments||[]))for(const al of (pay.allocations||[]))
+  if(al.docKind===kind&&al.docId===docId)t+=+al.amount||0;
+ return Math.round(t*100)/100;}
+function docOutstanding(state,kind,d){
+ if(!d.posted)return docTotal(d);
+ return Math.round((docTotal(d)-docPaid(state,kind,d.id))*100)/100;}
+function docStatus(state,kind,d){
+ if(!d.posted)return "مسودة";
+ const out=docOutstanding(state,kind,d);
+ if(out<=0.005)return "مدفوعة";
+ if(docPaid(state,kind,d.id)>0)return "مدفوعة جزئيًا";
+ return "مرحّلة";}
+function vatReport(state){
+ let output=0,input=0,outputBase=0,inputBase=0;
+ for(const d of state.sales)if(d.kind==="فاتورة"&&d.posted){const t=calcDoc(d.lines,d.discount,d.vat);output+=t.vat;outputBase+=t.net;}
+ for(const d of state.purch)if(d.kind==="فاتورة"&&d.posted){const t=calcDoc(d.lines,d.discount,d.vat);input+=t.vat;inputBase+=t.net;}
+ const r=x=>Math.round(x*100)/100;
+ return{outputBase:r(outputBase),output:r(output),inputBase:r(inputBase),input:r(input),net:r(output-input)};}
+function balanceSheet(state){
+ let assets=0,liab=0,equity=0;
+ for(const a of state.accounts){const b=accountBalance(state,a.id);
+  if(a.type==="أصول")assets+=b.bal;
+  if(a.type==="خصوم")liab+=-b.bal;
+  if(a.type==="حقوق ملكية")equity+=-b.bal;}
+ const pl=profitLoss(state),r=x=>Math.round(x*100)/100;
+ return{assets:r(assets),liab:r(liab),equity:r(equity),profit:r(pl.profit),
+  totalLE:r(liab+equity+pl.profit),balanced:Math.abs(assets-(liab+equity+pl.profit))<0.01};}
+function generalLedger(state,accId){
+ const rows=[];let bal=0;
+ const js=postedJournals(state).slice().sort((a,b)=>a.date<b.date?-1:1);
+ for(const j of js)for(const l of j.lines)if(l.account===accId){
+  bal+=(+l.debit||0)-(+l.credit||0);
+  rows.push({date:j.date,ref:j.ref||"",desc:j.desc,journal:j.journal||"عام",
+   debit:+l.debit||0,credit:+l.credit||0,balance:Math.round(bal*100)/100});}
+ return rows;}
+function partnerLedger(state,kind,partyId){
+ const rows=[];
+ for(const d of state[kind])if(d.kind==="فاتورة"&&d.posted&&d.party===partyId)
+  rows.push({date:d.date,ref:d.no,desc:kind==="sales"?"فاتورة عميل":"فاتورة مورد",
+   debit:kind==="sales"?docTotal(d):0,credit:kind==="sales"?0:docTotal(d)});
+ for(const pay of (state.payments||[]))if(pay.party===partyId&&pay.partyKind===(kind==="sales"?"customer":"supplier"))
+  rows.push({date:pay.date,ref:pay.no,desc:kind==="sales"?"دفعة مستلمة":"دفعة مدفوعة",
+   debit:kind==="sales"?0:+pay.amount,credit:kind==="sales"?+pay.amount:0});
+ rows.sort((a,b)=>a.date<b.date?-1:1);
+ let bal=0;for(const r of rows){bal+=r.debit-r.credit;r.balance=Math.round(bal*100)/100;}
+ return rows;}
+function aging(state,kind,asOf){
+ const buckets={"غير مستحقة":0,"1-30":0,"31-60":0,"61-90":0,"أكثر من 90":0};const rows=[];
+ const base=new Date((asOf||new Date().toISOString().slice(0,10))+"T00:00:00");
+ for(const d of state[kind]){
+  if(d.kind!=="فاتورة"||!d.posted)continue;
+  const out=docOutstanding(state,kind,d);if(out<=0.005)continue;
+  const due=new Date((d.dueDate||d.date)+"T00:00:00");
+  const days=Math.floor((base-due)/86400000);
+  const b=days<=0?"غير مستحقة":days<=30?"1-30":days<=60?"31-60":days<=90?"61-90":"أكثر من 90";
+  buckets[b]=Math.round((buckets[b]+out)*100)/100;
+  rows.push({no:d.no,party:d.party,date:d.date,dueDate:d.dueDate||d.date,outstanding:out,daysOverdue:Math.max(days,0),bucket:b});}
+ return{buckets,rows};}
+function validateAllocations(state,kind,partyId,amount,allocations){
+ let sum=0;
+ for(const al of allocations){
+  if((+al.amount||0)<=0)return{ok:false,error:"مبلغ توزيع غير صحيح"};
+  const d=state[kind].find(x=>x.id===al.docId);
+  if(!d||!d.posted||d.party!==partyId)return{ok:false,error:"فاتورة غير صالحة للتسوية"};
+  if(al.amount>docOutstanding(state,kind,d)+0.005)return{ok:false,error:"التوزيع أكبر من المتبقي على "+d.no};
+  sum+=+al.amount;}
+ if(sum>amount+0.005)return{ok:false,error:"إجمالي التوزيع أكبر من مبلغ الدفعة"};
+ return{ok:true,allocated:Math.round(sum*100)/100,unallocated:Math.round((amount-sum)*100)/100};}
 //CALC-END
-window.ERP={calcDoc,stockOf,accountBalance,trialBalance,profitLoss,seed};
+window.ERP={calcDoc,stockOf,accountBalance,trialBalance,profitLoss,seed,docTotal,docPaid,docOutstanding,docStatus,vatReport,balanceSheet,generalLedger,partnerLedger,aging,validateAllocations};
+
+function migrate(){
+ if(!S.analytic)S.analytic=[{id:"an1",name:"المبيعات"},{id:"an2",name:"التشغيل"}];
+ if(!S.payments)S.payments=[];
+ if(S.lockDate===undefined)S.lockDate="";
+ for(const j of S.journals){if(!j.state)j.state="posted";if(!j.journal)j.journal="عام";if(j.partner===undefined)j.partner="";}
+ for(const a of S.accounts)if(a.parent===undefined)a.parent="";
+ for(const kind of["sales","purch"])for(const d of S[kind]){
+  if(!d.dueDate){const dt=new Date((d.date||today())+"T00:00:00");dt.setDate(dt.getDate()+30);d.dueDate=dt.toISOString().slice(0,10);}}
+}
+function locked(date){return S.lockDate&&date&&date<=S.lockDate;}
+function lockGuard(date){if(locked(date)){alert("الفترة مقفلة حتى "+S.lockDate+" — لا يمكن الترحيل أو التعديل بتاريخ داخلها");return true;}return false;}
 const accName=id=>(S.accounts.find(a=>a.id===id)||{}).name||"—";
 const itemOf=id=>S.items.find(i=>i.id===id)||{name:"—",unit:"",cost:0,price:0};
 const whName=id=>(S.warehouses.find(w=>w.id===id)||{}).name||"—";
@@ -267,59 +353,253 @@ function delEnt(key,id){
  if(!confirm("حذف هذا السجل؟"))return;
  S[key]=S[key].filter(x=>x.id!==id);save();render();
 }
-/* ---------- accounting ---------- */
+/* ---------- accounting v2 (Odoo-style) ---------- */
+let accTab="dash",repKind="tb",repAcc="",repParty="";
+const JOURNALS=["مبيعات","مشتريات","بنك","صندوق","عام"];
+const accBadge=st=>`<span class="badge ${st==="مدفوعة"||st==="مرحّل"?"ok":st==="مسودة"?"":"warn"}">${st}</span>`;
 function vAcc(){
- const tb=trialBalance(S);
+ const tabs=[["dash","لوحة المحاسبة"],["invoices","فواتير العملاء"],["bills","فواتير الموردين"],
+  ["payments","الدفعات"],["entries","القيود اليومية"],["bank","البنك والصندوق"],
+  ["chart","دليل الحسابات"],["tax","الضريبة"],["reports","التقارير المالية"]];
  $("#main").innerHTML=`<h2>المحاسبة</h2>
- ${crudPanel("accounts",[["الرصيد",r=>{const b=accountBalance(S,r.id);return `<span class="num">${fmt(Math.abs(b.bal))}</span> ${b.bal>0?"مدين":b.bal<0?"دائن":""}`;}]])}
- <div class="panel"><div class="bar"><h3 style="margin:0">القيود اليومية</h3><div class="sp"></div>
-  <button class="btn sm" onclick="editJournal()">+ قيد جديد</button></div>
- ${tbl(["التاريخ","المرجع","البيان","مدين","دائن",""],S.journals.slice().reverse().map(j=>{
-   const dr=j.lines.reduce((t,l)=>t+(+l.debit||0),0),cr=j.lines.reduce((t,l)=>t+(+l.credit||0),0);
-   return `<tr><td>${j.date}</td><td>${esc(j.ref)}</td><td>${esc(j.desc)}</td>
-   <td class="num">${fmt(dr)}</td><td class="num">${fmt(cr)}</td>
-   <td><button class="btn sec sm" onclick="viewJournal('${j.id}')">عرض</button>
-   <button class="btn danger sm" onclick="delJournal('${j.id}')">حذف</button></td></tr>`;}))}
+ <div class="bar">${tabs.map(([k,t])=>`<button class="btn ${accTab===k?"":"sec"} sm" onclick="accTab='${k}';render()">${t}</button>`).join("")}</div>
+ <div id="accBody"></div>`;
+ ({dash:accDash,invoices:()=>accDocs("sales"),bills:()=>accDocs("purch"),payments:accPayments,
+   entries:accEntries,bank:accBank,chart:accChart,tax:accTax,reports:accReports}[accTab]||accDash)();
+}
+function journalCard(title,journal,docsKind){
+ let bal="",review=0,extra="";
+ if(docsKind){
+  const docs=S[docsKind].filter(d=>d.kind==="فاتورة");
+  review=docs.filter(d=>!d.posted).length;
+  const due=docs.filter(d=>d.posted).reduce((t,d)=>t+Math.max(docOutstanding(S,docsKind,d),0),0);
+  bal=fmt(due);extra=docsKind==="sales"?"مستحق من العملاء":"مستحق للموردين";
+ }else{
+  const accId=journal==="بنك"?"a2":"a1";
+  bal=fmt(accountBalance(S,accId).bal);extra="الرصيد الحالي";
+  review=S.journals.filter(j=>j.journal===journal&&j.state==="draft").length;
+ }
+ const tab=docsKind?(docsKind==="sales"?"invoices":"bills"):"bank";
+ return `<div class="card"><div class="t">دفتر ${title}</div>
+ <div class="v num">${bal} <small>ر.س</small></div>
+ <div style="color:#7a8794;font-size:13px;margin:6px 0">${extra} · للمراجعة: ${review}</div>
+ <button class="btn sec sm" onclick="accTab='${tab}';render()">فتح</button></div>`;
+}
+function accDash(){
+ const vat=vatReport(S),bs=balanceSheet(S);
+ const overdue=[...aging(S,"sales").rows,...aging(S,"purch").rows].filter(r=>r.daysOverdue>0).length;
+ $("#accBody").innerHTML=`
+ <div class="cards">
+  ${journalCard("المبيعات","مبيعات","sales")}
+  ${journalCard("المشتريات","مشتريات","purch")}
+  ${journalCard("البنك","بنك")}
+  ${journalCard("الصندوق","صندوق")}
  </div>
- <div class="panel"><div class="bar"><h3 style="margin:0">ميزان المراجعة</h3><div class="sp"></div>
-  <span class="badge ${tb.balanced?"ok":"warn"}">${tb.balanced?"متوازن":"غير متوازن"}</span>
-  <button class="btn sec sm" onclick="exportTB()">تصدير Excel</button></div>
- ${tbl(["الكود","الحساب","النوع","مدين","دائن"],
-   tb.rows.map(r=>`<tr><td>${esc(r.code)}</td><td>${esc(r.name)}</td><td>${esc(r.type)}</td><td class="num">${fmt(r.dr)}</td><td class="num">${fmt(r.cr)}</td></tr>`)
-   .concat([`<tr class="tot"><td colspan="3">الإجمالي</td><td class="num">${fmt(tb.td)}</td><td class="num">${fmt(tb.tc)}</td></tr>`]))}
+ <div class="cards">
+  <div class="card"><div class="t">ضريبة مستحقة صافية</div><div class="v num">${fmt(vat.net)} <small>ر.س</small></div></div>
+  <div class="card"><div class="t">فواتير متأخرة</div><div class="v num">${overdue}</div></div>
+  <div class="card"><div class="t">إجمالي الأصول</div><div class="v num">${fmt(bs.assets)} <small>ر.س</small></div></div>
+  <div class="card"><div class="t">صافي الربح</div><div class="v num">${fmt(bs.profit)} <small>ر.س</small></div></div>
+ </div>
+ <div class="panel"><h3>آخر القيود المرحّلة</h3>
+ ${tbl(["التاريخ","الدفتر","المرجع","البيان","مدين","دائن"],
+  postedJournals(S).slice(-8).reverse().map(j=>{
+   const dr=j.lines.reduce((t,l)=>t+(+l.debit||0),0),cr=j.lines.reduce((t,l)=>t+(+l.credit||0),0);
+   return `<tr><td>${j.date}</td><td>${esc(j.journal||"عام")}</td><td>${esc(j.ref||"")}</td><td>${esc(j.desc)}</td>
+   <td class="num">${fmt(dr)}</td><td class="num">${fmt(cr)}</td></tr>`;}))}
  </div>`;
 }
-function exportTB(){const tb=trialBalance(S);
- csvExport("ميزان المراجعة",["الكود","الحساب","النوع","مدين","دائن"],
-  tb.rows.map(r=>[r.code,r.name,r.type,r.dr,r.cr]).concat([["","الإجمالي","",tb.td,tb.tc]]));}
+function accDocs(kind){
+ const m=DOCMETA[kind],docs=S[kind].filter(d=>d.kind==="فاتورة");
+ $("#accBody").innerHTML=`<div class="panel"><div class="bar">
+ <h3 style="margin:0">${kind==="sales"?"فواتير العملاء":"فواتير الموردين"}</h3><div class="sp"></div>
+ <button class="btn sec sm" onclick="exportDocs('${kind}')">تصدير Excel</button>
+ <button class="btn sm" onclick="editDoc('${kind}')">+ فاتورة جديدة</button></div>
+ ${tbl(["الرقم","التاريخ","الاستحقاق",m.partyLabel,"الإجمالي","المدفوع","المتبقي","الحالة",""],
+  docs.slice().reverse().map(d=>{const st=docStatus(S,kind,d),out=d.posted?docOutstanding(S,kind,d):docTotal(d);
+   const late=d.posted&&out>0.005&&d.dueDate<today();
+   return `<tr><td>${esc(d.no)}</td><td>${d.date}</td><td>${d.dueDate||""} ${late?'<span class="badge warn">متأخرة</span>':""}</td>
+   <td>${esc(partyName(kind,d.party))}</td><td class="num">${fmt(docTotal(d))}</td>
+   <td class="num">${fmt(docPaid(S,kind,d.id))}</td><td class="num">${fmt(out)}</td>
+   <td>${accBadge(st)}</td>
+   <td><button class="btn sec sm" onclick="printDoc('${kind}','${d.id}')">طباعة</button>
+   ${d.posted?(out>0.005?`<button class="btn sm" onclick="editPayment('${kind}','${d.id}')">تسجيل دفعة</button>`:"")
+    :`<button class="btn sec sm" onclick="editDoc('${kind}','${d.id}')">تعديل</button>
+      <button class="btn sm" onclick="postDoc('${kind}','${d.id}')">ترحيل</button>
+      <button class="btn danger sm" onclick="delDoc('${kind}','${d.id}')">حذف</button>`}</td></tr>`;}))}
+ </div>`;
+}
+let payAlloc=[];
+function editPayment(kind,docId){
+ const d=docId?S[kind].find(x=>x.id===docId):null;
+ const partyId=d?d.party:(kind==="sales"?S.customers[0]?.id:S.suppliers[0]?.id);
+ drawPayment(kind,partyId,docId);
+}
+function drawPayment(kind,partyId,docId,amount){
+ const m=DOCMETA[kind];
+ const open=S[kind].filter(d=>d.kind==="فاتورة"&&d.posted&&d.party===partyId&&docOutstanding(S,kind,d)>0.005);
+ const amt=amount!==undefined?amount:(docId?docOutstanding(S,kind,S[kind].find(x=>x.id===docId)):"");
+ openModal(`<h3>${kind==="sales"?"دفعة مستلمة من عميل":"دفعة مدفوعة لمورد"}</h3>
+ <div class="grid2">
+  <div class="f"><label>التاريخ</label><input id="p_date" type="date" value="${today()}"></div>
+  <div class="f"><label>${m.partyLabel}</label><select id="p_party" onchange="drawPayment('${kind}',this.value)">
+   ${S[m.party].map(p=>`<option value="${p.id}" ${p.id===partyId?"selected":""}>${esc(p.name)}</option>`).join("")}</select></div>
+  <div class="f"><label>المبلغ</label><input id="p_amount" type="number" value="${amt}"></div>
+  <div class="f"><label>طريقة الدفع</label><select id="p_method"><option value="bank">بنك</option><option value="cash">صندوق</option></select></div>
+  <div class="f"><label>مرجع / رقم شيك أو تحويل</label><input id="p_ref"></div>
+  <div class="f"><label>بيان</label><input id="p_memo"></div>
+ </div>
+ <h3 style="font-size:15px;margin:14px 0 8px">تسوية على الفواتير المفتوحة</h3>
+ ${open.length?tbl(["الفاتورة","الاستحقاق","المتبقي","مبلغ التسوية"],
+  open.map(d=>`<tr><td>${esc(d.no)}</td><td>${d.dueDate||""}</td>
+   <td class="num">${fmt(docOutstanding(S,kind,d))}</td>
+   <td><input type="number" style="width:130px" id="al_${d.id}" value="${d.id===docId?docOutstanding(S,kind,d):""}"></td></tr>`))
+  :'<div class="empty">لا توجد فواتير مفتوحة لهذا الطرف</div>'}
+ <div class="foot"><button class="btn" onclick="savePayment('${kind}')">حفظ الدفعة والتسوية</button>
+ <button class="btn sec" onclick="closeModal()">إلغاء</button></div>`,true);
+}
+function savePayment(kind){
+ const date=$("#p_date").value||today();if(lockGuard(date))return;
+ const partyId=$("#p_party").value,amount=parseFloat($("#p_amount").value)||0;
+ if(amount<=0){alert("أدخل مبلغًا صحيحًا");return;}
+ const allocations=[];
+ for(const d of S[kind]){
+  const el=document.getElementById("al_"+d.id);
+  if(el&&(parseFloat(el.value)||0)>0)allocations.push({docKind:kind,docId:d.id,amount:parseFloat(el.value)});
+ }
+ const v=validateAllocations(S,kind,partyId,amount,allocations);
+ if(!v.ok){alert(v.error);return;}
+ const method=$("#p_method").value,accId=method==="bank"?"a2":"a1";
+ const no="PAY-"+(S.payments.length+1).toString().padStart(4,"0");
+ const pay={id:uid(),no,date,partyKind:kind==="sales"?"customer":"supplier",party:partyId,
+  amount,method,ref:$("#p_ref").value.trim(),memo:$("#p_memo").value.trim(),allocations};
+ S.payments.push(pay);
+ const lines=kind==="sales"
+  ?[{account:accId,debit:amount,credit:0},{account:"a3",debit:0,credit:amount}]
+  :[{account:"a5",debit:amount,credit:0},{account:accId,debit:0,credit:amount}];
+ S.journals.push({id:uid(),date,ref:no,journal:method==="bank"?"بنك":"صندوق",state:"posted",
+  partner:partyId,desc:(kind==="sales"?"دفعة من ":"دفعة إلى ")+partyName(kind,partyId),lines});
+ save();closeModal();accTab="payments";render();
+}
+function accPayments(){
+ $("#accBody").innerHTML=`<div class="panel"><div class="bar"><h3 style="margin:0">الدفعات والتسويات</h3><div class="sp"></div>
+ <button class="btn sec sm" onclick="exportPayments()">تصدير Excel</button>
+ <button class="btn sm" onclick="editPayment('sales')">+ دفعة عميل</button>
+ <button class="btn sm" onclick="editPayment('purch')">+ دفعة مورد</button></div>
+ ${tbl(["الرقم","التاريخ","الطرف","النوع","الطريقة","المبلغ","المسوّى","غير مسوّى","التسويات",""],
+  S.payments.slice().reverse().map(p=>{
+   const kind=p.partyKind==="customer"?"sales":"purch";
+   const alloc=(p.allocations||[]).reduce((t,a)=>t+(+a.amount||0),0);
+   const detail=(p.allocations||[]).map(a=>{const d=S[a.docKind].find(x=>x.id===a.docId);
+    return (d?d.no:"?")+": "+fmt(a.amount);}).join("، ");
+   return `<tr><td>${esc(p.no)}</td><td>${p.date}</td><td>${esc(partyName(kind,p.party))}</td>
+   <td>${p.partyKind==="customer"?"مستلمة":"مدفوعة"}</td><td>${p.method==="bank"?"بنك":"صندوق"}</td>
+   <td class="num">${fmt(p.amount)}</td><td class="num">${fmt(alloc)}</td>
+   <td class="num">${fmt(p.amount-alloc)}</td><td>${esc(detail)}</td>
+   <td><button class="btn danger sm" onclick="delPayment('${p.id}')">حذف</button></td></tr>`;}))}
+ </div>`;
+}
+function exportPayments(){
+ csvExport("الدفعات",["الرقم","التاريخ","الطرف","النوع","الطريقة","المبلغ","المرجع"],
+  S.payments.map(p=>[p.no,p.date,partyName(p.partyKind==="customer"?"sales":"purch",p.party),
+   p.partyKind==="customer"?"مستلمة":"مدفوعة",p.method==="bank"?"بنك":"صندوق",p.amount,p.ref||""]));
+}
+function delPayment(id){
+ const p=S.payments.find(x=>x.id===id);if(!p)return;
+ if(lockGuard(p.date))return;
+ if(!confirm("حذف الدفعة وقيدها؟ ستعود الفواتير المسوّاة مفتوحة بالمبلغ المحذوف."))return;
+ S.payments=S.payments.filter(x=>x.id!==id);
+ S.journals=S.journals.filter(j=>j.ref!==p.no);
+ save();render();
+}
+function accEntries(){
+ $("#accBody").innerHTML=`<div class="panel"><div class="bar"><h3 style="margin:0">القيود اليومية</h3><div class="sp"></div>
+ <button class="btn sec sm" onclick="exportJournals()">تصدير Excel</button>
+ <button class="btn sm" onclick="editJournal()">+ قيد جديد</button></div>
+ ${tbl(["التاريخ","الدفتر","المرجع","البيان","مدين","دائن","الحالة",""],
+  S.journals.slice().reverse().map(j=>{
+   const dr=j.lines.reduce((t,l)=>t+(+l.debit||0),0),cr=j.lines.reduce((t,l)=>t+(+l.credit||0),0);
+   return `<tr><td>${j.date}</td><td>${esc(j.journal||"عام")}</td><td>${esc(j.ref||"")}</td><td>${esc(j.desc)}</td>
+   <td class="num">${fmt(dr)}</td><td class="num">${fmt(cr)}</td>
+   <td>${accBadge(j.state==="draft"?"مسودة":"مرحّل")}</td>
+   <td><button class="btn sec sm" onclick="viewJournal('${j.id}')">عرض</button>
+   ${j.state==="draft"?`<button class="btn sec sm" onclick="editJournal('${j.id}')">تعديل</button>
+   <button class="btn sm" onclick="postJournal('${j.id}')">ترحيل</button>
+   <button class="btn danger sm" onclick="delJournal('${j.id}')">حذف</button>`:""}</td></tr>`;}))}
+ </div>`;
+}
+function exportJournals(){
+ const rows=[];
+ for(const j of S.journals)for(const l of j.lines)
+  rows.push([j.date,j.journal||"عام",j.ref||"",j.desc,accName(l.account),l.debit,l.credit,j.state==="draft"?"مسودة":"مرحّل"]);
+ csvExport("القيود اليومية",["التاريخ","الدفتر","المرجع","البيان","الحساب","مدين","دائن","الحالة"],rows);
+}
+function postJournal(id){
+ const j=S.journals.find(x=>x.id===id);if(lockGuard(j.date))return;
+ const dr=j.lines.reduce((t,l)=>t+(+l.debit||0),0),cr=j.lines.reduce((t,l)=>t+(+l.credit||0),0);
+ if(dr<=0||Math.abs(dr-cr)>=0.005){alert("القيد غير متوازن");return;}
+ j.state="posted";save();render();
+}
 function viewJournal(id){
  const j=S.journals.find(x=>x.id===id);
  openModal(`<h3>قيد — ${esc(j.desc)}</h3>
- ${tbl(["الحساب","مدين","دائن"],j.lines.map(l=>`<tr><td>${esc(accName(l.account))}</td><td class="num">${fmt(l.debit)}</td><td class="num">${fmt(l.credit)}</td></tr>`))}
- <div class="foot"><button class="btn sec" onclick="closeModal()">إغلاق</button></div>`);
+ <div style="color:#7a8794;margin-bottom:10px">${j.date} · دفتر ${esc(j.journal||"عام")} · ${esc(j.ref||"")} · ${j.state==="draft"?"مسودة":"مرحّل"}</div>
+ ${tbl(["الحساب","الشريك","التحليلي","ضريبة %","مدين","دائن"],j.lines.map(l=>`<tr>
+  <td>${esc(accName(l.account))}</td><td>${esc(partnerLabel(l.partner||j.partner))}</td>
+  <td>${esc((S.analytic.find(a=>a.id===l.analytic)||{}).name||"")}</td>
+  <td class="num">${l.taxRate||""}</td><td class="num">${fmt(l.debit)}</td><td class="num">${fmt(l.credit)}</td></tr>`))}
+ <div class="foot"><button class="btn sec" onclick="closeModal()">إغلاق</button></div>`,true);
 }
-function delJournal(id){if(!confirm("حذف القيد؟"))return;S.journals=S.journals.filter(j=>j.id!==id);save();render();}
-let jLines=[];
-function editJournal(){
- jLines=[{account:S.accounts[0]?.id,debit:0,credit:0},{account:S.accounts[1]?.id,debit:0,credit:0}];
- openModal(`<h3>قيد يومية جديد</h3>
+function partnerLabel(id){
+ if(!id)return"";
+ const c=S.customers.find(x=>x.id===id),s=S.suppliers.find(x=>x.id===id);
+ return c?c.name:(s?s.name:"");
+}
+function delJournal(id){
+ const j=S.journals.find(x=>x.id===id);
+ if(j.state!=="draft"){alert("القيد المرحّل لا يُحذف");return;}
+ if(!confirm("حذف القيد المسودة؟"))return;
+ S.journals=S.journals.filter(x=>x.id!==id);save();render();
+}
+let jLines=[],jEditId="";
+function editJournal(id){
+ const j=id?S.journals.find(x=>x.id===id):null;jEditId=id||"";
+ jLines=j?JSON.parse(JSON.stringify(j.lines))
+  :[{account:S.accounts[0]?.id,debit:0,credit:0,analytic:"",taxRate:0},
+    {account:S.accounts[1]?.id,debit:0,credit:0,analytic:"",taxRate:0}];
+ openModal(`<h3>${id?"تعديل قيد مسودة":"قيد يومية جديد"}</h3>
  <div class="grid2">
-  <div class="f"><label>التاريخ</label><input id="j_date" type="date" value="${today()}"></div>
-  <div class="f"><label>المرجع</label><input id="j_ref"></div>
+  <div class="f"><label>التاريخ</label><input id="j_date" type="date" value="${j?j.date:today()}"></div>
+  <div class="f"><label>الدفتر</label><select id="j_journal">${JOURNALS.map(x=>`<option ${j&&j.journal===x?"selected":""}>${x}</option>`).join("")}</select></div>
+  <div class="f"><label>المرجع</label><input id="j_ref" value="${esc(j?j.ref||"":"")}"></div>
+  <div class="f"><label>الشريك (اختياري)</label><select id="j_partner"><option value="">—</option>
+   <optgroup label="عملاء">${S.customers.map(c=>`<option value="${c.id}" ${j&&j.partner===c.id?"selected":""}>${esc(c.name)}</option>`).join("")}</optgroup>
+   <optgroup label="موردون">${S.suppliers.map(c=>`<option value="${c.id}" ${j&&j.partner===c.id?"selected":""}>${esc(c.name)}</option>`).join("")}</optgroup>
+  </select></div>
  </div>
- <div class="f"><label>البيان</label><input id="j_desc"></div>
+ <div class="f"><label>البيان</label><input id="j_desc" value="${esc(j?j.desc:"")}"></div>
  <div id="j_lines"></div>
- <div class="bar"><button class="btn sec sm" onclick="jLines.push({account:S.accounts[0].id,debit:0,credit:0});drawJLines()">+ سطر</button>
+ <div class="bar"><button class="btn sec sm" onclick="jLines.push({account:S.accounts[0].id,debit:0,credit:0,analytic:'',taxRate:0});drawJLines()">+ سطر</button>
+ <button class="btn sec sm" onclick="addVatLine()">+ سطر ضريبة 15%</button>
  <div class="sp"></div><span id="j_tot" class="tot"></span></div>
- <div class="foot"><button class="btn" onclick="saveJournal()">حفظ القيد</button>
+ <div class="foot"><button class="btn sec" onclick="saveJournal('draft')">حفظ مسودة</button>
+ <button class="btn" onclick="saveJournal('posted')">حفظ وترحيل</button>
  <button class="btn sec" onclick="closeModal()">إلغاء</button></div>`,true);
  drawJLines();
 }
+function addVatLine(){
+ const base=jLines.reduce((t,l)=>t+Math.abs((+l.debit||0)-(+l.credit||0)),0);
+ jLines.push({account:"a6",debit:0,credit:Math.round(base*0.15*100)/100,analytic:"",taxRate:15});
+ drawJLines();
+}
 function drawJLines(){
- $("#j_lines").innerHTML=tbl(["الحساب","مدين","دائن",""],jLines.map((l,i)=>`<tr>
+ $("#j_lines").innerHTML=tbl(["الحساب","تحليلي","ضريبة %","مدين","دائن",""],jLines.map((l,i)=>`<tr>
   <td><select onchange="jLines[${i}].account=this.value">${S.accounts.map(a=>`<option value="${a.id}" ${l.account===a.id?"selected":""}>${esc(a.code)} — ${esc(a.name)}</option>`).join("")}</select></td>
-  <td><input type="number" style="width:130px" value="${l.debit||""}" oninput="jLines[${i}].debit=parseFloat(this.value)||0;jTot()"></td>
-  <td><input type="number" style="width:130px" value="${l.credit||""}" oninput="jLines[${i}].credit=parseFloat(this.value)||0;jTot()"></td>
+  <td><select onchange="jLines[${i}].analytic=this.value"><option value="">—</option>
+   ${S.analytic.map(a=>`<option value="${a.id}" ${l.analytic===a.id?"selected":""}>${esc(a.name)}</option>`).join("")}</select></td>
+  <td><input type="number" style="width:75px" value="${l.taxRate||""}" oninput="jLines[${i}].taxRate=parseFloat(this.value)||0"></td>
+  <td><input type="number" style="width:125px" value="${l.debit||""}" oninput="jLines[${i}].debit=parseFloat(this.value)||0;jTot()"></td>
+  <td><input type="number" style="width:125px" value="${l.credit||""}" oninput="jLines[${i}].credit=parseFloat(this.value)||0;jTot()"></td>
   <td><button class="btn danger sm" onclick="jLines.splice(${i},1);drawJLines()">×</button></td></tr>`));
  jTot();
 }
@@ -327,13 +607,245 @@ function jTot(){
  const dr=jLines.reduce((t,l)=>t+(+l.debit||0),0),cr=jLines.reduce((t,l)=>t+(+l.credit||0),0);
  const el=$("#j_tot");if(el)el.textContent=`مدين ${fmt(dr)} / دائن ${fmt(cr)} ${Math.abs(dr-cr)<0.005&&dr>0?"✓ متوازن":""}`;
 }
-function saveJournal(){
+function saveJournal(state){
+ const date=$("#j_date").value||today();
+ if(state==="posted"&&lockGuard(date))return;
  const dr=jLines.reduce((t,l)=>t+(+l.debit||0),0),cr=jLines.reduce((t,l)=>t+(+l.credit||0),0);
- if(dr<=0||Math.abs(dr-cr)>=0.005){alert("القيد غير متوازن");return;}
- S.journals.push({id:uid(),date:$("#j_date").value||today(),ref:$("#j_ref").value.trim(),
-  desc:$("#j_desc").value.trim()||"قيد يومية",lines:jLines.filter(l=>l.debit||l.credit)});
+ if(state==="posted"&&(dr<=0||Math.abs(dr-cr)>=0.005)){alert("القيد غير متوازن");return;}
+ const data={date,journal:$("#j_journal").value,ref:$("#j_ref").value.trim(),
+  partner:$("#j_partner").value,desc:$("#j_desc").value.trim()||"قيد يومية",state,
+  lines:jLines.filter(l=>l.debit||l.credit)};
+ if(jEditId)Object.assign(S.journals.find(x=>x.id===jEditId),data);
+ else S.journals.push(Object.assign({id:uid()},data));
  save();closeModal();render();
 }
+function accBank(){
+ const tx=S.journals.filter(j=>["بنك","صندوق"].includes(j.journal));
+ $("#accBody").innerHTML=`
+ <div class="cards">${journalCard("البنك","بنك")}${journalCard("الصندوق","صندوق")}</div>
+ <div class="panel"><div class="bar"><h3 style="margin:0">حركات البنك والصندوق</h3><div class="sp"></div>
+ <button class="btn sm" onclick="editBankTx()">+ حركة</button></div>
+ ${tbl(["التاريخ","الدفتر","المرجع","البيان","مدين","دائن","الحالة"],
+  tx.slice().reverse().map(j=>{
+   const dr=j.lines.reduce((t,l)=>t+(+l.debit||0),0),cr=j.lines.reduce((t,l)=>t+(+l.credit||0),0);
+   return `<tr><td>${j.date}</td><td>${esc(j.journal)}</td><td>${esc(j.ref||"")}</td><td>${esc(j.desc)}</td>
+   <td class="num">${fmt(dr)}</td><td class="num">${fmt(cr)}</td>
+   <td>${accBadge(j.state==="draft"?"مسودة":"مرحّل")}</td></tr>`;}))}
+ </div>`;
+}
+function editBankTx(){
+ openModal(`<h3>حركة بنك / صندوق</h3>
+ <div class="grid2">
+  <div class="f"><label>التاريخ</label><input id="b_date" type="date" value="${today()}"></div>
+  <div class="f"><label>الدفتر</label><select id="b_journal"><option>بنك</option><option>صندوق</option></select></div>
+  <div class="f"><label>النوع</label><select id="b_type"><option value="in">قبض</option><option value="out">صرف</option></select></div>
+  <div class="f"><label>المبلغ</label><input id="b_amount" type="number"></div>
+  <div class="f"><label>الحساب المقابل</label><select id="b_acc">
+   ${S.accounts.filter(a=>!["a1","a2"].includes(a.id)).map(a=>`<option value="${a.id}">${esc(a.code)} — ${esc(a.name)}</option>`).join("")}</select></div>
+  <div class="f"><label>البيان</label><input id="b_desc"></div>
+ </div>
+ <div class="foot"><button class="btn" onclick="saveBankTx()">حفظ وترحيل</button>
+ <button class="btn sec" onclick="closeModal()">إلغاء</button></div>`);
+}
+function saveBankTx(){
+ const date=$("#b_date").value||today();if(lockGuard(date))return;
+ const amount=parseFloat($("#b_amount").value)||0;
+ if(amount<=0){alert("أدخل مبلغًا صحيحًا");return;}
+ const journal=$("#b_journal").value,accId=journal==="بنك"?"a2":"a1",other=$("#b_acc").value;
+ const lines=$("#b_type").value==="in"
+  ?[{account:accId,debit:amount,credit:0},{account:other,debit:0,credit:amount}]
+  :[{account:other,debit:amount,credit:0},{account:accId,debit:0,credit:amount}];
+ S.journals.push({id:uid(),date,journal,ref:"",partner:"",state:"posted",
+  desc:$("#b_desc").value.trim()||("حركة "+journal),lines});
+ save();closeModal();render();
+}
+function accountDepth(a,seen){
+ seen=seen||new Set();let d=0,cur=a;
+ while(cur&&cur.parent&&!seen.has(cur.id)){seen.add(cur.id);d++;cur=S.accounts.find(x=>x.id===cur.parent);}
+ return d;
+}
+function accChart(){
+ const sorted=S.accounts.slice().sort((a,b)=>String(a.code).localeCompare(String(b.code),"en",{numeric:true}));
+ $("#accBody").innerHTML=`<div class="panel"><div class="bar"><h3 style="margin:0">دليل الحسابات</h3><div class="sp"></div>
+ <button class="btn sec sm" onclick="exportEnt('accounts')">تصدير Excel</button>
+ <button class="btn sm" onclick="editAccount()">+ حساب</button></div>
+ ${tbl(["الكود","الحساب","النوع","الحساب الأب","مدين","دائن","الرصيد",""],
+  sorted.map(a=>{const b=accountBalance(S,a.id),dep=accountDepth(a);
+   return `<tr><td>${esc(a.code)}</td>
+   <td style="padding-right:${10+dep*22}px">${dep?"↳ ":""}${esc(a.name)}</td>
+   <td>${esc(a.type)}</td><td>${esc(accName(a.parent)==="—"?"":accName(a.parent))}</td>
+   <td class="num">${fmt(b.dr)}</td><td class="num">${fmt(b.cr)}</td>
+   <td class="num">${fmt(Math.abs(b.bal))} ${b.bal>0?"مدين":b.bal<0?"دائن":""}</td>
+   <td><button class="btn sec sm" onclick="editAccount('${a.id}')">تعديل</button>
+   <button class="btn danger sm" onclick="delEnt('accounts','${a.id}')">حذف</button></td></tr>`;}))}
+ </div>
+ <div class="panel"><div class="bar"><h3 style="margin:0">الحسابات التحليلية</h3><div class="sp"></div>
+ <button class="btn sm" onclick="editAnalytic()">+ تحليلي</button></div>
+ ${tbl(["الحساب التحليلي",""],S.analytic.map(a=>`<tr><td>${esc(a.name)}</td>
+  <td><button class="btn danger sm" onclick="S.analytic=S.analytic.filter(x=>x.id!=='${a.id}');save();render()">حذف</button></td></tr>`))}
+ </div>`;
+}
+function editAccount(id){
+ const a=id?S.accounts.find(x=>x.id===id):{};
+ openModal(`<h3>${id?"تعديل":"إضافة"} حساب</h3>
+ <div class="grid2">
+  <div class="f"><label>الكود</label><input id="ac_code" value="${esc(a.code||"")}"></div>
+  <div class="f"><label>اسم الحساب</label><input id="ac_name" value="${esc(a.name||"")}"></div>
+  <div class="f"><label>النوع</label><select id="ac_type">
+   ${["أصول","خصوم","حقوق ملكية","إيرادات","مصروفات"].map(t=>`<option ${a.type===t?"selected":""}>${t}</option>`).join("")}</select></div>
+  <div class="f"><label>الحساب الأب (اختياري)</label><select id="ac_parent"><option value="">—</option>
+   ${S.accounts.filter(x=>x.id!==id).map(x=>`<option value="${x.id}" ${a.parent===x.id?"selected":""}>${esc(x.code)} — ${esc(x.name)}</option>`).join("")}</select></div>
+ </div>
+ <div class="foot"><button class="btn" onclick="saveAccount('${id||""}')">حفظ</button>
+ <button class="btn sec" onclick="closeModal()">إلغاء</button></div>`);
+}
+function saveAccount(id){
+ const a=id?S.accounts.find(x=>x.id===id):{id:uid()};
+ a.code=$("#ac_code").value.trim();a.name=$("#ac_name").value.trim();
+ a.type=$("#ac_type").value;a.parent=$("#ac_parent").value;
+ if(!a.code||!a.name){alert("أدخل الكود والاسم");return;}
+ if(!id)S.accounts.push(a);
+ save();closeModal();render();
+}
+function editAnalytic(){
+ const name=prompt("اسم الحساب التحليلي");if(!name)return;
+ S.analytic.push({id:uid(),name:name.trim()});save();render();
+}
+function accTax(){
+ const v=vatReport(S);
+ $("#accBody").innerHTML=`<div class="panel"><div class="bar"><h3 style="margin:0">تقرير ضريبة القيمة المضافة 15%</h3><div class="sp"></div>
+ <button class="btn sec sm" onclick="exportVat()">تصدير Excel</button></div>
+ ${tbl(["البند","الوعاء","الضريبة"],[
+  `<tr><td>مبيعات خاضعة (ضريبة مخرجات)</td><td class="num">${fmt(v.outputBase)}</td><td class="num">${fmt(v.output)}</td></tr>`,
+  `<tr><td>مشتريات خاضعة (ضريبة مدخلات)</td><td class="num">${fmt(v.inputBase)}</td><td class="num">${fmt(v.input)}</td></tr>`,
+  `<tr class="tot"><td>الصافي المستحق ${v.net<0?"(قابل للاسترداد)":""}</td><td></td><td class="num">${fmt(v.net)}</td></tr>`])}
+ </div>`;
+}
+function exportVat(){const v=vatReport(S);
+ csvExport("تقرير الضريبة",["البند","الوعاء","الضريبة"],
+  [["مبيعات",v.outputBase,v.output],["مشتريات",v.inputBase,v.input],["الصافي المستحق","",v.net]]);}
+function accReports(){
+ const kinds=[["tb","ميزان المراجعة"],["gl","دفتر الأستاذ"],["pl","قائمة الدخل"],
+  ["bs","الميزانية العمومية"],["partner","كشف شريك"],["aging","أعمار الديون"]];
+ $("#accBody").innerHTML=`
+ <div class="bar">${kinds.map(([k,t])=>`<button class="btn ${repKind===k?"":"sec"} sm" onclick="repKind='${k}';render()">${t}</button>`).join("")}
+ <div class="sp"></div>
+ <label style="font-size:13px;color:#5b6a77">قفل الفترة حتى</label>
+ <input type="date" id="lock_date" value="${S.lockDate||""}">
+ <button class="btn sec sm" onclick="S.lockDate=document.getElementById('lock_date').value;save();render();alert(S.lockDate?'تم قفل الفترة حتى '+S.lockDate:'تم فتح الفترة')">تطبيق القفل</button>
+ </div><div id="repBody"></div>`;
+ ({tb:repTB,gl:repGL,pl:repPL,bs:repBS,partner:repPartner,aging:repAging}[repKind]||repTB)();
+}
+function repTB(){
+ const tb=trialBalance(S);
+ $("#repBody").innerHTML=`<div class="panel"><div class="bar"><h3 style="margin:0">ميزان المراجعة</h3><div class="sp"></div>
+ <span class="badge ${tb.balanced?"ok":"warn"}">${tb.balanced?"متوازن":"غير متوازن"}</span>
+ <button class="btn sec sm" onclick="exportTB()">تصدير Excel</button></div>
+ ${tbl(["الكود","الحساب","النوع","مدين","دائن"],
+  tb.rows.map(r=>`<tr><td>${esc(r.code)}</td><td>${esc(r.name)}</td><td>${esc(r.type)}</td>
+  <td class="num">${fmt(r.dr)}</td><td class="num">${fmt(r.cr)}</td></tr>`)
+  .concat([`<tr class="tot"><td colspan="3">الإجمالي</td><td class="num">${fmt(tb.td)}</td><td class="num">${fmt(tb.tc)}</td></tr>`]))}
+ </div>`;
+}
+function exportTB(){const tb=trialBalance(S);
+ csvExport("ميزان المراجعة",["الكود","الحساب","النوع","مدين","دائن"],
+  tb.rows.map(r=>[r.code,r.name,r.type,r.dr,r.cr]).concat([["","الإجمالي","",tb.td,tb.tc]]));}
+function repGL(){
+ if(!repAcc||!S.accounts.find(a=>a.id===repAcc))repAcc=S.accounts[0]?.id;
+ const rows=generalLedger(S,repAcc);
+ $("#repBody").innerHTML=`<div class="panel"><div class="bar"><h3 style="margin:0">دفتر الأستاذ العام</h3>
+ <select onchange="repAcc=this.value;render()">
+ ${S.accounts.map(a=>`<option value="${a.id}" ${a.id===repAcc?"selected":""}>${esc(a.code)} — ${esc(a.name)}</option>`).join("")}</select>
+ <div class="sp"></div><button class="btn sec sm" onclick="exportGL()">تصدير Excel</button></div>
+ ${tbl(["التاريخ","الدفتر","المرجع","البيان","مدين","دائن","الرصيد"],
+  rows.map(r=>`<tr><td>${r.date}</td><td>${esc(r.journal)}</td><td>${esc(r.ref)}</td><td>${esc(r.desc)}</td>
+  <td class="num">${fmt(r.debit)}</td><td class="num">${fmt(r.credit)}</td><td class="num">${fmt(r.balance)}</td></tr>`))}
+ </div>`;
+}
+function exportGL(){
+ csvExport("دفتر الأستاذ - "+accName(repAcc),["التاريخ","الدفتر","المرجع","البيان","مدين","دائن","الرصيد"],
+  generalLedger(S,repAcc).map(r=>[r.date,r.journal,r.ref,r.desc,r.debit,r.credit,r.balance]));
+}
+function repPL(){
+ const pl=profitLoss(S);
+ const rows=S.accounts.filter(a=>["إيرادات","مصروفات"].includes(a.type)).map(a=>{
+  const b=accountBalance(S,a.id);
+  const amt=a.type==="إيرادات"?b.cr-b.dr:b.dr-b.cr;
+  return[a,amt];}).filter(([,amt])=>amt!==0);
+ $("#repBody").innerHTML=`<div class="panel"><div class="bar"><h3 style="margin:0">قائمة الدخل</h3><div class="sp"></div>
+ <button class="btn sec sm" onclick="exportPL()">تصدير Excel</button></div>
+ ${tbl(["الحساب","النوع","المبلغ"],
+  rows.map(([a,amt])=>`<tr><td>${esc(a.code)} — ${esc(a.name)}</td><td>${esc(a.type)}</td><td class="num">${fmt(amt)}</td></tr>`)
+  .concat([`<tr class="tot"><td>إجمالي الإيرادات</td><td></td><td class="num">${fmt(pl.rev)}</td></tr>`,
+           `<tr class="tot"><td>إجمالي المصروفات</td><td></td><td class="num">${fmt(pl.exp)}</td></tr>`,
+           `<tr class="tot"><td>صافي الربح</td><td></td><td class="num">${fmt(pl.profit)}</td></tr>`]))}
+ </div>`;
+}
+function exportPL(){const pl=profitLoss(S);
+ csvExport("قائمة الدخل",["البند","المبلغ"],
+  [["الإيرادات",pl.rev],["المصروفات",pl.exp],["صافي الربح",pl.profit]]);}
+function repBS(){
+ const bs=balanceSheet(S);
+ const sec=type=>S.accounts.filter(a=>a.type===type).map(a=>[a,accountBalance(S,a.id).bal])
+  .filter(([,bal])=>bal!==0);
+ const line=([a,bal],sign)=>`<tr><td>${esc(a.code)} — ${esc(a.name)}</td><td class="num">${fmt(sign*bal)}</td></tr>`;
+ $("#repBody").innerHTML=`<div class="panel"><div class="bar"><h3 style="margin:0">الميزانية العمومية</h3><div class="sp"></div>
+ <span class="badge ${bs.balanced?"ok":"warn"}">${bs.balanced?"متوازنة":"غير متوازنة"}</span>
+ <button class="btn sec sm" onclick="exportBS()">تصدير Excel</button></div>
+ ${tbl(["البند","المبلغ"],
+  [`<tr class="tot"><td colspan="2">الأصول</td></tr>`]
+  .concat(sec("أصول").map(x=>line(x,1)))
+  .concat([`<tr class="tot"><td>إجمالي الأصول</td><td class="num">${fmt(bs.assets)}</td></tr>`,
+           `<tr class="tot"><td colspan="2">الخصوم</td></tr>`])
+  .concat(sec("خصوم").map(x=>line(x,-1)))
+  .concat([`<tr class="tot"><td>إجمالي الخصوم</td><td class="num">${fmt(bs.liab)}</td></tr>`,
+           `<tr class="tot"><td colspan="2">حقوق الملكية</td></tr>`])
+  .concat(sec("حقوق ملكية").map(x=>line(x,-1)))
+  .concat([`<tr><td>أرباح الفترة الحالية</td><td class="num">${fmt(bs.profit)}</td></tr>`,
+           `<tr class="tot"><td>إجمالي الخصوم وحقوق الملكية والأرباح</td><td class="num">${fmt(bs.totalLE)}</td></tr>`]))}
+ </div>`;
+}
+function exportBS(){const bs=balanceSheet(S);
+ csvExport("الميزانية العمومية",["البند","المبلغ"],
+  [["الأصول",bs.assets],["الخصوم",bs.liab],["حقوق الملكية",bs.equity],
+   ["أرباح الفترة",bs.profit],["إجمالي الخصوم والملكية والأرباح",bs.totalLE]]);}
+function repPartner(){
+ const opts=[...S.customers.map(c=>["sales",c]),...S.suppliers.map(c=>["purch",c])];
+ if(!repParty&&opts.length)repParty=opts[0][0]+":"+opts[0][1].id;
+ const [kind,partyId]=(repParty||"sales:").split(":");
+ const rows=partnerLedger(S,kind,partyId);
+ $("#repBody").innerHTML=`<div class="panel"><div class="bar"><h3 style="margin:0">كشف حساب شريك</h3>
+ <select onchange="repParty=this.value;render()">
+ ${opts.map(([k,p])=>`<option value="${k}:${p.id}" ${repParty===k+":"+p.id?"selected":""}>${k==="sales"?"عميل":"مورد"}: ${esc(p.name)}</option>`).join("")}
+ </select><div class="sp"></div>
+ <button class="btn sec sm" onclick="exportPartner()">تصدير Excel</button></div>
+ ${tbl(["التاريخ","المرجع","البيان","مدين","دائن","الرصيد"],
+  rows.map(r=>`<tr><td>${r.date}</td><td>${esc(r.ref)}</td><td>${esc(r.desc)}</td>
+  <td class="num">${fmt(r.debit)}</td><td class="num">${fmt(r.credit)}</td><td class="num">${fmt(r.balance)}</td></tr>`))}
+ </div>`;
+}
+function exportPartner(){
+ const [kind,partyId]=(repParty||"sales:").split(":");
+ csvExport("كشف شريك - "+partyName(kind,partyId),["التاريخ","المرجع","البيان","مدين","دائن","الرصيد"],
+  partnerLedger(S,kind,partyId).map(r=>[r.date,r.ref,r.desc,r.debit,r.credit,r.balance]));
+}
+function repAging(){
+ const mk=kind=>{const a=aging(S,kind);
+  return `<div class="panel"><div class="bar"><h3 style="margin:0">أعمار ${kind==="sales"?"الذمم المدينة (عملاء)":"الذمم الدائنة (موردون)"}</h3>
+  <div class="sp"></div><button class="btn sec sm" onclick="exportAging('${kind}')">تصدير Excel</button></div>
+  ${tbl(["غير مستحقة","متأخر 1-30","31-60","61-90","أكثر من 90"],
+   [`<tr>${Object.values(a.buckets).map(v=>`<td class="num">${fmt(v)}</td>`).join("")}</tr>`])}
+  ${tbl(["الفاتورة",DOCMETA[kind].partyLabel,"الاستحقاق","أيام التأخير","المتبقي"],
+   a.rows.map(r=>`<tr><td>${esc(r.no)}</td><td>${esc(partyName(kind,r.party))}</td>
+   <td>${r.dueDate}</td><td class="num">${r.daysOverdue}</td><td class="num">${fmt(r.outstanding)}</td></tr>`))}
+  </div>`;};
+ $("#repBody").innerHTML=mk("sales")+mk("purch");
+}
+function exportAging(kind){
+ csvExport("أعمار الديون - "+DOCMETA[kind].title,["الفاتورة",DOCMETA[kind].partyLabel,"الاستحقاق","أيام التأخير","المتبقي","الفئة"],
+  aging(S,kind).rows.map(r=>[r.no,partyName(kind,r.party),r.dueDate,r.daysOverdue,r.outstanding,r.bucket]));
+}
+
 
 /* ---------- inventory ---------- */
 function vInv(){
@@ -393,7 +905,7 @@ function vDocs(kind){
   docs.slice().reverse().map(d=>{const t=calcDoc(d.lines,d.discount,d.vat);
    return `<tr><td>${esc(d.no)}</td><td>${d.date}</td><td>${esc(d.kind)}</td>
    <td>${esc(partyName(kind,d.party))}</td><td class="num">${fmt(t.total)}</td>
-   <td><span class="badge ${d.posted?"ok":""}">${d.posted?"مرحّل":"مسودة"}</span></td>
+   <td>${accBadge(d.kind==="فاتورة"?docStatus(S,kind,d):(d.posted?"مرحّل":"مسودة"))}</td>
    <td><button class="btn sec sm" onclick="printDoc('${kind}','${d.id}')">طباعة</button>
    ${d.posted?"":`<button class="btn sec sm" onclick="editDoc('${kind}','${d.id}')">تعديل</button>
    <button class="btn sm" onclick="postDoc('${kind}','${d.id}')">ترحيل</button>
@@ -417,6 +929,7 @@ function editDoc(kind,id){
   <div class="f"><label>التاريخ</label><input id="d_date" type="date" value="${d?d.date:today()}"></div>
   <div class="f"><label>${m.partyLabel}</label><select id="d_party">${S[m.party].map(p=>`<option value="${p.id}" ${d&&d.party===p.id?"selected":""}>${esc(p.name)}</option>`).join("")}</select></div>
   <div class="f"><label>الدفع</label><select id="d_pay"><option ${d&&d.pay==="نقدي"?"selected":""}>نقدي</option><option ${d&&d.pay==="آجل"?"selected":""}>آجل</option></select></div>
+  <div class="f"><label>تاريخ الاستحقاق</label><input id="d_due" type="date" value="${d&&d.dueDate?d.dueDate:""}"></div>
   <div class="f"><label>خصم %</label><input id="d_disc" type="number" value="${d?d.discount:0}" oninput="dTot()"></div>
   <div class="f"><label>ضريبة %</label><input id="d_vat" type="number" value="${d?d.vat:15}" oninput="dTot()"></div>
  </div>
@@ -452,7 +965,7 @@ function saveDoc(kind,id){
  const m=DOCMETA[kind];
  const d=id?S[kind].find(x=>x.id===id):{id:uid(),no:m.prefix+"-"+(S[kind].length+1).toString().padStart(4,"0"),posted:false};
  d.kind=$("#d_kind").value;d.date=$("#d_date").value||today();d.party=$("#d_party").value;
- d.pay=$("#d_pay").value;d.discount=parseFloat($("#d_disc").value)||0;d.vat=parseFloat($("#d_vat").value)||0;
+ d.pay=$("#d_pay").value;d.dueDate=$("#d_due").value||d.date;d.discount=parseFloat($("#d_disc").value)||0;d.vat=parseFloat($("#d_vat").value)||0;
  d.lines=JSON.parse(JSON.stringify(dLines));
  if(!id)S[kind].push(d);
  save();closeModal();render();
@@ -461,6 +974,7 @@ function delDoc(kind,id){if(!confirm("حذف المستند؟"))return;S[kind]=S
 function postDoc(kind,id){
  const d=S[kind].find(x=>x.id===id);
  if(d.kind!=="فاتورة"){alert("الترحيل للفواتير فقط");return;}
+ if(lockGuard(d.date))return;
  const t=calcDoc(d.lines,d.discount,d.vat);
  const wh=S.warehouses[0]?.id;
  for(const l of d.lines){
@@ -470,18 +984,31 @@ function postDoc(kind,id){
  }
  const lines=[];
  if(kind==="sales"){
-  lines.push({account:d.pay==="نقدي"?"a1":"a3",debit:t.total,credit:0});
+  lines.push({account:"a3",debit:t.total,credit:0,partner:d.party});
   lines.push({account:"a8",debit:0,credit:t.net});
-  if(t.vat)lines.push({account:"a6",debit:0,credit:t.vat});
+  if(t.vat)lines.push({account:"a6",debit:0,credit:t.vat,taxRate:d.vat});
   if(t.cost){lines.push({account:"a9",debit:t.cost,credit:0});lines.push({account:"a4",debit:0,credit:t.cost});}
  }else{
   lines.push({account:"a4",debit:t.net,credit:0});
-  if(t.vat)lines.push({account:"a6",debit:t.vat,credit:0});
-  lines.push({account:d.pay==="نقدي"?"a1":"a5",debit:0,credit:t.total});
+  if(t.vat)lines.push({account:"a6",debit:t.vat,credit:0,taxRate:d.vat});
+  lines.push({account:"a5",debit:0,credit:t.total,partner:d.party});
  }
- S.journals.push({id:uid(),date:d.date,ref:d.no,
-  desc:(kind==="sales"?"فاتورة مبيعات ":"فاتورة مشتريات ")+d.no,lines});
- d.posted=true;save();render();
+ S.journals.push({id:uid(),date:d.date,ref:d.no,journal:kind==="sales"?"مبيعات":"مشتريات",
+  state:"posted",partner:d.party,
+  desc:(kind==="sales"?"فاتورة عميل ":"فاتورة مورد ")+d.no,lines});
+ d.posted=true;
+ if(d.pay==="نقدي"&&t.total>0){
+  const no="PAY-"+(S.payments.length+1).toString().padStart(4,"0");
+  S.payments.push({id:uid(),no,date:d.date,partyKind:kind==="sales"?"customer":"supplier",
+   party:d.party,amount:t.total,method:"cash",ref:d.no,memo:"دفع نقدي مع الفاتورة",
+   allocations:[{docKind:kind,docId:d.id,amount:t.total}]});
+  S.journals.push({id:uid(),date:d.date,ref:no,journal:"صندوق",state:"posted",partner:d.party,
+   desc:(kind==="sales"?"قبض نقدي ":"صرف نقدي ")+d.no,
+   lines:kind==="sales"
+    ?[{account:"a1",debit:t.total,credit:0},{account:"a3",debit:0,credit:t.total}]
+    :[{account:"a5",debit:t.total,credit:0},{account:"a1",debit:0,credit:t.total}]});
+ }
+ save();render();
 }
 function printDoc(kind,id){
  const d=S[kind].find(x=>x.id===id),m=DOCMETA[kind],t=calcDoc(d.lines,d.discount,d.vat);
@@ -494,10 +1021,12 @@ function printDoc(kind,id){
  <h1>${esc(S.company.name)}</h1>
  <div>${d.kind} ${kind==="sales"?"مبيعات":"مشتريات"} — ${esc(d.no)} — ${d.date}</div>
  <div>${m.partyLabel}: ${esc(partyName(kind,d.party))}</div>
+ <div>الرقم الضريبي: ${esc(S.company.vat||"—")} · الاستحقاق: ${d.dueDate||d.date}</div>
  <table><tr><th>الصنف</th><th>الكمية</th><th>السعر</th><th>الإجمالي</th></tr>
  ${d.lines.map(l=>`<tr><td>${esc(itemOf(l.item).name)}</td><td>${l.qty}</td><td>${fmt(l.price)}</td><td>${fmt(l.qty*l.price)}</td></tr>`).join("")}
  </table>
- <div class="tot">قبل الضريبة: ${fmt(t.net)} ر.س<br>الضريبة: ${fmt(t.vat)} ر.س<br><b>الإجمالي: ${fmt(t.total)} ر.س</b></div>
+ <div class="tot">قبل الضريبة: ${fmt(t.net)} ر.س<br>الضريبة: ${fmt(t.vat)} ر.س<br><b>الإجمالي: ${fmt(t.total)} ر.س</b><br>المتبقي: ${fmt(d.posted?docOutstanding(S,kind,d):t.total)} ر.س</div>
+ <div style="margin-top:22px;border:1.5px dashed #8a97a3;border-radius:10px;width:150px;height:150px;display:flex;align-items:center;justify-content:center;text-align:center;color:#5b6a77;font-size:13px;padding:10px">QR<br>مكان رمز الفوترة<br>(غير مربوط بهيئة الزكاة)</div>
  <script>window.onload=()=>window.print()<\/script></body></html>`);
  w.document.close();
 }
@@ -576,11 +1105,11 @@ function exportBackup(){
 function importBackup(input){
  const f=input.files[0];if(!f)return;
  f.text().then(t=>{const j=JSON.parse(t);
-  if(!j.accounts)throw 0;S=j;save();render();alert("تم الاستيراد");
+  if(!j.accounts)throw 0;S=j;migrate();save();render();alert("تم الاستيراد");
  }).catch(()=>alert("ملف غير صالح"));
  input.value="";
 }
-function resetData(){if(!confirm("سيتم حذف كل البيانات الحالية. متأكد؟"))return;S=seed();save();render();}
+function resetData(){if(!confirm("سيتم حذف كل البيانات الحالية. متأكد؟"))return;S=seed();migrate();save();render();}
 checkAuth().then(ok=>{if(ok)load().then(render);});
 </script>
 </body>
