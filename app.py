@@ -430,7 +430,8 @@ COLLECTION_MODULE = {
     "suppliers": "purch", "purch": "purch", "purchaseAgreements": "purch",
     "bankStatements": "acc", "recurringEntries": "acc", "assets": "acc",
     "budgets": "acc", "currencies": "acc", "sequences": "acc",
-    "fiscalClosings": "acc", "activities": "acc", "attachmentsMeta": "acc",
+    "fiscalClosings": "acc", "taxReturns": "acc",
+    "fxRevaluations": "acc", "cutoffs": "acc", "activities": "acc", "attachmentsMeta": "acc",
     "crmLeads": "sales", "pricelistRules": "sales",
     "recurringInvoices": "sales", "portalTokens": "sales",
     "emailTemplates": "sales", "reservations": "inv", "stockRoutes": "inv",
@@ -442,6 +443,15 @@ COLLECTION_MODULE = {
     "leaveRequests": "hr", "leaveTypes": "hr", "employeeLoans": "hr",
     "employeeContracts": "hr",
     "payrollRuns": "hr",
+    "onboardingTasks": "acc", "reconciliationModels": "acc",
+    "accountTags": "acc", "accountGroups": "acc", "journalBooks": "acc",
+    "paymentMethods": "acc", "assetModels": "acc", "deferredModels": "acc",
+    "taxGrids": "acc", "taxGroups": "acc", "fiscalPositions": "acc",
+    "analyticPlans": "acc", "analyticDistributions": "acc",
+    "followUpLevels": "acc", "lockDates": "acc", "pettyCash": "acc",
+    "savedFilters": "acc", "chatterNotes": "acc", "customFields": "set",
+    "quotationTemplates": "sales", "shippingMethods": "sales",
+    "putawayRules": "inv",
 }
 SETTINGS_KEYS = ["company", "generalSettings", "journalSettings",
                  "invSettings", "hrSettings", "lockDate", "moduleSettings"]
@@ -491,8 +501,19 @@ def guard_save(user_rec, old, new):
     if can("mfg", "post") and _coll_changed("manufacturingOrders"):
         side_allowed |= {"journals", "payments", "stockOps", "movements", "items"}
     # products are also managed from Sales/Purchases; categories from Accounting settings
+    # partners are also managed from Accounting (Customers/Vendors menus);
+    # activities/attachments/approvals/landed costs from each app's daily menu
     MULTI_MODULE = {"items": ["inv", "sales", "purch"],
-                    "productCategories": ["inv", "acc"]}
+                    "productCategories": ["inv", "acc"],
+                    "customers": ["sales", "acc"],
+                    "suppliers": ["purch", "acc"],
+                    "activities": ["acc", "inv", "sales", "purch", "hr"],
+                    "attachmentsMeta": ["acc", "inv", "sales", "purch", "hr"],
+                    "approvals": ["purch", "hr"],
+                    "landedCosts": ["purch", "inv"],
+                    "savedFilters": ["acc", "inv", "sales", "purch", "hr", "pos", "mfg"],
+                    "chatterNotes": ["acc", "inv", "sales", "purch", "hr", "pos", "mfg"],
+                    "customFields": ["set", "acc", "inv", "sales", "purch"]}
     for coll, module in COLLECTION_MODULE.items():
         modules = MULTI_MODULE.get(coll, [module])
         def can_any(action, modules=modules):
