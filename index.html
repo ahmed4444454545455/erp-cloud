@@ -1633,13 +1633,13 @@ const accBadge=st=>`<span class="badge ${st==="مدفوعة"||st==="مرحّل"?
 function vAcc(){
  const tabs=[["dash","لوحة المحاسبة"],["invoices","فواتير العملاء"],["bills","فواتير الموردين"],
   ["payments","الدفعات"],["entries","القيود اليومية"],["bank","البنك والصندوق"],
-  ["chart","دليل الحسابات"],["tax","الضريبة"],["reports","التقارير"],["advanced","الأدوات المتقدمة"]];
+  ["chart","دليل الحسابات"],["analytic","الحسابات التحليلية"],["tax","الضريبة"],["reports","التقارير"],["advanced","الأدوات المتقدمة"]];
  if(isAdminUser())tabs.push(["settings","إعدادات المحاسبة"]);
  $("#main").innerHTML=`<h2>المحاسبة</h2>
  <div class="bar">${tabs.map(([k,t])=>`<button class="btn ${accTab===k?"":"sec"} sm" onclick="accTab='${k}';render()">${t}</button>`).join("")}</div>
  <div id="accBody"></div>`;
  ({dash:accDash,invoices:()=>accDocs("sales"),bills:()=>accDocs("purch"),payments:accPayments,
-   entries:accEntries,bank:accBank,chart:accChart,tax:accTax,reports:accReports,advanced:()=>advView("acc","accBody"),settings:()=>{$("#accBody").innerHTML=moduleSettingsPanel("acc");}}[accTab]||accDash)();
+   entries:accEntries,bank:accBank,chart:accChart,analytic:accAnalytic,tax:accTax,reports:accReports,advanced:()=>advView("acc","accBody"),settings:()=>{$("#accBody").innerHTML=moduleSettingsPanel("acc");}}[accTab]||accDash)();
 }
 function journalCard(title,journal,docsKind){
  let bal="",review=0,extra="";
@@ -1675,13 +1675,7 @@ function accDash(){
   <div class="card"><div class="t">إجمالي الأصول</div><div class="v num">${fmt(bs.assets)} <small>${cur()}</small></div></div>
   <div class="card"><div class="t">صافي الربح</div><div class="v num">${fmt(bs.profit)} <small>${cur()}</small></div></div>
  </div>
- <div class="panel"><h3>آخر القيود المرحّلة</h3>
- ${tbl(["التاريخ","الدفتر","المرجع","البيان","مدين","دائن"],
-  postedJournals(S).slice(-8).reverse().map(j=>{
-   const dr=j.lines.reduce((t,l)=>t+(+l.debit||0),0),cr=j.lines.reduce((t,l)=>t+(+l.credit||0),0);
-   return `<tr><td>${j.date}</td><td>${esc(j.journal||"عام")}</td><td>${esc(j.ref||"")}</td><td>${esc(j.desc)}</td>
-   <td class="num">${fmt(dr)}</td><td class="num">${fmt(cr)}</td></tr>`;}))}
- </div>`;
+`;
 }
 function accDocs(kind){
  const m=DOCMETA[kind],docs=S[kind].filter(d=>d.kind==="فاتورة"||d.kind==="إشعار دائن");
@@ -1792,13 +1786,7 @@ function accEntries(){
    <td class="num">${fmt(dr)}</td><td class="num">${fmt(cr)}</td>
    <td>${accBadge(j.state==="draft"?"مسودة":"مرحّل")}${j.reversedBy?' <span class="badge warn">معكوس</span>':""}</td></tr>`;}))}
  </div>
- <div class="panel"><div class="bar"><h3 style="margin:0">سجل تدقيق الحذف والعكس — كل الشاشات</h3><div class="sp"></div>
- <button class="btn sec sm" onclick="exportAudit()">تصدير Excel</button></div>
- ${tbl(["الوقت","المستخدم","الإجراء","القيد","البيان","مدين","دائن","السبب"],
-  (S.auditLog||[]).slice().reverse().map(a=>`<tr><td>${esc(a.at)}</td><td>${esc(a.user)}</td><td>${esc(a.action)}</td>
-  <td>${esc(a.ref||"")} ${esc(a.date||"")}</td><td>${esc(a.desc||"")}</td>
-  <td class="num">${fmt(a.debit)}</td><td class="num">${fmt(a.credit)}</td><td>${esc(a.reason||"")}</td></tr>`))}
- </div>`;
+`;
 }
 function exportJournals(){
  const rows=[];
@@ -1978,11 +1966,32 @@ function accChart(){
    <td class="num">${fmt(b.dr)}</td><td class="num">${fmt(b.cr)}</td>
    <td class="num">${fmt(Math.abs(b.bal))} ${b.bal>0?"مدين":b.bal<0?"دائن":""}</td></tr>`;}))}
  </div>
- <div class="panel"><div class="bar"><h3 style="margin:0">الحسابات التحليلية</h3><div class="sp"></div>
+`;
+}
+function accAnalytic(){
+ const bal={};
+ for(const j of postedJournals(S))for(const l of j.lines)if(l.analytic){
+  bal[l.analytic]=bal[l.analytic]||{dr:0,cr:0};
+  bal[l.analytic].dr+=+l.debit||0;bal[l.analytic].cr+=+l.credit||0;}
+ $("#accBody").innerHTML=`<div class="panel"><div class="bar"><h3 style="margin:0">الحسابات التحليلية</h3><div class="sp"></div>
  ${bulkBar("analytic")}
+ <button class="btn sec sm" onclick="exportAnalytic()">تصدير Excel</button>
  <button class="btn sm" onclick="editAnalytic()">+ تحليلي</button></div>
- ${tbl([chkHead("analytic"),"الحساب التحليلي"],S.analytic.map(a=>`<tr${rowOpen(`viewAnalytic('${a.id}')`)}><td>${delChk("analytic",a.id)}</td><td>${esc(a.name)}</td></tr>`))}
+ <div style="color:#7a8794;font-size:13px;margin-bottom:10px">مراكز تكلفة/مشاريع مستقلة عن دليل الحسابات، تُربط بسطور القيود لتحليل الإيرادات والمصروفات.</div>
+ ${tbl([chkHead("analytic"),"الحساب التحليلي","مدين","دائن","الرصيد"],
+  S.analytic.map(a=>{const b=bal[a.id]||{dr:0,cr:0};
+   return `<tr${rowOpen(`viewAnalytic('${a.id}')`)}><td>${delChk("analytic",a.id)}</td><td>${esc(a.name)}</td>
+   <td class="num">${fmt(b.dr)}</td><td class="num">${fmt(b.cr)}</td>
+   <td class="num">${fmt(Math.abs(b.dr-b.cr))} ${b.dr>b.cr?"مدين":b.cr>b.dr?"دائن":""}</td></tr>`;}))}
  </div>`;
+}
+function exportAnalytic(){
+ const bal={};
+ for(const j of postedJournals(S))for(const l of j.lines)if(l.analytic){
+  bal[l.analytic]=bal[l.analytic]||{dr:0,cr:0};
+  bal[l.analytic].dr+=+l.debit||0;bal[l.analytic].cr+=+l.credit||0;}
+ csvExport("الحسابات التحليلية",["الحساب التحليلي","مدين","دائن","الرصيد"],
+  S.analytic.map(a=>{const b=bal[a.id]||{dr:0,cr:0};return[a.name,b.dr,b.cr,b.dr-b.cr];}));
 }
 function editAccount(id){
  const a=id?S.accounts.find(x=>x.id===id):{};
@@ -2024,6 +2033,28 @@ function accTax(){
 function exportVat(){const v=vatReport(S);
  csvExport("تقرير الضريبة",["البند","الوعاء","الضريبة"],
   [["مبيعات",v.outputBase,v.output],["مشتريات",v.inputBase,v.input],["الصافي المستحق","",v.net]]);}
+/* ---------- module reports: Odoo-style report types ---------- */
+let repSel={sales:"customer",purch:"vendor",inv:"valuation",mfg:"production",pos:"day",hr:"headcount"};
+let CUR_REP=null;
+function exportCurReport(){if(CUR_REP)csvExport(CUR_REP.t,CUR_REP.head,CUR_REP.rows);}
+function printCurReport(){if(CUR_REP)printReport(CUR_REP.t,CUR_REP.head,CUR_REP.rows.map(cells=>({cells})));}
+function moduleReports(bodyId,mod,defs,extra){
+ const keys=Object.keys(defs);
+ if(!defs[repSel[mod]])repSel[mod]=keys[0];
+ const sel=repSel[mod],d=defs[sel];CUR_REP=d;
+ $("#"+bodyId).innerHTML=`
+ <div class="cards">${keys.map(k=>`
+  <div class="card" style="cursor:pointer;${k===sel?"outline:2px solid #0e7c66":""}" onclick="repSel['${mod}']='${k}';render()">
+   <div class="t" style="font-weight:700;color:#1c2733">${esc(defs[k].t)}</div>
+   <div style="color:#7a8794;font-size:13px;margin-top:4px">${esc(defs[k].d||"")}</div>
+  </div>`).join("")}</div>
+ ${extra||""}
+ <div class="panel"><div class="bar"><h3 style="margin:0">${esc(d.t)}</h3><div class="sp"></div>
+  <button class="btn sec sm" onclick="printCurReport()">طباعة</button>
+  <button class="btn sec sm" onclick="exportCurReport()">تصدير Excel</button></div>
+ ${tbl(d.head,d.rows.map(r=>`<tr>${r.map(c=>`<td class="${typeof c==="number"?"num":""}">${typeof c==="number"?fmt(c):esc(c)}</td>`).join("")}</tr>`))}
+ </div>`;
+}
 function accReports(){
  const kinds=[["tb","ميزان المراجعة"],["gl","دفتر الأستاذ"],["pl","قائمة الدخل"],
   ["bs","الميزانية العمومية"],["equity","قائمة التغير في حقوق الملكية"],
@@ -2732,46 +2763,45 @@ function saveLocation(id){
 function delLocation(id){const l=S.locations.find(x=>x.id===id);if(l)singleDelete("locations",id,"الموقع "+l.name);}
 /* ----- reports ----- */
 function invReports(){
- if(!ledgerItem&&S.items.length)ledgerItem=S.items[0].id;
  const val=valuation(S,S.invSettings.valuation);
  const byLoc=stockByLocation(S);
- const ledger=S.movements.filter(m=>m.item===ledgerItem&&(!m.state||m.state==="done"));
- let run=0;const ledgerRows=ledger.map(m=>{run+=moveDelta(S,m);
-  return `<tr><td>${m.date}</td><td>${esc(m.ref||m.note||"")}</td>
-  <td>${OP_TYPES[m.opType]||m.type||""}</td><td>${esc(locName(m.fromLoc))}</td><td>${esc(locName(m.toLoc))}</td>
-  <td class="num">${moveDelta(S,m)>0?"+":""}${moveDelta(S,m)}</td>
-  <td class="num">${run}</td><td>${esc(m.lot||"—")}</td><td>${m.expiry||"—"}</td></tr>`;});
  const exp=expiryAlerts(S),low=S.items.filter(i=>stockOf(S,i.id)<=(+i.minQty||+i.alert||0));
- $("#invBody").innerHTML=`
- <div class="panel"><div class="bar"><h3 style="margin:0">تقييم المخزون — ${S.invSettings.valuation==="fifo"?"FIFO":"متوسط التكلفة"}</h3>
+ const aging=S.items.map(i=>{
+  const receipts=S.movements.filter(m=>m.item===i.id&&(!m.state||m.state==="done")&&moveDelta(S,m)>0)
+   .map(m=>m.date).sort();
+  const last=receipts[receipts.length-1]||"";
+  const days=last?Math.max(0,Math.round((new Date(today())-new Date(last))/86400000)):null;
+  const qty=stockOf(S,i.id),row=val.rows.find(r=>r.item===i.id);
+  return[i.name,qty,last||"—",days===null?"—":days,
+   days===null?"بدون وارد":days<=30?"0–30 يوم":days<=90?"31–90 يوم":days<=180?"91–180 يوم":"أكثر من 180 يوم",
+   row?row.value:0];}).filter(r=>r[1]!==0);
+ const extra=repSel.inv==="valuation"?`<div class="panel"><div class="bar"><h3 style="margin:0">طريقة التقييم</h3>
   <select onchange="S.invSettings.valuation=this.value;S.moduleSettings.inv.valuation=this.value;reconcileInventory();save();render()">
    <option value="average" ${S.invSettings.valuation==="average"?"selected":""}>متوسط التكلفة</option>
    <option value="fifo" ${S.invSettings.valuation==="fifo"?"selected":""}>FIFO</option></select>
-  <div class="sp"></div><button class="btn sec sm" onclick="exportValuation()">تصدير Excel</button></div>
- ${tbl(["المنتج","الكمية","تكلفة الوحدة","القيمة"],val.rows.map(r=>
-  `<tr><td>${esc(itemOf(r.item).name)}</td><td class="num">${r.qty}</td>
-   <td class="num">${fmt(r.unitCost)}</td><td class="num">${fmt(r.value)}</td></tr>`))}
- <div class="tot" style="margin-top:10px">الإجمالي: ${fmt(val.total)} ر.س · تكلفة المنصرف التراكمية: ${fmt(val.cogs)} ر.س</div>
- </div>
- <div class="panel"><div class="bar"><h3 style="margin:0">المخزون حسب الموقع</h3><div class="sp"></div>
-  <button class="btn sec sm" onclick="exportStockByLoc()">تصدير Excel</button></div>
- ${tbl(["المنتج","الموقع","الكمية"],byLoc.filter(r=>r.qty!==0).map(r=>
-  `<tr><td>${esc(itemOf(r.item).name)}</td><td>${esc(locName(r.location))}</td><td class="num">${r.qty}</td></tr>`))}
- </div>
- <div class="panel"><div class="bar"><h3 style="margin:0">سجل حركات منتج</h3>
-  <select onchange="ledgerItem=this.value;render()">
-  ${S.items.map(i=>`<option value="${i.id}" ${ledgerItem===i.id?"selected":""}>${esc(i.name)}</option>`).join("")}</select>
-  <div class="sp"></div><button class="btn sec sm" onclick="exportMoves()">تصدير كل الحركات</button></div>
- ${tbl(["التاريخ","المرجع","النوع","من","إلى","الكمية","الرصيد","لوت/سيريال","الانتهاء"],ledgerRows)}
- </div>
- <div class="panel"><h3>منخفض وانتهاء صلاحية</h3>
- ${tbl(["المنتج","الرصيد","الحد الأدنى"],low.map(i=>
-  `<tr><td>${esc(i.name)}</td><td class="num">${stockOf(S,i.id)}</td><td class="num">${+i.minQty||0}</td></tr>`))}
- ${exp.length?tbl(["المنتج","اللوت","الموقع","الكمية","الانتهاء","الأيام"],exp.map(r=>
-  `<tr><td>${esc(itemOf(r.item).name)}</td><td>${esc(r.lot||"—")}</td><td>${esc(locName(r.location))}</td>
-   <td class="num">${r.qty}</td><td>${r.expiry}</td><td class="num">${r.daysLeft}</td></tr>`)):""}
- </div>`;
+  <div class="sp"></div><span class="tot">الإجمالي: ${fmt(val.total)} ${cur()} · تكلفة المنصرف التراكمية: ${fmt(val.cogs)} ${cur()}</span></div></div>`:"";
+ moduleReports("invBody","inv",{
+  valuation:{t:"تقييم المخزون",d:"قيمة الرصيد الحالي بطريقة التقييم المختارة",
+   head:["المنتج","الكمية","تكلفة الوحدة","القيمة"],
+   rows:val.rows.map(r=>[itemOf(r.item).name,r.qty,r.unitCost,r.value])},
+  location:{t:"المخزون حسب الموقع",d:"الأرصدة موزعة على المستودعات والمواقع",
+   head:["المنتج","الموقع","الكمية"],
+   rows:byLoc.filter(r=>r.qty!==0).map(r=>[itemOf(r.item).name,locName(r.location),r.qty])},
+  moves:{t:"حركات المخزون",d:"كل الحركات: استلام وتسليم وتحويل وتسوية وإتلاف",
+   head:["التاريخ","المرجع","النوع","المنتج","من","إلى","الكمية","التكلفة","لوت/سيريال","الانتهاء"],
+   rows:S.movements.slice().reverse().map(m=>[m.date,m.ref||"",OP_TYPES[m.opType]||m.type||"",
+    itemOf(m.item).name,locName(m.fromLoc),locName(m.toLoc),m.qty,m.cost||0,m.lot||"",m.expiry||""])},
+  low:{t:"أصناف منخفضة",d:"أصناف عند حد التنبيه أو تحته",
+   head:["المنتج","الرصيد","الحد الأدنى"],
+   rows:low.map(i=>[i.name,stockOf(S,i.id),+i.minQty||+i.alert||0])},
+  expiry:{t:"قرب انتهاء الصلاحية",d:"لوتات تنتهي خلال فترة التنبيه",
+   head:["المنتج","اللوت","الموقع","الكمية","الانتهاء","الأيام المتبقية"],
+   rows:exp.map(r=>[itemOf(r.item).name,r.lot||"—",locName(r.location),r.qty,r.expiry,r.daysLeft])},
+  aging:{t:"تقادم المخزون",d:"عمر الرصيد منذ آخر وارد",
+   head:["المنتج","الكمية","آخر وارد","العمر (يوم)","الفئة","القيمة"],rows:aging}
+ },extra);
 }
+
 function exportValuation(){const v=valuation(S,S.invSettings.valuation);
  csvExport("تقييم المخزون",["المنتج","الكمية","تكلفة الوحدة","القيمة"],
  v.rows.map(r=>[itemOf(r.item).name,r.qty,r.unitCost,r.value]));}
@@ -3121,20 +3151,24 @@ function rfqFromAgreement(id){
  S.purch.push(d);save();purchTab="orders";render();alert("تم إنشاء "+d.no);}
 function purchAnalysis(){
  const an=purchaseAnalysis(S),perf=vendorPerformance(S);
- $("#purchBody").innerHTML=`
- <div class="panel"><div class="bar"><h3 style="margin:0">تحليل المشتريات</h3><div class="sp"></div>
- <button class="btn sec sm" onclick="exportPurchAnalysis()">تصدير Excel</button></div>
- <h3>حسب المورد</h3>${tbl(["المورد","القيمة قبل الضريبة"],an.byVendor.map(r=>`<tr><td>${esc(vendorOf(r.key).name)}</td><td class="num">${fmt(r.value)}</td></tr>`))}
- <h3 style="margin-top:16px">حسب المنتج</h3>${tbl(["المنتج","القيمة قبل الضريبة"],an.byProduct.map(r=>`<tr><td>${esc(itemOf(r.key).name)}</td><td class="num">${fmt(r.value)}</td></tr>`))}
- <h3 style="margin-top:16px">حسب الشهر</h3>${tbl(["الشهر","القيمة قبل الضريبة"],an.byMonth.map(r=>`<tr><td>${esc(r.key)}</td><td class="num">${fmt(r.value)}</td></tr>`))}
- </div>
- <div class="panel"><h3>أداء الموردين</h3>
- ${tbl(["المورد","أوامر","قيمة","تسليم في الموعد %","متوسط تأخير (أيام)","فرق السعر عن التكلفة %"],
-  perf.map(m=>`<tr><td>${esc(vendorOf(m.vendor).name)}</td><td class="num">${m.orders}</td>
-   <td class="num">${fmt(m.value)}</td><td class="num">${m.onTimePct===null?"—":m.onTimePct}</td>
-   <td class="num">${m.avgDelayDays===null?"—":m.avgDelayDays}</td>
-   <td class="num">${m.avgPriceDiffPct===null?"—":m.avgPriceDiffPct}</td></tr>`))}
- </div>`;}
+ moduleReports("purchBody","purch",{
+  vendor:{t:"المشتريات حسب المورد",d:"قيمة أوامر الشراء المؤكدة قبل الضريبة",
+   head:["المورد","القيمة قبل الضريبة"],
+   rows:an.byVendor.map(r=>[vendorOf(r.key).name,r.value])},
+  product:{t:"المشتريات حسب المنتج",d:"قيمة المشتريات لكل منتج قبل الضريبة",
+   head:["المنتج","القيمة قبل الضريبة"],
+   rows:an.byProduct.map(r=>[itemOf(r.key).name,r.value])},
+  month:{t:"المشتريات حسب الشهر",d:"تطور المشتريات شهريًا قبل الضريبة",
+   head:["الشهر","القيمة قبل الضريبة"],
+   rows:an.byMonth.map(r=>[r.key,r.value])},
+  performance:{t:"أداء الموردين",d:"الالتزام بالموعد والتأخير وفروق الأسعار",
+   head:["المورد","أوامر","القيمة","تسليم في الموعد %","متوسط تأخير (أيام)","فرق السعر عن التكلفة %"],
+   rows:perf.map(m=>[vendorOf(m.vendor).name,m.orders,m.value,
+    m.onTimePct===null?"—":m.onTimePct,m.avgDelayDays===null?"—":m.avgDelayDays,
+    m.avgPriceDiffPct===null?"—":m.avgPriceDiffPct])}
+ });
+}
+
 function exportPurchAnalysis(){
  const an=purchaseAnalysis(S),rows=[];
  an.byVendor.forEach(r=>rows.push(["مورد",vendorOf(r.key).name,r.value]));
@@ -3561,35 +3595,37 @@ function saveCustomer(id){
 function delCustomer(id){singleDelete("customers",id,"العميل "+customerOf(id).name);}
 function salesAnalysisView(){
  const an=salesAnalysis(S),mg=marginReport(S);
- $("#salesBody").innerHTML=`
- <div class="cards">
+ const extra=`<div class="cards">
   <div class="card"><div class="t">إيراد أوامر البيع المؤكدة</div><div class="v num">${fmt(mg.revenue)}</div></div>
   <div class="card"><div class="t">التكلفة</div><div class="v num">${fmt(mg.cost)}</div></div>
   <div class="card"><div class="t">الهامش</div><div class="v num">${fmt(mg.margin)}</div>
-   <div style="color:#7a8794;font-size:13px">${mg.marginPct}%</div></div>
- </div>
- <div class="panel"><div class="bar"><h3 style="margin:0">تحليل المبيعات</h3><div class="sp"></div>
- <button class="btn sec sm" onclick="exportSalesAnalysis()">تصدير Excel</button></div>
- <h3>حسب العميل</h3>${tbl(["العميل","القيمة قبل الضريبة"],an.byCustomer.map(r=>`<tr><td>${esc(customerOf(r.key).name)}</td><td class="num">${fmt(r.value)}</td></tr>`))}
- <h3 style="margin-top:16px">حسب المنتج</h3>${tbl(["المنتج","القيمة قبل الضريبة"],an.byProduct.map(r=>`<tr><td>${esc(itemOf(r.key).name)}</td><td class="num">${fmt(r.value)}</td></tr>`))}
- <h3 style="margin-top:16px">حسب مندوب المبيعات</h3>${tbl(["المندوب","القيمة قبل الضريبة"],an.bySalesperson.map(r=>`<tr><td>${esc(r.key)}</td><td class="num">${fmt(r.value)}</td></tr>`))}
- <h3 style="margin-top:16px">حسب الشهر</h3>${tbl(["الشهر","القيمة قبل الضريبة"],an.byMonth.map(r=>`<tr><td>${esc(r.key)}</td><td class="num">${fmt(r.value)}</td></tr>`))}
- </div>
- <div class="panel"><h3>تقرير الهامش حسب المنتج</h3>
- ${tbl(["المنتج","الإيراد","التكلفة","الهامش","الهامش %"],
-  mg.byProduct.map(r=>`<tr><td>${esc(itemOf(r.key).name)}</td><td class="num">${fmt(r.revenue)}</td>
-   <td class="num">${fmt(r.cost)}</td><td class="num">${fmt(r.margin)}</td><td class="num">${r.marginPct}</td></tr>`))}
- <h3 style="margin-top:16px">تقرير الهامش حسب العميل</h3>
- ${tbl(["العميل","الإيراد","التكلفة","الهامش","الهامش %"],
-  mg.byCustomer.map(r=>`<tr><td>${esc(customerOf(r.key).name)}</td><td class="num">${fmt(r.revenue)}</td>
-   <td class="num">${fmt(r.cost)}</td><td class="num">${fmt(r.margin)}</td><td class="num">${r.marginPct}</td></tr>`))}
- <h3 style="margin-top:16px">تقرير الهامش حسب الأمر</h3>
- ${tbl(["الأمر","العميل","الإيراد","التكلفة","الهامش","الهامش %"],
-  mg.byOrder.map(r=>`<tr><td>${esc(r.key)}</td><td>${esc(customerOf(r.customer).name)}</td>
-   <td class="num">${fmt(r.revenue)}</td><td class="num">${fmt(r.cost)}</td>
-   <td class="num">${fmt(r.margin)}</td><td class="num">${r.marginPct}</td></tr>`))}
- </div>`;
+   <div style="color:#7a8794;font-size:13px">${mg.marginPct}%</div></div></div>`;
+ const mh=["الإيراد","التكلفة","الهامش","الهامش %"];
+ moduleReports("salesBody","sales",{
+  customer:{t:"المبيعات حسب العميل",d:"قيمة أوامر البيع المؤكدة قبل الضريبة",
+   head:["العميل","القيمة قبل الضريبة"],
+   rows:an.byCustomer.map(r=>[customerOf(r.key).name,r.value])},
+  product:{t:"المبيعات حسب المنتج",d:"قيمة المبيعات لكل منتج قبل الضريبة",
+   head:["المنتج","القيمة قبل الضريبة"],
+   rows:an.byProduct.map(r=>[itemOf(r.key).name,r.value])},
+  salesperson:{t:"المبيعات حسب المندوب",d:"أداء مناديب المبيعات قبل الضريبة",
+   head:["المندوب","القيمة قبل الضريبة"],
+   rows:an.bySalesperson.map(r=>[r.key,r.value])},
+  month:{t:"المبيعات حسب الشهر",d:"تطور المبيعات شهريًا قبل الضريبة",
+   head:["الشهر","القيمة قبل الضريبة"],
+   rows:an.byMonth.map(r=>[r.key,r.value])},
+  marginProduct:{t:"الهامش حسب المنتج",d:"إيراد وتكلفة وهامش كل منتج",
+   head:["المنتج",...mh],
+   rows:mg.byProduct.map(r=>[itemOf(r.key).name,r.revenue,r.cost,r.margin,r.marginPct])},
+  marginCustomer:{t:"الهامش حسب العميل",d:"ربحية كل عميل",
+   head:["العميل",...mh],
+   rows:mg.byCustomer.map(r=>[customerOf(r.key).name,r.revenue,r.cost,r.margin,r.marginPct])},
+  marginOrder:{t:"الهامش حسب الأمر",d:"ربحية كل أمر بيع",
+   head:["الأمر","العميل",...mh],
+   rows:mg.byOrder.map(r=>[r.key,customerOf(r.customer).name,r.revenue,r.cost,r.margin,r.marginPct])}
+ },extra);
 }
+
 function exportSalesAnalysis(){
  const an=salesAnalysis(S),mg=marginReport(S),rows=[];
  an.byCustomer.forEach(r=>rows.push(["عميل",customerOf(r.key).name,r.value,"","",""]));
@@ -4111,25 +4147,35 @@ function saveLoan(){
 function delLoan(id){const l=S.employeeLoans.find(x=>x.id===id);if(l)singleDelete("employeeLoans",id,"سلفة "+empOf(l.employee).name,true);}
 function hrReports(){
  const alerts=docExpiryAlerts(S,today(),Math.max(+ms("hr").docExpiryAlertDays||60,90));
- $("#hrBody").innerHTML=`
- <div class="panel"><div class="bar"><h3 style="margin:0">الموظفون حسب القسم</h3><div class="sp"></div>
- <button class="btn sec sm" onclick="exportHeadcount()">تصدير Excel</button></div>
- ${tbl(["القسم","العدد"],headcountByDept(S).map(r=>`<tr><td>${esc(deptName(r.department))}</td><td class="num">${r.count}</td></tr>`))}</div>
- <div class="panel"><div class="bar"><h3 style="margin:0">ملخص مسيرات الرواتب</h3><div class="sp"></div>
- <button class="btn sec sm" onclick="exportPayrollSummary()">تصدير Excel</button></div>
- ${tbl(["الشهر","إجمالي","تأمينات موظف","تأمينات شركة","صافي","تكلفة الشركة","الحالة"],
-  S.payrollRuns.map(r=>{const t=payrollTotals(r.lines);
-   return `<tr><td>${r.month}</td><td class="num">${fmt(t.gross)}</td><td class="num">${fmt(t.gosiEmp)}</td>
-   <td class="num">${fmt(t.gosiEmployer)}</td><td class="num">${fmt(t.net)}</td><td class="num">${fmt(t.employerCost)}</td>
-   <td>${r.state}</td></tr>`;}))}</div>
- <div class="panel"><h3>تنبيهات انتهاء المستندات (90 يوم)</h3>
- ${alerts.length?tbl(["الموظف","المستند","الانتهاء","المتبقي"],alerts.map(a=>`<tr><td>${esc(a.name)}</td><td>${a.doc}</td><td>${a.date}</td><td class="num">${a.daysLeft}</td></tr>`)):'<div class="empty">لا توجد تنبيهات</div>'}</div>
- <div class="panel"><h3>تقدير مكافأة نهاية الخدمة (تقريبي)</h3>
- ${tbl(["الموظف","سنوات الخدمة","الأجر الشامل","التقدير"],
-  S.employees.filter(e=>e.active!==false).map(e=>{const x=endOfService(S,e,today());
-   return `<tr><td>${esc(e.name)}</td><td class="num">${x.years}</td><td class="num">${fmt(x.wage)}</td><td class="num">${fmt(x.amount)}</td></tr>`;}))}
- <div style="color:#7a8794;font-size:13px;margin-top:8px">تقدير مبسط: نصف شهر عن كل سنة من أول خمس سنوات وشهر عن كل سنة بعدها، قبل خصومات أو نسب الاستقالة. راجعه مع نظام العمل قبل الاعتماد.</div></div>`;
+ const extra=repSel.hr==="attendance"?`<div class="panel"><div class="bar"><h3 style="margin:0">شهر الحضور</h3>
+  <input type="month" value="${hrMonth}" onchange="hrMonth=this.value;render()"></div></div>`:"";
+ moduleReports("hrBody","hr",{
+  headcount:{t:"الموظفون حسب القسم",d:"توزيع الموظفين النشطين على الأقسام",
+   head:["القسم","العدد"],
+   rows:headcountByDept(S).map(r=>[deptName(r.department),r.count])},
+  payroll:{t:"ملخص مسيرات الرواتب",d:"إجمالي وصافي وتكلفة الشركة لكل مسير",
+   head:["الشهر","إجمالي","تأمينات موظف","تأمينات شركة","صافي","تكلفة الشركة","الحالة"],
+   rows:S.payrollRuns.map(r=>{const t=payrollTotals(r.lines);
+    return[r.month,t.gross,t.gosiEmp,t.gosiEmployer,t.net,t.employerCost,r.state];})},
+  attendance:{t:"ملخص الحضور",d:"حضور وغياب وساعات وتأخير وإضافي للشهر المختار",
+   head:["الموظف","أيام حضور","غياب","ساعات","تأخير (دقيقة)","إضافي (ساعة)"],
+   rows:S.employees.filter(e=>e.active!==false).map(e=>{const a=attendanceSummary(S,e.id,hrMonth);
+    return[e.name,a.days,a.absent,a.hours,a.lateMin,a.overtimeHours];})},
+  leave:{t:"طلبات الإجازة",d:"كل طلبات الإجازة وحالاتها",
+   head:["الموظف","النوع","من","إلى","أيام","الحالة"],
+   rows:S.leaveRequests.slice().reverse().map(r=>[empOf(r.employee).name,
+    (S.leaveTypes.find(t=>t.id===r.type)||{}).name||"—",r.from,r.to,r.days,
+    r.state==="approved"?"معتمدة":r.state==="refused"?"مرفوضة":"بانتظار الاعتماد"])},
+  expiry:{t:"انتهاء المستندات",d:"إقامات وجوازات وشهادات صحية قرب الانتهاء",
+   head:["الموظف","المستند","الانتهاء","الأيام المتبقية"],
+   rows:alerts.map(a=>[a.name,a.doc,a.date,a.daysLeft])},
+  endService:{t:"مكافأة نهاية الخدمة",d:"تقدير مبسط قبل نسب الاستقالة — راجعه مع نظام العمل",
+   head:["الموظف","سنوات الخدمة","الأجر الشامل","التقدير"],
+   rows:S.employees.filter(e=>e.active!==false).map(e=>{const x=endOfService(S,e,today());
+    return[e.name,x.years,x.wage,x.amount];})}
+ },extra);
 }
+
 function exportHeadcount(){csvExport("الموظفون حسب القسم",["القسم","العدد"],
  headcountByDept(S).map(r=>[deptName(r.department),r.count]));}
 function exportPayrollSummary(){csvExport("ملخص الرواتب",["الشهر","إجمالي","تأمينات موظف","تأمينات شركة","صافي","تكلفة الشركة","الحالة"],
@@ -4243,6 +4289,16 @@ async function saveCompanyEdit(){
   adminName:$("#ce_admin_name").value.trim(),
   adminPassword:$("#ce_admin_pw").value}))
   alert("تم حفظ تعديل المنشأة.");}
+function auditLogPanel(){
+ return `<div class="panel"><div class="bar"><h3 style="margin:0">سجل تدقيق الحذف والعكس — مراجعة المدير للتعديلات</h3><div class="sp"></div>
+ <button class="btn sec sm" onclick="exportAudit()">تصدير Excel</button></div>
+ <div style="color:#7a8794;font-size:13px;margin-bottom:10px">كل حذف أو عكس أو تصفير من أي شاشة مسجل هنا بالمستخدم والسبب، لمراجعة مدير المنشأة.</div>
+ ${tbl(["الوقت","المستخدم","الإجراء","المرجع","البيان","مدين","دائن","السبب"],
+  (S.auditLog||[]).slice().reverse().map(a=>`<tr><td>${esc(a.at)}</td><td>${esc(a.user)}</td><td>${esc(a.action)}</td>
+  <td>${esc(a.ref||"")} ${esc(a.date||"")}</td><td>${esc(a.desc||"")}</td>
+  <td class="num">${fmt(a.debit)}</td><td class="num">${fmt(a.credit)}</td><td>${esc(a.reason||"")}</td></tr>`))}
+ </div>`;
+}
 function vSet(){
  const g=gs(),isAdmin=ME&&(ME.super||ME.role==="admin"),isSuper=ME&&ME.super;
  $("#main").innerHTML=`<h2>الإعدادات</h2>
@@ -4270,6 +4326,7 @@ function vSet(){
  <button class="btn" onclick="saveCompany()">حفظ الإعدادات</button></div>
 
  ${isSuper?`<div class="panel"><h3>المنشآت</h3><div id="companiesBox">جارٍ التحميل…</div></div>`:""}
+ ${isAdmin?auditLogPanel():""}
  ${isAdmin?`<div class="panel"><h3>المستخدمون والصلاحيات — ${esc(ME.company?ME.company.name:"")}</h3><div id="usersBox">جارٍ التحميل…</div></div>`:""}
  <div class="panel"><h3>البيانات</h3>
  <div class="bar">
@@ -5094,24 +5151,45 @@ function posSessionsView(){$("#posBody").innerHTML=`<div class="panel"><div clas
   <td class="num">${s.countedCash===undefined?"—":fmt(s.countedCash)}</td>
   <td class="num">${s.variance===undefined?"—":fmt(s.variance)}</td>
   <td>${s.state==="open"?'<span class="badge ok">مفتوحة</span>':'<span class="badge">مغلقة</span>'}</td></tr>`;}))}</div>`;}
-function posReports(){const byProduct={},byDay={};
+function posReports(){
+ const byProduct={},byDay={},byCashier={};
+ let cash=0,card=0;
  for(const o of S.posOrders){const sign=o.kind==="return"?-1:1;
   byDay[o.date]=(byDay[o.date]||0)+sign*o.total;
+  cash+=sign*(+o.cash||0);card+=sign*(+o.card||0);
+  const u=o.user||"—";byCashier[u]=byCashier[u]||{orders:0,total:0,cash:0,card:0};
+  byCashier[u].orders++;byCashier[u].total+=sign*o.total;
+  byCashier[u].cash+=sign*(+o.cash||0);byCashier[u].card+=sign*(+o.card||0);
   for(const l of o.lines){byProduct[l.item]=byProduct[l.item]||{qty:0,amount:0};
    byProduct[l.item].qty+=sign*l.qty;byProduct[l.item].amount+=sign*lineNetAmount(l);}}
- const cash=S.posOrders.reduce((t,o)=>t+(o.kind==="return"?-1:1)*(+o.cash||0),0);
- const card=S.posOrders.reduce((t,o)=>t+(o.kind==="return"?-1:1)*(+o.card||0),0);
- $("#posBody").innerHTML=`<div class="cards">
- <div class="card"><div class="t">صافي مبيعات نقطة البيع</div><div class="v num">${fmt(Object.values(byDay).reduce((a,b)=>a+b,0))} <small>${cur()}</small></div></div>
- <div class="card"><div class="t">نقدي</div><div class="v num">${fmt(cash)}</div></div>
- <div class="card"><div class="t">شبكة/بطاقة</div><div class="v num">${fmt(card)}</div></div></div>
- <div class="panel"><div class="bar"><h3 style="margin:0">المبيعات حسب المنتج</h3><div class="sp"></div>
- <button class="btn sec sm" onclick="exportPosReport()">تصدير Excel</button></div>
- ${tbl(["المنتج","الكمية","القيمة قبل الضريبة"],Object.entries(byProduct).map(([id,r])=>
-  `<tr><td>${esc(itemOf(id).name)}</td><td class="num">${r.qty}</td><td class="num">${fmt(r.amount)}</td></tr>`))}</div>
- <div class="panel"><h3>المبيعات اليومية</h3>
- ${tbl(["اليوم","الصافي"],Object.entries(byDay).sort().reverse().map(([d,v])=>
-  `<tr><td>${d}</td><td class="num">${fmt(v)}</td></tr>`))}</div>`;}
+ const net=Object.values(byDay).reduce((a,b)=>a+b,0);
+ const extra=`<div class="cards">
+  <div class="card"><div class="t">صافي مبيعات نقطة البيع</div><div class="v num">${fmt(net)} <small>${cur()}</small></div></div>
+  <div class="card"><div class="t">نقدي</div><div class="v num">${fmt(cash)}</div></div>
+  <div class="card"><div class="t">شبكة/بطاقة</div><div class="v num">${fmt(card)}</div></div></div>`;
+ moduleReports("posBody","pos",{
+  day:{t:"المبيعات اليومية",d:"صافي مبيعات نقطة البيع كل يوم",
+   head:["اليوم","الصافي"],
+   rows:Object.entries(byDay).sort().reverse().map(([d,v])=>[d,Math.round(v*100)/100])},
+  product:{t:"المبيعات حسب المنتج",d:"كمية وقيمة كل منتج قبل الضريبة",
+   head:["المنتج","الكمية","القيمة قبل الضريبة"],
+   rows:Object.entries(byProduct).map(([id,r])=>[itemOf(id).name,r.qty,Math.round(r.amount*100)/100])},
+  payment:{t:"حسب طريقة الدفع",d:"نقدي مقابل شبكة/بطاقة",
+   head:["طريقة الدفع","المبلغ"],
+   rows:[["نقدي",Math.round(cash*100)/100],["شبكة/بطاقة",Math.round(card*100)/100]]},
+  cashier:{t:"حسب الكاشير",d:"طلبات ومبيعات كل مستخدم",
+   head:["الكاشير","طلبات","الإجمالي","نقدي","شبكة"],
+   rows:Object.entries(byCashier).map(([u,r])=>[u,r.orders,
+    Math.round(r.total*100)/100,Math.round(r.cash*100)/100,Math.round(r.card*100)/100])},
+  session:{t:"حسب الجلسة",d:"مبيعات ودرج وفرق كل جلسة",
+   head:["الجلسة","التاريخ","الكاشير","افتتاح","صافي المبيعات","متوقع بالدرج","معدود","الفرق","الحالة"],
+   rows:S.posSessions.slice().reverse().map(s=>{const t=posSessionTotals(s);
+    return[s.no,s.date,s.user||"",+s.openingCash||0,t.net,t.expectedCash,
+     s.countedCash===undefined?"—":s.countedCash,
+     s.variance===undefined?"—":s.variance,s.state==="open"?"مفتوحة":"مغلقة"];})}
+ },extra);
+}
+
 function exportPosReport(){const by={};
  for(const o of S.posOrders){const s=o.kind==="return"?-1:1;for(const l of o.lines){
   by[l.item]=by[l.item]||{qty:0,amount:0};by[l.item].qty+=s*l.qty;by[l.item].amount+=s*lineNetAmount(l);}}
@@ -5297,23 +5375,39 @@ function saveWorkCenter(id){const w=id?S.workCenters.find(x=>x.id===id):{id:uid(
  w.costPerHour=parseFloat($("#wc_rate").value)||0;w.capacity=parseFloat($("#wc_cap").value)||0;
  if(!w.name){alert("اسم مركز العمل مطلوب");return;}
  if(!id)S.workCenters.push(w);save();closeModal();render();}
-function mfgReports(){const done=S.manufacturingOrders.filter(m=>m.state==="done");
+function mfgReports(){
+ const done=S.manufacturingOrders.filter(m=>m.state==="done");
  const byProduct={},compUse={};
  for(const m of done){byProduct[m.product]=byProduct[m.product]||{qty:0,cost:0};
   byProduct[m.product].qty+=+m.qtyProduced||0;byProduct[m.product].cost+=manufacturingCost(m).total;
   for(const l of m.components||[]){compUse[l.item]=compUse[l.item]||{qty:0,cost:0};
    compUse[l.item].qty+=+l.qty||0;compUse[l.item].cost+=(+l.qty||0)*(+l.cost||0);}}
- $("#mfgBody").innerHTML=`<div class="cards">
- <div class="card"><div class="t">إجمالي تكلفة الإنتاج المنتهي</div><div class="v num">${fmt(done.reduce((t,m)=>t+manufacturingCost(m).total,0))} <small>${cur()}</small></div></div>
- <div class="card"><div class="t">رصيد WIP</div><div class="v num">${fmt(accountBalance(S,da("wip")||"a20").bal)}</div></div></div>
- <div class="panel"><div class="bar"><h3 style="margin:0">الإنتاج حسب المنتج</h3><div class="sp"></div>
- <button class="btn sec sm" onclick="exportMfgReport()">تصدير Excel</button></div>
- ${tbl(["المنتج","كمية منتجة","تكلفة إجمالية","متوسط تكلفة الوحدة"],Object.entries(byProduct).map(([id,r])=>
-  `<tr><td>${esc(itemOf(id).name)}</td><td class="num">${r.qty}</td><td class="num">${fmt(r.cost)}</td>
-  <td class="num">${r.qty?fmt(r.cost/r.qty):"—"}</td></tr>`))}</div>
- <div class="panel"><h3>استهلاك المكونات</h3>
- ${tbl(["المكون","كمية مستهلكة","قيمة الاستهلاك"],Object.entries(compUse).map(([id,r])=>
-  `<tr><td>${esc(itemOf(id).name)}</td><td class="num">${r.qty}</td><td class="num">${fmt(r.cost)}</td></tr>`))}</div>`;}
+ const wip=accountBalance(S,da("wip")||"a20").bal;
+ const extra=`<div class="cards">
+  <div class="card"><div class="t">إجمالي تكلفة الإنتاج المنتهي</div><div class="v num">${fmt(done.reduce((t,m)=>t+manufacturingCost(m).total,0))} <small>${cur()}</small></div></div>
+  <div class="card"><div class="t">رصيد WIP</div><div class="v num">${fmt(wip)}</div></div></div>`;
+ const stateAr={draft:"مسودة",confirmed:"مؤكد",done:"منتهي",cancel:"ملغي"};
+ moduleReports("mfgBody","mfg",{
+  production:{t:"الإنتاج حسب المنتج",d:"كمية منتجة وتكلفة ومتوسط تكلفة الوحدة",
+   head:["المنتج","كمية منتجة","تكلفة إجمالية","متوسط تكلفة الوحدة"],
+   rows:Object.entries(byProduct).map(([id,r])=>[itemOf(id).name,r.qty,
+    Math.round(r.cost*100)/100,r.qty?Math.round(r.cost/r.qty*100)/100:0])},
+  consumption:{t:"استهلاك المكونات",d:"كمية وقيمة المكونات المستهلكة في الإنتاج",
+   head:["المكون","كمية مستهلكة","قيمة الاستهلاك"],
+   rows:Object.entries(compUse).map(([id,r])=>[itemOf(id).name,r.qty,Math.round(r.cost*100)/100])},
+  cost:{t:"تكلفة أوامر التصنيع",d:"مكونات وعمل وإجمالي وتكلفة وحدة كل أمر",
+   head:["الأمر","المنتج","كمية منتجة","مكونات","عمل","إجمالي","تكلفة الوحدة","الحالة"],
+   rows:S.manufacturingOrders.map(m=>{const c=manufacturingCost(m);
+    return[m.no,itemOf(m.product).name,m.qtyProduced||0,c.components,c.labor,c.total,c.unit,
+     stateAr[m.state]||m.state];})},
+  wip:{t:"إنتاج تحت التشغيل WIP",d:"أوامر مفتوحة ورصيد حساب WIP",
+   head:["الأمر","المنتج","الكمية المخططة","تكلفة تقديرية","الحالة"],
+   rows:S.manufacturingOrders.filter(m=>["draft","confirmed"].includes(m.state))
+    .map(m=>[m.no,itemOf(m.product).name,m.qty||0,manufacturingCost(m).total,stateAr[m.state]||m.state])
+    .concat([["رصيد حساب WIP","","",Math.round(wip*100)/100,""]])}
+ },extra);
+}
+
 function exportMfgReport(){csvExport("تقرير التصنيع",["الأمر","المنتج","كمية منتجة","مكونات","عمل","إجمالي","تكلفة الوحدة","الحالة"],
  S.manufacturingOrders.map(m=>{const c=manufacturingCost(m);
   return[m.no,itemOf(m.product).name,m.qtyProduced||0,c.components,c.labor,c.total,c.unit,m.state];}));}
