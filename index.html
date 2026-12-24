@@ -62,7 +62,7 @@ input:focus,select:focus{outline:2px solid #0e7c6633;border-color:#0e7c66}
 </head>
 <body>
 <header>
-  <h1 id="coName">نظام ERP</h1><span class="ver">سحابي 6.3 — حذف في كل شاشة</span>
+  <h1 id="coName">نظام ERP</h1><span class="ver">سحابي 6.4 — إذن استلام/تسليم تلقائي</span>
   <div class="sp"></div>
   <button class="btn sec sm" onclick="changePassword()">تغيير كلمة المرور</button>
   <button class="btn sec sm" onclick="logout()">تسجيل خروج</button>
@@ -627,6 +627,48 @@ function reconcileInventory(){
               :[{account:"a19",debit:-diff,credit:0},{account:"a4",debit:0,credit:-diff}]});
  return diff;
 }
+
+/* ---------- auto draft stock ops from confirmed orders ---------- */
+function nextOpNo(){
+ let mx=0;for(const o of (S.stockOps||[])){const m=/WH\/(\d+)/.exec(o.no||"");if(m)mx=Math.max(mx,+m[1]);}
+ return "WH/"+(mx+1).toString().padStart(4,"0");}
+function pendingOrderOp(kind,orderId){
+ return (S.stockOps||[]).find(o=>(kind==="purch"?o.poId===orderId:o.soId===orderId)
+  &&o.type===(kind==="purch"?"receipt":"delivery")
+  &&(o.state==="draft"||o.state==="confirmed"));}
+function ensureOrderOp(kind,d){
+ if(!d||d.state!=="confirmed")return null;
+ const existing=pendingOrderOp(kind,d.id);
+ if(existing)return existing;
+ const lines=[];
+ for(const l of d.lines){
+  const st=kind==="purch"?poLineStatus(S,d,l):soLineStatus(S,d,l);
+  const rem=kind==="purch"?st.toReceive:st.toDeliver;
+  if(rem<=0.0001)continue;
+  const cost=kind==="purch"
+   ?Math.round((+l.price||0)*(1-(+l.discount||0)/100)/lineFactor(S,l)*10000)/10000
+   :(+l.cost||0);
+  const line={item:l.item,qty:Math.round(rem*lineFactor(S,l)*1000)/1000,
+   unitKind:"base",cost,lot:"",expiry:""};
+  if(kind==="purch")line.poLineId=l.id;else line.soLineId=l.id;
+  lines.push(line);}
+ if(!lines.length)return null;
+ const loc=((S.locations||[])[0]||{}).id||"";
+ const op={id:uid(),no:nextOpNo(),type:kind==="purch"?"receipt":"delivery",
+  date:kind==="purch"?(d.expectedDate||today()):(d.deliveryDate||today()),
+  state:"draft",fromLoc:kind==="purch"?"supplier":loc,
+  toLoc:kind==="purch"?loc:"customer",ref:d.no,autoFromOrder:true,lines};
+ if(kind==="purch")op.poId=d.id;else op.soId=d.id;
+ if(!S.stockOps)S.stockOps=[];
+ S.stockOps.push(op);
+ return op;}
+function cancelPendingOrderOps(kind,orderId){
+ for(const o of (S.stockOps||[]))
+  if((kind==="purch"?o.poId===orderId:o.soId===orderId)
+   &&(o.state==="draft"||o.state==="confirmed"))o.state="cancelled";}
+function syncConfirmedOrderOps(){
+ for(const d of (S.purch||[]))if(d.kind==="أمر شراء")ensureOrderOp("purch",d);
+ for(const d of (S.sales||[]))if(d.kind==="أمر بيع")ensureOrderOp("sales",d);}
 function migrate(){
  if(!S.analytic)S.analytic=[{id:"an1",name:"المبيعات"},{id:"an2",name:"التشغيل"}];
  if(!S.payments)S.payments=[];
@@ -718,6 +760,7 @@ function migrate(){
   if(!e.contractStart)e.contractStart=e.hire||"";
   if(e.gosiApplicable===undefined)e.gosiApplicable=true;
   if(e.active===undefined)e.active=true;}
+ syncConfirmedOrderOps();
  reconcileInventory();
 }
 function locked(date){return S.lockDate&&date&&date<=S.lockDate;}
@@ -835,7 +878,7 @@ function deleteDocCore(kind,d,reason){
  if(d.posted&&locked(d.date))return delNo("الفترة مقفلة حتى "+S.lockDate);
  if(isOrder){
   const childDocs=[...S.sales,...S.purch].filter(x=>x.sourceSoId===d.id||x.sourcePoId===d.id);
-  const childOps=S.stockOps.filter(o=>o.soId===d.id||o.poId===d.id);
+  const childOps=S.stockOps.filter(o=>(o.soId===d.id||o.poId===d.id)&&o.state==="done");
   if(childDocs.length||childOps.length)
    return delNo("لا يمكن حذف "+d.no+": مرتبط بـ"+[...childDocs.map(x=>x.no),...childOps.map(o=>o.no)].join("، ")+" — احذف المرتبط أولًا");
  }else{
@@ -852,6 +895,7 @@ function deleteDocCore(kind,d,reason){
   S.journals=S.journals.filter(j=>j.ref!==d.no);
   for(const dp of S.sales)if(dp.deductedIn===d.id)delete dp.deductedIn;
  }
+ if(isOrder)S.stockOps=S.stockOps.filter(o=>!((o.soId===d.id||o.poId===d.id)&&o.state!=="done"));
  const t=calcDoc(d.lines||[],d.discount,d.vat);
  auditDel("حذف "+d.kind,d.no,(d.posted?"مرحّل — انعكس أثره في المخزون والمحاسبة":"مسودة"),t.total,t.total,reason,d);
  S[kind]=S[kind].filter(x=>x.id!==d.id);
@@ -862,9 +906,9 @@ function deleteDocCore(kind,d,reason){
 }
 function deleteOpCore(o,reason){
  if(o.state==="done"&&locked(o.date))return delNo("الفترة مقفلة حتى "+S.lockDate);
- if(o.poId||o.soId||o.fromInvoice){
+ if((o.poId||o.soId||o.fromInvoice)&&o.state==="done"){
   const src=[...S.sales,...S.purch].find(d=>d.id===o.poId||d.id===o.soId||d.no===o.ref);
-  return delNo("عملية مرتبطة بـ"+(src?src.no:o.ref||"مستند")+" — احذف المستند/الأمر نفسه لينعكس الأثر كاملًا");
+  return delNo("عملية منتهية مرتبطة بـ"+(src?src.no:o.ref||"مستند")+" — احذف المستند/الأمر نفسه لينعكس الأثر كاملًا");
  }
  const val=o.lines.reduce((t,l)=>t+opBaseQty(l)*(+l.cost||0),0);
  auditDel("حذف عملية مخزون",o.no,(OP_TYPES[o.type]||o.type)+" "+o.state,Math.round(val*100)/100,Math.round(val*100)/100,reason,o);
@@ -1604,7 +1648,7 @@ function invDash(){
  const card=(type)=>{const ops=S.stockOps.filter(o=>o.type===type);
   const pend=ops.filter(o=>o.state==="draft"||o.state==="confirmed").length;
   return `<div class="card"><div class="t">${OP_TYPES[type]}</div><div class="v num">${ops.length}</div>
-  <div style="color:#7a8794;font-size:13px;margin:6px 0">قيد التنفيذ: ${pend}</div>
+  <div style="color:#7a8794;font-size:13px;margin:6px 0">مسودة/قيد التنفيذ: ${pend}</div>
   <button class="btn sec sm" onclick="invTab='ops';render()">فتح</button>
   <button class="btn sm" onclick="editOp('${type}')">+ جديد</button></div>`;};
  $("#invBody").innerHTML=`
@@ -1816,7 +1860,16 @@ function saveOp(id){
  const from=$("#o_from").value,to=$("#o_to").value;
  if(opTypeCur==="transfer"&&from===to){alert("اختر موقعين مختلفين للتحويل");return;}
  const o=id?S.stockOps.find(x=>x.id===id)
-  :{id:uid(),no:"WH/"+(S.stockOps.length+1).toString().padStart(4,"0")};
+  :{id:uid(),no:nextOpNo()};
+ if(o.poId||o.soId){
+  const kind=o.poId?"purch":"sales";
+  const ord=S[kind].find(x=>x.id===(o.poId||o.soId));
+  if(ord)for(const l of opLines){
+   const ol=ord.lines.find(x=>x.id===(o.poId?l.poLineId:l.soLineId));
+   if(!ol||ol.item!==l.item){alert("سطور العملية المرتبطة بأمر لا تُغيّر أصنافها — عدّل الكمية فقط");return;}
+   const st=kind==="purch"?poLineStatus(S,ord,ol):soLineStatus(S,ord,ol);
+   const rem=(kind==="purch"?st.toReceive:st.toDeliver)*lineFactor(S,ol);
+   if(opBaseQty(l)>rem+0.0001){alert("الكمية أكبر من المتبقي في الأمر "+ord.no);return;}}}
  Object.assign(o,{type:opTypeCur,date:$("#o_date").value||today(),state:$("#o_state").value,
   fromLoc:from,toLoc:to,ref:$("#o_ref").value.trim(),
   lines:JSON.parse(JSON.stringify(opLines))});
@@ -1874,6 +1927,11 @@ function validateOp(id){
    if(!confirm(`رصيد ${it.name} في ${locName(outLoc)} غير كافٍ — الاعتماد رغم ذلك؟`))return;}
  }
  o.state="done";applyOpToLedger(o);accountingEntryForOp(o);
+ if(o.poId){const po=S.purch.find(x=>x.id===o.poId);
+  for(const l of o.lines){const it=S.items.find(i=>i.id===l.item);if(it)it.cost=+l.cost||it.cost;}
+  if(po){refreshPOState(po);ensureOrderOp("purch",po);}}
+ if(o.soId){const so=S.sales.find(x=>x.id===o.soId);
+  if(so){refreshSOState(so);ensureOrderOp("sales",so);}}
  save();render();
 }
 /* ----- count / adjustment ----- */
@@ -2070,7 +2128,7 @@ function purchDash(){
   <div class="card"><div class="t">أوامر شراء مؤكدة</div><div class="v num">${pos.length}</div>
    <div style="color:#7a8794;font-size:13px">${fmt(pos.reduce((t,d)=>t+calcDoc(d.lines,d.discount,d.vat).total,0))} ر.س</div></div>
   <div class="card"><div class="t">بانتظار الاستلام</div><div class="v num">${toReceive.length}</div>
-   <div style="color:#7a8794;font-size:13px">متأخرة: ${late.length}</div></div>
+   <div style="color:#7a8794;font-size:13px">متأخرة: ${late.length} · أذون استلام مسودة: ${S.stockOps.filter(o=>o.type==="receipt"&&o.poId&&(o.state==="draft"||o.state==="confirmed")).length}</div></div>
   <div class="card"><div class="t">بانتظار الفوترة</div><div class="v num">${toBill.length}</div></div>
   <div class="card"><div class="t">مقترحات إعادة الطلب</div><div class="v num">${sug.length}</div>
    <button class="btn sec sm" onclick="createPurchaseSuggestion()" ${sug.length?"":"disabled"}>إنشاء طلب عرض سعر</button></div>
@@ -2190,13 +2248,15 @@ function confirmPO(id){
  const d=S.purch.find(x=>x.id===id);
  if(d.kind==="طلب عرض سعر"){d.kind="أمر شراء";
   d.no="PO-"+(S.purch.filter(x=>x.kind==="أمر شراء").length+1).toString().padStart(4,"0");}
- d.state="confirmed";d.confirmDate=today();save();render();}
+ d.state="confirmed";d.confirmDate=today();
+ const op=ensureOrderOp("purch",d);save();render();
+ if(op)alert("تم تأكيد أمر الشراء "+d.no+" — إذن الاستلام "+op.no+" مسودة جاهز في المخزون ← العمليات");}
 function cancelPO(id){
  const d=S.purch.find(x=>x.id===id);
  if(d.lines.some(l=>poReceivedQty(S,d,l)>0||poBilledQty(S,d,l)>0)){
   alert("لا يمكن إلغاء أمر له استلام أو فوترة");return;}
  if(!confirm("إلغاء "+d.no+"؟"))return;
- d.state="cancel";save();render();}
+ d.state="cancel";cancelPendingOrderOps("purch",d.id);save();render();}
 function refreshPOState(d){
  if(d.state!=="confirmed")return;
  const r=poRemainingTotals(d);
@@ -2214,6 +2274,7 @@ function viewPO(id){
    <td class="num">${st.toReceive}</td><td class="num">${st.toBill}</td>
    <td class="num">${fmt(l.price)}</td><td class="num">${l.discount||0}</td><td class="num">${l.tax===undefined?15:l.tax}</td></tr>`;}))}
  <div class="tot" style="margin-top:12px">قبل الضريبة ${fmt(t.net)} + ضريبة ${fmt(t.vat)} = ${fmt(t.total)} ر.س</div>
+ ${(()=>{const op=pendingOrderOp("purch",d.id);return op?`<div class="panel" style="background:#f0f7f2">إذن الاستلام <b>${esc(op.no)}</b> — ${OP_STATE[op.state]} في المخزون ← العمليات</div>`:"";})()}
  <div class="foot">
  ${d.state==="confirmed"?`<button class="btn" onclick="receivePO('${d.id}')">استلام منتجات</button>
   <button class="btn sec" onclick="billFromPO('${d.id}')">إنشاء فاتورة مورد</button>`:""}
@@ -2221,18 +2282,10 @@ function viewPO(id){
  <button class="btn sec" onclick="closeModal()">إغلاق</button></div>`,true);}
 function receivePO(id){
  const d=S.purch.find(x=>x.id===id);
- openModal(`<h3>استلام منتجات — ${esc(d.no)}</h3><div class="grid2">
-  <div class="f"><label>تاريخ الاستلام</label><input id="rc_date" type="date" value="${today()}"></div>
-  <div class="f"><label>إلى موقع</label><select id="rc_loc">${locOptions(defaultLocId(),true)}</select></div></div>
- ${tbl(["الصنف","المتبقي","كمية الاستلام","لوت/سيريال","انتهاء الصلاحية"],
-  d.lines.map((l,i)=>{const st=poLineStatus(S,d,l),it=itemOf(l.item);
-   const unit=l.unitKind==="purchase"?(it.purchaseUnit||it.unit):it.unit;
-   return `<tr><td>${esc(it.name)}</td><td class="num">${st.toReceive} ${esc(unit)}</td>
-   <td><input type="number" step="any" min="0" style="width:110px" id="rc_qty_${i}" value="${Math.max(st.toReceive,0)}"></td>
-   <td><input style="width:110px" id="rc_lot_${i}"></td>
-   <td><input type="date" id="rc_exp_${i}"></td></tr>`;}))}
- <div class="foot"><button class="btn" onclick="saveReceiptPO('${d.id}')">اعتماد الاستلام</button>
- <button class="btn sec" onclick="closeModal()">إلغاء</button></div>`,true);}
+ const op=ensureOrderOp("purch",d);
+ if(!op){alert("لا توجد كمية متبقية للاستلام");return;}
+ save();closeModal();view="inv";invTab="ops";render();
+ editOp("receipt",op.id);}
 function saveReceiptPO(id){
  const d=S.purch.find(x=>x.id===id),date=document.getElementById("rc_date").value||today();
  if(lockGuard(date))return;
@@ -2438,7 +2491,7 @@ function salesDash(){
   <div class="card"><div class="t">أوامر بيع مؤكدة</div><div class="v num">${orders.length}</div>
    <div style="color:#7a8794;font-size:13px">${fmt(orders.reduce((t,d)=>t+calcDoc(d.lines,d.discount,d.vat).total,0))} ر.س</div></div>
   <div class="card"><div class="t">بانتظار التسليم</div><div class="v num">${toDeliver.length}</div>
-   <div style="color:#7a8794;font-size:13px">متأخرة: ${late.length}</div></div>
+   <div style="color:#7a8794;font-size:13px">متأخرة: ${late.length} · أذون تسليم مسودة: ${S.stockOps.filter(o=>o.type==="delivery"&&o.soId&&(o.state==="draft"||o.state==="confirmed")).length}</div></div>
   <div class="card"><div class="t">بانتظار الفوترة</div><div class="v num">${toInvoice.length}</div></div>
   <div class="card"><div class="t">عملاء تجاوزوا حد الائتمان</div><div class="v num">${overCredit.length}</div>
    ${overCredit.length?`<div style="color:#b3261e;font-size:13px">${overCredit.map(c=>esc(c.name)).join("، ")}</div>`:""}</div>
@@ -2584,13 +2637,15 @@ function confirmSO(id){
  if(chk.over&&!confirm(`تنبيه ائتمان: تعرض العميل سيصبح ${fmt(chk.projected)} وحد الائتمان ${fmt(chk.limit)} (تجاوز ${fmt(chk.excess)}).\n\nتأكيد أمر البيع رغم ذلك؟`))return;
  if(d.kind==="عرض سعر"){d.kind="أمر بيع";
   d.no="SO-"+(S.sales.filter(x=>x.kind==="أمر بيع").length+1).toString().padStart(4,"0");}
- d.state="confirmed";d.confirmDate=today();save();render();}
+ d.state="confirmed";d.confirmDate=today();
+ const op=ensureOrderOp("sales",d);save();render();
+ if(op)alert("تم تأكيد أمر البيع "+d.no+" — إذن التسليم "+op.no+" مسودة جاهز في المخزون ← العمليات");}
 function cancelSO(id){
  const d=S.sales.find(x=>x.id===id);
  if(d.lines.some(l=>soDeliveredQty(S,d,l)>0||soInvoicedQty(S,d,l)>0)){
   alert("لا يمكن إلغاء أمر له تسليم أو فوترة");return;}
  if(!confirm("إلغاء "+d.no+"؟"))return;
- d.state="cancel";save();render();}
+ d.state="cancel";cancelPendingOrderOps("sales",d.id);save();render();}
 function viewSO(id){
  const d=S.sales.find(x=>x.id===id),t=calcDoc(d.lines,d.discount,d.vat);
  const avail=stockAvailability(S,d),chk=creditCheck(S,d.party);
@@ -2612,6 +2667,7 @@ function viewSO(id){
    <td class="num">${fmt(l.price)}</td><td class="num">${l.discount||0}</td><td class="num">${l.tax===undefined?15:l.tax}</td></tr>`;}))}
  <div class="tot" style="margin-top:12px">قبل الضريبة ${fmt(t.net)} + ضريبة ${fmt(t.vat)} = ${fmt(t.total)} ر.س
  ${mg?` · الهامش ${fmt(mg.margin)} (${mg.marginPct}%)`:""}</div>
+ ${(()=>{const op=pendingOrderOp("sales",d.id);return op?`<div class="panel" style="background:#f0f7f2">إذن التسليم <b>${esc(op.no)}</b> — ${OP_STATE[op.state]} في المخزون ← العمليات</div>`:"";})()}
  <div class="foot">
  ${d.state==="confirmed"?`<button class="btn" onclick="deliverSO('${d.id}')">تسليم منتجات</button>
   <button class="btn sec" onclick="invoiceFromSO('${d.id}')">إنشاء فاتورة</button>
@@ -2621,18 +2677,10 @@ function viewSO(id){
  <button class="btn sec" onclick="closeModal()">إغلاق</button></div>`,true);}
 function deliverSO(id){
  const d=S.sales.find(x=>x.id===id);
- openModal(`<h3>تسليم منتجات — ${esc(d.no)}</h3><div class="grid2">
-  <div class="f"><label>تاريخ التسليم</label><input id="dl_date" type="date" value="${today()}"></div>
-  <div class="f"><label>من موقع</label><select id="dl_loc">${locOptions(defaultLocId(),true)}</select></div></div>
- ${tbl(["الصنف","المتبقي","كمية التسليم","لوت/سيريال","انتهاء الصلاحية"],
-  d.lines.map((l,i)=>{const st=soLineStatus(S,d,l),it=itemOf(l.item);
-   const unit=l.unitKind==="purchase"?(it.purchaseUnit||it.unit):it.unit;
-   return `<tr><td>${esc(it.name)}</td><td class="num">${st.toDeliver} ${esc(unit)}</td>
-   <td><input type="number" step="any" min="0" style="width:110px" id="dl_qty_${i}" value="${Math.max(st.toDeliver,0)}"></td>
-   <td><input style="width:110px" id="dl_lot_${i}"></td>
-   <td><input type="date" id="dl_exp_${i}"></td></tr>`;}))}
- <div class="foot"><button class="btn" onclick="saveDeliverySO('${d.id}')">اعتماد التسليم</button>
- <button class="btn sec" onclick="closeModal()">إلغاء</button></div>`,true);}
+ const op=ensureOrderOp("sales",d);
+ if(!op){alert("لا توجد كمية متبقية للتسليم");return;}
+ save();closeModal();view="inv";invTab="ops";render();
+ editOp("delivery",op.id);}
 function saveDeliverySO(id){
  const d=S.sales.find(x=>x.id===id),date=document.getElementById("dl_date").value||today();
  if(lockGuard(date))return;
