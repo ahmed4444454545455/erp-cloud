@@ -1370,11 +1370,7 @@ function vDash(){
  <div class="panel"><h3>أصناف تحت حد التنبيه</h3>
  ${low.length?tbl(["الصنف","الرصيد","حد التنبيه"],low.map(i=>`<tr${rowOpen(`viewProduct('${i.id}')`)}><td>${esc(i.name)}</td><td class="num">${stockOf(S,i.id)} ${esc(i.unit)}</td><td class="num">${+i.minQty||+i.alert||0}</td></tr>`)):'<div class="empty">لا توجد بيانات لعرضها</div>'}
  </div>
- <div class="panel"><h3>آخر القيود</h3>
- ${tbl(["التاريخ","البيان","مدين","دائن"],S.journals.slice(-6).reverse().map(j=>{
-   const dr=j.lines.reduce((t,l)=>t+(+l.debit||0),0),cr=j.lines.reduce((t,l)=>t+(+l.credit||0),0);
-   return `<tr${rowOpen(`viewJournal('${j.id}')`)}><td>${j.date}</td><td>${esc(j.desc)}</td><td class="num">${fmt(dr)}</td><td class="num">${fmt(cr)}</td></tr>`;}))}
- </div>`;
+`;
 }
 
 
@@ -2188,15 +2184,14 @@ function tabBar(mod,tabs,cur){
    const opts=items==="reports"?(REPORT_MENUS[mod]||[]):advGroups(mod).map(g=>[g[0],g[1]]);
    const sel=items==="reports"?(mod==="acc"?repKind:repSel[mod]):advGroup[mod];
    const active=cur===tabKey;
-   const selLabel=active?(opts.find(o=>o[0]===sel)||[])[1]:"";
-   return `<span class="dd"><button class="btn ${active?"":"sec"} sm" aria-haspopup="true" onclick="toggleDD(this)">${label}${selLabel?": "+selLabel:""} ▾</button>
+   return `<span class="dd"><button class="btn ${active?"":"sec"} sm" aria-haspopup="true" onclick="toggleDD(this)">${label} ▾</button>
     <span class="dd-menu"><span class="dd-head">${label}</span>${opts.map(([k,t])=>
      `<button class="${active&&sel===k?"on":""}" onclick="pickMenu('${mod}','${items}','${k}')">${t}</button>`).join("")}</span></span>`;}
   if(items.length===1){
    const[k]=items[0];
    return `<button class="btn ${cur===k?"":"sec"} sm" onclick="pickGroup('${mod}','${k}')">${label}</button>`;}
   const activeItem=items.find(([k,,sub])=>cur===k&&subActive(mod,k,sub));
-  return `<span class="dd"><button class="btn ${activeItem?"":"sec"} sm" aria-haspopup="true" onclick="toggleDD(this)">${label}${activeItem?": "+activeItem[1]:""} ▾</button>
+  return `<span class="dd"><button class="btn ${activeItem?"":"sec"} sm" aria-haspopup="true" onclick="toggleDD(this)">${label} ▾</button>
    <span class="dd-menu"><span class="dd-head">${label}</span>${items.map(([k,t,sub])=>
     `<button class="${cur===k&&subActive(mod,k,sub)?"on":""}" onclick="pickGroup('${mod}','${k}','${sub||""}')">${t}</button>`).join("")}</span></span>`;
  }).join("")}</div>`;}
@@ -4518,7 +4513,7 @@ function vSet(){
   ...(isAdmin?[["danger","تصفير النظام"]]:[])];
  if(!setTabs.some(([k])=>k===setTab))setTab="general";
  $("#main").innerHTML=`<h2>الإعدادات</h2>
- <div class="bar module-bar"><span class="dd"><button class="btn sm" aria-haspopup="true" onclick="toggleDD(this)">الإعدادات: ${esc((setTabs.find(t=>t[0]===setTab)||[])[1]||"")} ▾</button>
+ <div class="bar module-bar"><span class="dd"><button class="btn sm" aria-haspopup="true" onclick="toggleDD(this)">الإعدادات ▾</button>
  <span class="dd-menu"><span class="dd-head">الإعدادات</span>${setTabs.map(([k,t])=>`<button class="${setTab===k?"on":""}" onclick="setTab='${k}';render()">${t}</button>`).join("")}</span></span></div>
  <div class="panel" data-set="general"><h3>الإعدادات العامة</h3>
  <div class="grid2">
