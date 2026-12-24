@@ -423,7 +423,8 @@ def valid_token(tok):
 # ---------- server-side permission guard on state save ----------
 COLLECTION_MODULE = {
     "accounts": "acc", "analytic": "acc", "journals": "acc", "payments": "acc",
-    "items": "inv", "warehouses": "inv", "locations": "inv",
+    "items": "inv", "productCategories": "inv", "uoms": "inv",
+    "warehouses": "inv", "locations": "inv",
     "stockOps": "inv", "movements": "inv",
     "customers": "sales", "sales": "sales",
     "suppliers": "purch", "purch": "purch", "purchaseAgreements": "purch",
@@ -489,7 +490,13 @@ def guard_save(user_rec, old, new):
         side_allowed |= {"journals", "payments", "stockOps", "movements"}
     if can("mfg", "post") and _coll_changed("manufacturingOrders"):
         side_allowed |= {"journals", "payments", "stockOps", "movements", "items"}
+    # products are also managed from Sales/Purchases; categories from Accounting settings
+    MULTI_MODULE = {"items": ["inv", "sales", "purch"],
+                    "productCategories": ["inv", "acc"]}
     for coll, module in COLLECTION_MODULE.items():
+        modules = MULTI_MODULE.get(coll, [module])
+        def can_any(action, modules=modules):
+            return any(can(m, action) for m in modules)
         old_list = old.get(coll) or []
         new_list = new.get(coll) or []
         old_by = {r.get("id"): r for r in old_list if isinstance(r, dict)}
@@ -499,11 +506,11 @@ def guard_save(user_rec, old, new):
         changed = [r for i, r in new_by.items()
                    if i in old_by and r != old_by[i]]
         side = coll in side_allowed
-        if added and not (can(module, "create") or side):
+        if added and not (can_any("create") or side):
             return f"لا تملك صلاحية إنشاء في وحدة {module}"
-        if removed and not (can(module, "delete") or side):
+        if removed and not (can_any("delete") or side):
             return f"لا تملك صلاحية حذف في وحدة {module}"
-        if changed and not (can(module, "edit") or side):
+        if changed and not (can_any("edit") or side):
             # post-only users may flip state/posted flags, nothing else
             def _state_only(r):
                 o = old_by.get(r.get("id"), {})
@@ -511,7 +518,7 @@ def guard_save(user_rec, old, new):
                 return all(o.get(k) == r.get(k) for k in keys
                            if k not in ("state", "posted", "postedAt",
                                         "reversedBy", "reversalOf"))
-            if not (can(module, "post") and all(_state_only(r) for r in changed)):
+            if not (can_any("post") and all(_state_only(r) for r in changed)):
                 return f"لا تملك صلاحية تعديل في وحدة {module}"
         if coll == "journals":
             for r in added + changed:
@@ -522,7 +529,7 @@ def guard_save(user_rec, old, new):
                         return "قيد مرحّل غير متوازن: " + str(r.get("ref") or "")
         for r in added + changed:
             was = _is_posted(old_by.get(r.get("id"), {}))
-            if _is_posted(r) and not was and not (can(module, "post") or side):
+            if _is_posted(r) and not was and not (can_any("post") or side):
                 return f"لا تملك صلاحية ترحيل/اعتماد في وحدة {module}"
     return None
 
