@@ -966,7 +966,19 @@ function renderNav(){
  $("#nav").innerHTML=NAV.filter(([k])=>can(k,"view"))
   .map(([k,t])=>`<button class="${view===k?"on":""}" onclick="go('${k}')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${ICONS[k]}</svg><span>${t}</span></button>`).join("");
 }
-function go(v){if(!can(v,"view")){alert("لا تملك صلاحية عرض هذه الوحدة");return;}view=v;render();}
+/* Entering a module from the main navigation always opens its default
+   screen (its dashboard), never the sub-screen left open last time. */
+function resetModule(v){
+ if(v==="acc"){accTab="dash";repKind="tb";repAcc="";repParty="";}
+ else if(v==="inv"){invTab="dash";invOpKind="";ledgerItem="";}
+ else if(v==="sales"){salesTab="dash";salesDocKind="";salesCustView="customers";}
+ else if(v==="purch"){purchTab="dash";purchDocKind="";purchVendView="vendors";}
+ else if(v==="hr"){hrTab="dash";}
+ else if(v==="pos"){posTab="sell";posOrderKind="";}
+ else if(v==="mfg"){mfgTab="orders";}
+ else if(v==="set"){setTab="general";}}
+function go(v){if(!can(v,"view")){alert("لا تملك صلاحية عرض هذه الوحدة");return;}
+ resetModule(v);view=v;render();}
 function render(){
  if(!can(view,"view"))view=NAV.find(([k])=>can(k,"view"))?.[0]||"dash";
  $("#coName").textContent=(S.company.logoText?S.company.logoText+" — ":"")+(S.company.name||"نظام ERP");
@@ -1347,7 +1359,6 @@ function dashboardTotals(){
 function vDash(){
  const pl=profitLoss(S);
  const dt=dashboardTotals(),salesTotal=dt.sales,purchTotal=dt.purchases;
- const low=ms("inv").lowStockAlert===false?[]:S.items.filter(i=>stockOf(S,i.id)<=(+i.minQty||+i.alert||0));
  const cashBal=accountBalance(S,da("cash")).bal,bankBal=accountBalance(S,da("bank")).bal;
  const cash=cashBal+bankBal;
  $("#main").innerHTML=`<h2>الرئيسية <span class="badge">${fmtDate(today())}</span></h2>
@@ -1366,9 +1377,6 @@ function vDash(){
   <div class="card"><div class="t">الموظفون النشطون</div><div class="v num">${S.employees.filter(e=>e.active!==false).length}</div></div>
   <div class="card"><div class="t">ضريبة مستحقة صافية (شاملة نقطة البيع)</div><div class="v num">${fmt(vatReport(S).net)} <small>${cur()}</small></div>
    <div style="color:#7a8794;font-size:13px">مخرجات ${fmt(vatReport(S).output)} · مدخلات ${fmt(vatReport(S).input)}</div></div>
- </div>
- <div class="panel"><h3>أصناف تحت حد التنبيه</h3>
- ${low.length?tbl(["الصنف","الرصيد","حد التنبيه"],low.map(i=>`<tr${rowOpen(`viewProduct('${i.id}')`)}><td>${esc(i.name)}</td><td class="num">${stockOf(S,i.id)} ${esc(i.unit)}</td><td class="num">${+i.minQty||+i.alert||0}</td></tr>`)):'<div class="empty">لا توجد بيانات لعرضها</div>'}
  </div>
 `;
 }
