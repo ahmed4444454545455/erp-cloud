@@ -2151,12 +2151,12 @@ const MODULE_GROUPS={
   ["التقارير","reports"],["الأدوات المتقدمة","advanced"],
   ["إعدادات المحاسبة",[["settings","إعدادات المحاسبة"]]]],
  inv:[["لوحة المخزون",[["dash","لوحة المخزون"]]],
-  ["المنتجات والمواقع",[["products","المنتجات"],["locations","المستودعات والمواقع"]]],
+  ["المنتجات",[["products","المنتجات"]]],
   ["العمليات",[["ops","كل العمليات",""],["ops","الاستلام","receipt"],["ops","التسليم","delivery"],
-   ["ops","التحويل الداخلي","transfer"],["ops","الجرد / التسوية","adjustment"],["ops","الإتلاف","scrap"]]],
-  ["الجرد وإعادة الطلب",[["count","الجرد"],["reorder","إعادة الطلب"]]],
+   ["ops","التحويل الداخلي","transfer"],["ops","الجرد / التسوية","adjustment"],["ops","الإتلاف","scrap"],
+   ["count","الجرد"],["reorder","إعادة الطلب"]]],
   ["التقارير","reports"],["الأدوات المتقدمة","advanced"],
-  ["إعدادات المخزون",[["settings","إعدادات المخزون"]]]],
+  ["إعدادات المخزون",[["settings","إعدادات المخزون"],["locations","المستودعات والمواقع"]]]],
  sales:[["لوحة المبيعات",[["dash","لوحة المبيعات"]]],
   ["المستندات",[["orders","عروض الأسعار","عرض سعر"],["orders","أوامر البيع","أمر بيع"],["orders","كل المستندات",""]]],
   ["العملاء والأسعار",[["customers","العملاء","customers"],["customers","قوائم أسعار العملاء","pricelists"]]],
@@ -2492,8 +2492,8 @@ const defaultLocId=()=>{const id=ms("inv").defaultLocation;return (S.locations||
 const opBadge=(st,o)=>`<span class="badge ${st==="done"?"ok":st==="confirmed"?"warn":""}">${o?opStateLabel(o):(OP_STATE[st]||st)}</span>`;
 function vInv(){
  const tabs=[["dash","لوحة المخزون"],["products","المنتجات"],["ops","العمليات"],["count","الجرد"],
-  ["reorder","إعادة الطلب"],["locations","المستودعات والمواقع"],["reports","التقارير"],["advanced","الأدوات المتقدمة"]];
- if(isAdminUser())tabs.push(["settings","إعدادات المخزون"]);
+  ["reorder","إعادة الطلب"],["reports","التقارير"],["advanced","الأدوات المتقدمة"]];
+ if(isAdminUser())tabs.push(["settings","إعدادات المخزون"],["locations","المستودعات والمواقع"]);
  $ ("#main").innerHTML=`<h2>المخزون</h2>
  ${tabBar("inv",tabs,invTab)}
  <div id="invBody"></div>`;
