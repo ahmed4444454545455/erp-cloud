@@ -20,14 +20,18 @@ nav button{display:flex;align-items:center;gap:9px;width:100%;text-align:right;b
 nav button:hover{background:#f0f4f7}
 nav button.on{background:#e6f2ef;color:#0e7c66;font-weight:700}
 nav svg{width:19px;height:19px;flex-shrink:0}
-main{flex:1;padding:20px;max-width:1250px;margin:0 auto;width:100%}
+main{flex:1;min-width:0;padding:20px;max-width:1250px;margin:0 auto;width:100%}
 h2{margin:2px 0 16px;font-size:21px}
 .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:14px;margin-bottom:18px}
 .card{background:#fff;border:1px solid #e3e8ee;border-radius:16px;padding:17px}
 .card .t{color:#7a8794;font-size:13px}
 .card .v{font-size:25px;font-weight:700;margin-top:5px}
 .card .v small{font-size:13px;color:#7a8794}
-.panel{background:#fff;border:1px solid #e3e8ee;border-radius:16px;padding:17px;margin-bottom:16px;overflow-x:auto}
+.panel{background:#fff;border:1px solid #e3e8ee;border-radius:16px;padding:17px;margin-bottom:16px;overflow-x:auto;max-width:100%}
+.table-wrap{overflow-x:auto;max-width:100%;-webkit-overflow-scrolling:touch}
+.table-wrap table{min-width:600px}
+td .btn{margin:2px 0}
+input,select,textarea{max-width:100%}
 .panel h3{margin:0 0 12px;font-size:16px}
 table{width:100%;border-collapse:collapse}
 th,td{padding:9px 10px;border-bottom:1px solid #edf0f3;text-align:right;white-space:nowrap}
@@ -46,7 +50,7 @@ input:focus,select:focus{outline:2px solid #0e7c6633;border-color:#0e7c66}
 .badge.warn{background:#fdf0e3;color:#a35b06}
 .modal{position:fixed;inset:0;background:#1c273366;display:none;align-items:flex-start;justify-content:center;z-index:20;overflow:auto;padding:26px 12px}
 .modal.open{display:flex}
-.box{background:#fff;border-radius:18px;padding:21px;width:100%;max-width:640px}
+.box{background:#fff;border-radius:18px;padding:21px;width:100%;max-width:640px;min-width:0;overflow:hidden}
 .box.wide{max-width:880px}
 .box h3{margin:0 0 15px;font-size:18px}
 .f{margin-bottom:12px}
@@ -56,6 +60,11 @@ input:focus,select:focus{outline:2px solid #0e7c6633;border-color:#0e7c66}
 .foot{display:flex;gap:9px;margin-top:17px}
 .tot{font-size:16px;font-weight:700}
 .empty{color:#8a97a3;text-align:center;padding:26px}
+tr.clickable{cursor:pointer}tr.clickable:hover td{background:#f0f7f4}
+.advgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-bottom:14px}
+.advcard{background:#fff;border:1px solid #d5dde4;border-radius:14px;padding:13px;text-align:right;cursor:pointer;color:#33414f}
+.advcard:hover{border-color:#0e7c66}.advcard.on{background:#e6f2ef;border-color:#0e7c66;color:#0e7c66;font-weight:700}
+.advcard small{display:block;color:#7a8794;font-weight:400;margin-top:4px;line-height:1.5}
 @media(max-width:760px){nav{width:64px}nav button span{display:none}main{padding:13px}.grid2{grid-template-columns:1fr}}
 @media print{header,nav,.bar,.btn{display:none}main{padding:0}}
 </style>
@@ -742,9 +751,18 @@ function reconcileInventory(){
 }
 
 /* ---------- auto draft stock ops from confirmed orders ---------- */
-function nextOpNo(){
- let mx=0;for(const o of (S.stockOps||[])){const m=/WH\/(\d+)/.exec(o.no||"");if(m)mx=Math.max(mx,+m[1]);}
- return "WH/"+(mx+1).toString().padStart(4,"0");}
+function nextPrefixedNo(prefix,records,sep){
+ let mx=0;const re=new RegExp("^"+String(prefix).replace(/[.*+?^${}()|[\]\\]/g,"\\$&")+"[-/](\\d+)");
+ for(const r of records||[]){const m=re.exec(r.no||"");if(m)mx=Math.max(mx,+m[1]);}
+ return prefix+(sep||"-")+(mx+1).toString().padStart(4,"0");}
+function nextOpNo(){return nextPrefixedNo("WH",S.stockOps||[],"/");}
+function syncSequences(){
+ if(!S||!Array.isArray(S.sequences))return S&&S.sequences;
+ const pools={INV:()=>S.sales||[],BILL:()=>S.purch||[],SO:()=>S.sales||[],PO:()=>S.purch||[],
+  PAY:()=>S.payments||[],WH:()=>S.stockOps||[]};
+ for(const q of S.sequences){const pool=(pools[q.prefix]||(()=>[...(S.sales||[]),...(S.purch||[]),...(S.payments||[]),...(S.stockOps||[])]))();
+  q.next=parseInt(nextPrefixedNo(q.prefix,pool,q.prefix==="WH"?"/":"-").split(/[-\/]/).pop(),10)||1;}
+ return S.sequences;}
 function pendingOrderOp(kind,orderId){
  return (S.stockOps||[]).find(o=>(kind==="purch"?o.poId===orderId:o.soId===orderId)
   &&o.type===(kind==="purch"?"receipt":"delivery")
@@ -768,7 +786,7 @@ function ensureOrderOp(kind,d){
  if(!lines.length)return null;
  const loc=defaultLocId();
  const op={id:uid(),no:nextOpNo(),type:kind==="purch"?"receipt":"delivery",
-  date:kind==="purch"?(d.expectedDate||today()):(d.deliveryDate||today()),
+  date:today(),scheduledDate:kind==="purch"?(d.expectedDate||today()):(d.deliveryDate||today()),
   state:"draft",fromLoc:kind==="purch"?"supplier":loc,
   toLoc:kind==="purch"?loc:"customer",ref:d.no,autoFromOrder:true,lines};
  if(kind==="purch")op.poId=d.id;else op.soId=d.id;
@@ -848,7 +866,7 @@ function migrate(){
    else{m.fromLoc=loc;m.toLoc="customer";m.opType="delivery";}}
   if(!m.opType)m.opType=isInternalLoc(S,m.toLoc)&&!isInternalLoc(S,m.fromLoc)?"receipt":"delivery";
   if(!m.opId){
-   const op={id:uid(),no:"WH/"+(S.stockOps.length+1).toString().padStart(4,"0"),
+   const op={id:uid(),no:nextOpNo(),
     type:m.opType,date:m.date,state:"done",fromLoc:m.fromLoc,toLoc:m.toLoc,
     ref:m.note||"",lines:[{item:m.item,qty:m.qty,unitKind:"base",cost:m.cost,lot:m.lot,expiry:m.expiry}]};
    S.stockOps.push(op);m.opId=op.id;m.ref=op.no;}}
@@ -889,7 +907,11 @@ function migrate(){
  for(const [id,code,name] of [["a20","1106","إنتاج تحت التشغيل"],["a21","1107","وسيط مدفوعات الشبكة"]])
   if(!S.accounts.find(a=>a.id===id))S.accounts.push({id,code,name,type:"أصول",parent:""});
  for(const e of S.employees){if(e.iban===undefined)e.iban="";if(e.bankName===undefined)e.bankName="";}
+ for(const o of S.stockOps||[])if((o.poId||o.soId)&&(o.state==="draft"||o.state==="confirmed")){
+  if(!o.scheduledDate)o.scheduledDate=o.date;
+  if(o.autoFromOrder&&o.date!==today())o.date=today();}
  syncConfirmedOrderOps();
+ refreshAllOrderStates();
  reconcileInventory();
 }
 function locked(date){return S.lockDate&&date&&date<=S.lockDate;}
@@ -926,6 +948,7 @@ function render(){
   csb.innerHTML=`<label style="font-size:13px;color:#5b6a77">المنشأة الحالية <select onchange="switchCompany(this.value)" title="التبديل بين المنشآت" style="font-weight:700">
    ${ME.companies.map(c=>`<option value="${esc(c.id)}" ${ME.company&&c.id===ME.company.id?"selected":""}>${esc(c.name)} (${esc(c.code)})${c.active?"":" — موقوفة"}</option>`).join("")}</select></label>`;
  else if(csb)csb.innerHTML="";
+ refreshAllOrderStates();
  renderNav();
  ({dash:vDash,acc:vAcc,inv:vInv,sales:vSales,purch:vPurch,pos:vPos,mfg:vMfg,hr:vHr,set:vSet}[view]||vDash)();
  applyPermUI();
@@ -945,7 +968,7 @@ function applyPermUI(){
 }
 function tbl(head,rows){
  if(!rows.length)return `<div class="empty">لا توجد بيانات</div>`;
- return `<table><thead><tr>${head.map(h=>`<th>${h}</th>`).join("")}</tr></thead><tbody>${rows.join("")}</tbody></table>`;
+ return `<div class="table-wrap"><table><thead><tr>${head.map(h=>`<th>${h}</th>`).join("")}</tr></thead><tbody>${rows.join("")}</tbody></table></div>`;
 }
 function csvExport(name,head,rows){
  const q=v=>`"${String(v??"").replace(/"/g,'""')}"`;
@@ -955,29 +978,296 @@ function csvExport(name,head,rows){
  a.download=name+".csv";a.click();URL.revokeObjectURL(a.href);
 }
 
+
+/* ---------- record detail: list rows open the record, actions live inside ---------- */
+function rowOpen(call){return ` class="clickable" title="اضغط لفتح السجل" onclick="if(event.target.closest('input,button,a,select,textarea,label'))return;${call}"`;}
+function kvTable(pairs){return tbl(["البند","القيمة"],pairs.filter(x=>x[1]!==undefined&&x[1]!=="").map(x=>`<tr><td>${x[0]}</td><td>${x[1]}</td></tr>`));}
+function detailFoot(actions){return `<div class="foot" style="flex-wrap:wrap">${actions||""}<button class="btn sec" onclick="closeModal()">إغلاق</button></div>`;}
+function viewDoc(kind,id){
+ const d=S[kind].find(x=>x.id===id);if(!d)return;
+ if(kind==="purch"&&(d.kind==="طلب عرض سعر"||d.kind==="أمر شراء"))return viewPO(id);
+ if(kind==="sales"&&(d.kind==="عرض سعر"||d.kind==="أمر بيع"))return viewSO(id);
+ const t=calcDoc(d.lines,d.discount,d.vat),out=d.posted?docOutstanding(S,kind,d):t.total;
+ const st=d.kind==="فاتورة"||d.kind==="إشعار دائن"?docStatus(S,kind,d):(d.posted?"مرحّل":"مسودة");
+ openModal(`<h3>${esc(d.kind)} ${esc(d.no)} ${accBadge(st)}</h3>
+ <div style="margin-bottom:12px">${DOCMETA[kind].partyLabel}: ${esc(partyName(kind,d.party))} · التاريخ: ${d.date}${d.dueDate?" · الاستحقاق: "+d.dueDate:""} · الدفع: ${esc(d.pay||"آجل")}</div>
+ ${tbl(["الصنف","الكمية","الوحدة","السعر","خصم %","ضريبة %","الإجمالي"],d.lines.map(l=>{const it=itemOf(l.item);
+  return `<tr><td>${esc(it.name)}</td><td class="num">${l.qty}</td><td>${esc(l.unitKind==="purchase"?(it.purchaseUnit||it.unit):it.unit)}</td>
+  <td class="num">${fmt(l.price)}</td><td class="num">${l.discount||0}</td><td class="num">${l.tax===undefined?d.vat:l.tax}</td>
+  <td class="num">${fmt(lineNetAmount(l))}</td></tr>`;}))}
+ <div class="tot" style="margin-top:12px">قبل الضريبة ${fmt(t.net)} + ضريبة ${fmt(t.vat)} = ${fmt(t.total)} ${cur()}
+ ${d.posted?` · المدفوع ${fmt(docPaid(S,kind,d.id))} · المتبقي ${fmt(out)}`:""}</div>
+ ${detailFoot(`
+  <button class="btn sec" onclick="printDoc('${kind}','${d.id}')">طباعة</button>
+  ${d.posted?(out>0.005?`<button class="btn" onclick="editPayment('${kind}','${d.id}')">تسجيل دفعة</button>`:"")
+   :`<button class="btn sec" onclick="editDoc('${kind}','${d.id}')">تعديل</button>
+     <button class="btn" onclick="postDoc('${kind}','${d.id}');viewDoc('${kind}','${d.id}')">ترحيل</button>`}
+  <button class="btn danger" onclick="delDoc('${kind}','${d.id}');if(!S['${kind}'].find(x=>x.id==='${d.id}'))closeModal()">حذف</button>`)}`,true);
+ applyPermUI();
+}
+function viewPayment(id){
+ const p=S.payments.find(x=>x.id===id);if(!p)return;
+ const kind=p.partyKind==="customer"?"sales":"purch";
+ const alloc=(p.allocations||[]).reduce((t,a)=>t+(+a.amount||0),0);
+ openModal(`<h3>دفعة ${esc(p.no)} ${accBadge(p.partyKind==="customer"?"مستلمة":"مدفوعة")}</h3>
+ ${kvTable([["التاريخ",p.date],["الطرف",esc(partyName(kind,p.party))],["الطريقة",p.method==="bank"?"بنك":"صندوق"],
+  ["المبلغ",fmt(p.amount)+" "+cur()],["المسوّى",fmt(alloc)+" "+cur()],["غير مسوّى",fmt(p.amount-alloc)+" "+cur()],
+  ["المرجع",esc(p.ref||"—")],["البيان",esc(p.memo||"—")]])}
+ <h4>التسويات</h4>
+ ${(p.allocations||[]).length?tbl(["الفاتورة","مبلغ التسوية"],p.allocations.map(a=>{
+   const d=S[a.docKind].find(x=>x.id===a.docId);
+   return `<tr${d?rowOpen(`viewDoc('${a.docKind}','${d.id}')`):""}><td>${esc(d?d.no:"—")}</td><td class="num">${fmt(a.amount)}</td></tr>`;}))
+  :'<div class="empty">لا توجد تسويات</div>'}
+ ${detailFoot(`<button class="btn danger" onclick="delPayment('${p.id}');if(!S.payments.find(x=>x.id==='${p.id}'))closeModal()">حذف</button>`)}`,true);
+ applyPermUI();
+}
+function viewAccount(id){
+ const a=S.accounts.find(x=>x.id===id);if(!a)return;const b=accountBalance(S,a.id);
+ openModal(`<h3>حساب ${esc(a.code)} — ${esc(a.name)}</h3>
+ ${kvTable([["النوع",esc(a.type)],["الحساب الأب",esc(accName(a.parent)==="—"?"—":accName(a.parent))],
+  ["مدين",fmt(b.dr)],["دائن",fmt(b.cr)],["الرصيد",fmt(Math.abs(b.bal))+(b.bal>0?" مدين":b.bal<0?" دائن":"")]])}
+ ${detailFoot(`<button class="btn sec" onclick="editAccount('${a.id}')">تعديل</button>
+  <button class="btn danger" onclick="delEnt('accounts','${a.id}');if(!S.accounts.find(x=>x.id==='${a.id}'))closeModal()">حذف</button>`)}`);
+ applyPermUI();
+}
+function viewAnalytic(id){
+ const a=S.analytic.find(x=>x.id===id);if(!a)return;
+ openModal(`<h3>حساب تحليلي — ${esc(a.name)}</h3>
+ ${detailFoot(`<button class="btn danger" onclick="singleDelete('analytic','${a.id}','الحساب التحليلي ${esc(a.name)}');if(!S.analytic.find(x=>x.id==='${a.id}'))closeModal()">حذف</button>`)}`);
+ applyPermUI();
+}
+function viewProduct(id){
+ const i=S.items.find(x=>x.id===id);if(!i)return;
+ const q=stockOf(S,i.id),v=valuation(S,S.invSettings.valuation).rows.find(r=>r.item===i.id)||{value:0,unitCost:+i.cost||0};
+ openModal(`<h3>${esc(i.name)} ${q<=(+i.minQty||+i.alert||0)?'<span class="badge warn">منخفض</span>':'<span class="badge ok">متوفر</span>'}</h3>
+ ${kvTable([["الكود",esc(i.code||"—")],["الباركود",esc(i.barcode||"—")],["الفئة",esc(i.category||"—")],
+  ["الوحدة",esc(i.unit)],["وحدة الشراء",esc(i.purchaseUnit||i.unit)+" × "+(+i.purchaseFactor||1)],
+  ["التكلفة",fmt(q>0.0001?v.unitCost:(+i.cost||0))],["سعر البيع",fmt(i.price)],
+  ["الرصيد",q+" "+esc(i.unit)],["القيمة",fmt(v.value)+" "+cur()],["التتبع",esc(i.tracking||"بدون")],
+  ["الحد الأدنى",+i.minQty||+i.alert||0],["الحد الأقصى",+i.maxQty||0]])}
+ ${detailFoot(`<button class="btn sec" onclick="closeModal();ledgerItem='${i.id}';view='inv';invTab='reports';render()">سجل الحركة</button>
+  <button class="btn sec" onclick="editProduct('${i.id}')">تعديل</button>
+  <button class="btn danger" onclick="delProduct('${i.id}');if(!S.items.find(x=>x.id==='${i.id}'))closeModal()">حذف</button>`)}`,true);
+ applyPermUI();
+}
+function viewLocation(id){
+ const l=S.locations.find(x=>x.id===id);if(!l)return;
+ openModal(`<h3>موقع — ${esc(l.name)}</h3>
+ ${kvTable([["الكود",esc(l.code||"—")],["المستودع",esc(whName(l.warehouse))],
+  ["إجمالي الكميات",S.items.reduce((t,i)=>t+stockOf(S,i.id,l.id),0)]])}
+ ${detailFoot(`<button class="btn sec" onclick="editLocation('${l.id}')">تعديل</button>
+  <button class="btn danger" onclick="delLocation('${l.id}');if(!S.locations.find(x=>x.id==='${l.id}'))closeModal()">حذف</button>`)}`);
+ applyPermUI();
+}
+function viewVendor(id){
+ const v=S.suppliers.find(x=>x.id===id);if(!v)return;
+ openModal(`<h3>مورد — ${esc(v.name)}</h3>
+ ${kvTable([["الجوال",esc(v.phone||"—")],["الرقم الضريبي",esc(v.vat||"—")],
+  ["شروط الدفع",(+v.paymentTermsDays||0)+" يوم"],["مدة التوريد",(+v.leadTimeDays||0)+" يوم"],
+  ["أسعار مسجلة",(v.pricelist||[]).length]])}
+ ${(v.pricelist||[]).length?tbl(["المنتج","السعر","حد أدنى","مدة التوريد"],v.pricelist.map(r=>
+  `<tr><td>${esc(itemOf(r.item).name)}</td><td class="num">${fmt(r.price)}</td><td class="num">${r.minQty||1}</td><td class="num">${r.leadTimeDays===undefined?3:r.leadTimeDays} يوم</td></tr>`)):""}
+ ${detailFoot(`<button class="btn sec" onclick="editVendor('${v.id}')">تعديل وقائمة أسعار</button>
+  <button class="btn danger" onclick="delVendor('${v.id}');if(!S.suppliers.find(x=>x.id==='${v.id}'))closeModal()">حذف</button>`)}`,true);
+ applyPermUI();
+}
+function viewCustomer(id){
+ const c=S.customers.find(x=>x.id===id);if(!c)return;const chk=creditCheck(S,c.id);
+ openModal(`<h3>عميل — ${esc(c.name)} ${chk.over?'<span class="badge warn">تجاوز حد الائتمان</span>':""}</h3>
+ ${kvTable([["الجوال",esc(c.phone||"—")],["الرقم الضريبي",esc(c.vat||"—")],
+  ["شروط الدفع",(+c.paymentTermsDays||0)+" يوم"],["حد الائتمان",+c.creditLimit?fmt(c.creditLimit):"بدون حد"],
+  ["التعرض الحالي",fmt(chk.exposure.total)],["المندوب",esc(c.salesperson||"—")],
+  ["أسعار مسجلة",(c.pricelist||[]).length]])}
+ ${(c.pricelist||[]).length?tbl(["المنتج","السعر","حد أدنى"],c.pricelist.map(r=>
+  `<tr><td>${esc(itemOf(r.item).name)}</td><td class="num">${fmt(r.price)}</td><td class="num">${r.minQty||1}</td></tr>`)):""}
+ ${detailFoot(`<button class="btn sec" onclick="editCustomer('${c.id}')">تعديل وقائمة أسعار</button>
+  <button class="btn danger" onclick="delCustomer('${c.id}');if(!S.customers.find(x=>x.id==='${c.id}'))closeModal()">حذف</button>`)}`,true);
+ applyPermUI();
+}
+function viewAgreement(id){
+ const a=S.purchaseAgreements.find(x=>x.id===id);if(!a)return;
+ openModal(`<h3>اتفاقية شراء ${esc(a.no)} ${poBadge(a.state)}</h3>
+ <div style="margin-bottom:12px">المورد: ${esc(vendorOf(a.party).name)} · من ${a.start} إلى ${a.end}</div>
+ ${tbl(["الصنف","الكمية المتفق عليها","السعر"],a.lines.map(l=>
+  `<tr><td>${esc(itemOf(l.item).name)}</td><td class="num">${l.qty}</td><td class="num">${fmt(l.price)}</td></tr>`))}
+ <div class="tot" style="margin-top:12px">الإجمالي التقريبي ${fmt(calcDoc(a.lines,0,15).total)} ${cur()}</div>
+ ${detailFoot(`<button class="btn" onclick="closeModal();rfqFromAgreement('${a.id}')">إنشاء طلب عرض سعر</button>
+  <button class="btn danger" onclick="delAgreement('${a.id}');if(!S.purchaseAgreements.find(x=>x.id==='${a.id}'))closeModal()">حذف</button>`)}`,true);
+ applyPermUI();
+}
+function viewEmployee(id){
+ const e=S.employees.find(x=>x.id===id);if(!e)return;
+ openModal(`<h3>${esc(e.name)} ${e.active===false?'<span class="badge warn">غير نشط</span>':'<span class="badge ok">نشط</span>'}</h3>
+ ${kvTable([["الوظيفة",esc(e.job||"—")],["القسم",esc(deptName(e.department))],
+  ["المدير",esc(e.manager?empOf(e.manager).name:"—")],["الجوال",esc(e.phone||"—")],
+  ["الأساسي",fmt(+e.basic||+e.salary||0)],["البدلات",fmt((+e.housing||0)+(+e.transport||0)+(+e.otherAllowance||0))],
+  ["التعيين",e.hire||"—"],["انتهاء الإقامة",e.iqamaExpiry||"—"],["انتهاء الجواز",e.passportExpiry||"—"],
+  ["انتهاء الصحية",e.healthExpiry||"—"],["البنك",esc(e.bankName||"—")]])}
+ ${detailFoot(`<button class="btn sec" onclick="editEmployee('${e.id}')">تعديل</button>
+  <button class="btn danger" onclick="delEmployee('${e.id}');if(!S.employees.find(x=>x.id==='${e.id}'))closeModal()">حذف</button>`)}`,true);
+ applyPermUI();
+}
+function viewDepartment(id){
+ const d=S.departments.find(x=>x.id===id);if(!d)return;
+ const emps=S.employees.filter(e=>e.department===d.id);
+ openModal(`<h3>قسم — ${esc(d.name)}</h3>
+ ${emps.length?tbl(["الموظف","الوظيفة","الحالة"],emps.map(e=>
+  `<tr${rowOpen(`viewEmployee('${e.id}')`)}><td>${esc(e.name)}</td><td>${esc(e.job||"")}</td>
+   <td>${e.active===false?'<span class="badge warn">غير نشط</span>':'<span class="badge ok">نشط</span>'}</td></tr>`))
+  :'<div class="empty">لا يوجد موظفون في هذا القسم</div>'}
+ ${detailFoot(`<button class="btn danger" onclick="singleDelete('departments','${d.id}','القسم ${esc(d.name)}');if(!S.departments.find(x=>x.id==='${d.id}'))closeModal()">حذف</button>`)}`,true);
+ applyPermUI();
+}
+function viewAttendance(id){
+ const a=S.attendance.find(x=>x.id===id);if(!a)return;
+ const ci=timeToMin(a.checkIn),co=timeToMin(a.checkOut);
+ openModal(`<h3>حضور — ${esc(empOf(a.employee).name)} ${accBadge(a.status||"حاضر")}</h3>
+ ${kvTable([["التاريخ",a.date],["دخول",a.checkIn||"—"],["خروج",a.checkOut||"—"],
+  ["ساعات",ci!==null&&co!==null&&co>ci?Math.round((co-ci)/60*100)/100:"—"]])}
+ ${detailFoot(`<button class="btn danger" onclick="singleDelete('attendance','${a.id}','حضور ${esc(empOf(a.employee).name)} ${a.date}');if(!S.attendance.find(x=>x.id==='${a.id}'))closeModal()">حذف</button>`)}`);
+ applyPermUI();
+}
+function viewLeave(id){
+ const r=S.leaveRequests.find(x=>x.id===id);if(!r)return;
+ const st=r.state==="approved"?'<span class="badge ok">معتمدة</span>':r.state==="refused"?'<span class="badge warn">مرفوضة</span>':'<span class="badge">بانتظار الاعتماد</span>';
+ openModal(`<h3>طلب إجازة — ${esc(empOf(r.employee).name)} ${st}</h3>
+ ${kvTable([["النوع",esc((S.leaveTypes.find(t=>t.id===r.type)||{}).name||"—")],["من",r.from],["إلى",r.to],["أيام",r.days]])}
+ ${detailFoot(`${r.state==="draft"?`<button class="btn" onclick="decideLeave('${r.id}',true);viewLeave('${r.id}')">اعتماد</button>
+  <button class="btn danger" onclick="decideLeave('${r.id}',false);viewLeave('${r.id}')">رفض</button>`:""}
+  <button class="btn danger" onclick="singleDelete('leaveRequests','${r.id}','طلب إجازة ${esc(empOf(r.employee).name)}');if(!S.leaveRequests.find(x=>x.id==='${r.id}'))closeModal()">حذف</button>`)}`);
+ applyPermUI();
+}
+function viewLeaveType(id){
+ const t=S.leaveTypes.find(x=>x.id===id);if(!t)return;
+ openModal(`<h3>نوع إجازة — ${esc(t.name)}</h3>
+ ${kvTable([["أيام سنويًا",t.daysPerYear],["مدفوعة",t.paid?"نعم":"لا"]])}
+ ${detailFoot(`<button class="btn danger" onclick="singleDelete('leaveTypes','${t.id}','نوع الإجازة ${esc(t.name)}');if(!S.leaveTypes.find(x=>x.id==='${t.id}'))closeModal()">حذف</button>`)}`);
+ applyPermUI();
+}
+function viewLoan(id){
+ const l=S.employeeLoans.find(x=>x.id===id);if(!l)return;
+ openModal(`<h3>${esc(l.kind)} — ${esc(empOf(l.employee).name)}</h3>
+ ${kvTable([["المبلغ",fmt(l.amount)+" "+cur()],["القسط الشهري",fmt(l.installment)+" "+cur()],
+  ["من شهر",l.startMonth],["المتبقي",fmt(loanRemaining(S,l))+" "+cur()]])}
+ ${detailFoot(`<button class="btn danger" onclick="delLoan('${l.id}');if(!S.employeeLoans.find(x=>x.id==='${l.id}'))closeModal()">حذف</button>`)}`);
+ applyPermUI();
+}
+function viewPosOrder(id){
+ const o=S.posOrders.find(x=>x.id===id);if(!o)return;
+ openModal(`<h3>طلب نقطة بيع ${esc(o.no)} ${o.kind==="return"?'<span class="badge warn">مرتجع</span>':'<span class="badge ok">بيع</span>'}</h3>
+ <div style="margin-bottom:12px">${o.date} · الجلسة ${esc((S.posSessions.find(s=>s.id===o.sessionId)||{}).no||"—")} · ${esc(o.user||"")}</div>
+ ${tbl(["المنتج","الكمية","السعر","الإجمالي"],o.lines.map(l=>
+  `<tr><td>${esc(itemOf(l.item).name)}</td><td class="num">${l.qty}</td><td class="num">${fmt(l.price)}</td><td class="num">${fmt(lineNetAmount(l))}</td></tr>`))}
+ <div class="tot" style="margin-top:12px">الإجمالي ${fmt(o.total)} ${cur()} · نقدي ${fmt(o.cash)} · شبكة ${fmt(o.card)}</div>
+ ${detailFoot(`<button class="btn sec" onclick="posPrintReceipt(S.posOrders.find(x=>x.id==='${o.id}'))">إيصال</button>
+  ${o.kind==="sale"&&openPosSession()?`<button class="btn sec" onclick="posReturn('${o.id}')">مرتجع</button>`:""}
+  <button class="btn danger" onclick="singleDelete('posOrders','${o.id}','طلب نقطة بيع ${esc(o.no)}',true);if(!S.posOrders.find(x=>x.id==='${o.id}'))closeModal()">حذف</button>`)}`,true);
+ applyPermUI();
+}
+function viewPosSession(id){
+ const s=S.posSessions.find(x=>x.id===id);if(!s)return;const t=posSessionTotals(s);
+ openModal(`<h3>جلسة نقطة بيع ${esc(s.no)} ${s.state==="open"?'<span class="badge ok">مفتوحة</span>':'<span class="badge">مغلقة</span>'}</h3>
+ ${kvTable([["التاريخ",s.date],["المستخدم",esc(s.user||"—")],["افتتاح",fmt(s.openingCash)],
+  ["صافي مبيعات",fmt(t.net)],["متوقع بالدرج",fmt(t.expectedCash)],
+  ["معدود",s.countedCash===undefined?"—":fmt(s.countedCash)],
+  ["فرق",s.variance===undefined?"—":fmt(s.variance)]])}
+ ${detailFoot(`<button class="btn sec" onclick="posPrintZ(S.posSessions.find(x=>x.id==='${s.id}'))">تقرير Z</button>
+  <button class="btn danger" onclick="singleDelete('posSessions','${s.id}','جلسة ${esc(s.no)}',true);if(!S.posSessions.find(x=>x.id==='${s.id}'))closeModal()">حذف</button>`)}`,true);
+ applyPermUI();
+}
+function viewBom(id){
+ const b=S.boms.find(x=>x.id===id);if(!b)return;
+ const cost=b.lines.reduce((t,l)=>t+l.qty*inventoryUnitCost(S,l.item,l.qty,S.invSettings.valuation),0);
+ openModal(`<h3>قائمة مواد — ${esc(b.name)}</h3>
+ <div style="margin-bottom:12px">المنتج النهائي: ${esc(itemOf(b.product).name)} · كمية الإنتاج: ${b.qty} · تكلفة تقديرية: ${fmt(cost)} ${cur()}</div>
+ ${tbl(["المكون","الكمية","الوحدة"],b.lines.map(l=>
+  `<tr><td>${esc(itemOf(l.item).name)}</td><td class="num">${l.qty}</td><td>${esc(itemOf(l.item).unit)}</td></tr>`))}
+ ${detailFoot(`<button class="btn sec" onclick="editBom('${b.id}')">تعديل</button>
+  <button class="btn danger" onclick="singleDelete('boms','${b.id}','قائمة مواد ${esc(b.name)}');if(!S.boms.find(x=>x.id==='${b.id}'))closeModal()">حذف</button>`)}`,true);
+ applyPermUI();
+}
+function viewWorkCenter(id){
+ const w=S.workCenters.find(x=>x.id===id);if(!w)return;
+ openModal(`<h3>مركز عمل — ${esc(w.name)}</h3>
+ ${kvTable([["الكود",esc(w.code||"—")],["تكلفة الساعة",fmt(w.costPerHour)+" "+cur()],["طاقة يومية",(+w.capacity||0)+" ساعة"]])}
+ ${detailFoot(`<button class="btn sec" onclick="editWorkCenter('${w.id}')">تعديل</button>
+  <button class="btn danger" onclick="singleDelete('workCenters','${w.id}','مركز عمل ${esc(w.name)}');if(!S.workCenters.find(x=>x.id==='${w.id}'))closeModal()">حذف</button>`)}`);
+ applyPermUI();
+}
+function viewCompany(id){
+ const c=(COMPANIES&&COMPANIES.companies||[]).find(x=>x.id===id);if(!c)return;
+ openModal(`<h3>منشأة — ${esc(c.name)} ${c.active?'<span class="badge ok">نشطة</span>':'<span class="badge warn">موقوفة</span>'}</h3>
+ ${kvTable([["الكود",esc(c.code)],["مدير المنشأة",esc(c.adminUsername||"—")],
+  ["بداية الاشتراك",c.subscriptionStart||"—"],["نهاية الاشتراك",c.subscriptionEnd||"—"],
+  ["ملاحظة الاشتراك",esc(c.subscriptionNote||"—")]])}
+ ${detailFoot(`<button class="btn" onclick="closeModal();switchCompany('${esc(c.id)}')">فتح المنشأة</button>
+  <button class="btn sec" onclick="closeModal();editCompany('${esc(c.id)}')">تعديل</button>
+  ${c.id!=="default"?`<button class="btn sec" onclick="closeModal();companyAction('${c.active?"disable":"enable"}','${esc(c.id)}')">${c.active?"إيقاف":"تفعيل"}</button>
+  <button class="btn danger" onclick="closeModal();delCompany('${esc(c.id)}','${esc(c.name)}')">حذف</button>`:""}`)}`);
+}
+function viewUser(username){
+ const u=(USERS_META&&USERS_META.users||[]).find(x=>x.username===username);if(!u)return;
+ openModal(`<h3>مستخدم — ${esc(u.name)} ${u.active?'<span class="badge ok">نشط</span>':'<span class="badge warn">موقوف</span>'}</h3>
+ ${kvTable([["اسم المستخدم",esc(u.username)],["الدور",esc(USERS_META.roles[u.role]||u.role)],
+  ["الصلاحيات",u.customized?"مخصّصة":"افتراضية حسب الدور"]])}
+ ${detailFoot(`<button class="btn sec" onclick="editUser('${esc(u.username)}')">تعديل/صلاحيات</button>
+  <button class="btn sec" onclick="closeModal();userAction('${u.active?"disable":"enable"}','${esc(u.username)}')">${u.active?"إيقاف":"تفعيل"}</button>
+  <button class="btn sec" onclick="closeModal();resetUserPw('${esc(u.username)}')">كلمة مرور</button>
+  <button class="btn sec" onclick="closeModal();resetRoleDefaults('${esc(u.username)}')">افتراضي الدور</button>
+  <button class="btn danger" onclick="closeModal();delUser('${esc(u.username)}')">حذف</button>`)}`);
+}
+
 /* ---------- dashboard ---------- */
+function cashBankBalances(){
+ return[{label:"الصندوق",bal:accountBalance(S,da("cash")).bal},
+        {label:"البنك",bal:accountBalance(S,da("bank")).bal}];}
+function overdraftBanner(){
+ const neg=cashBankBalances().filter(x=>x.bal<-0.005);
+ if(!neg.length)return "";
+ return `<div class="panel" style="background:#fdecea;border-color:#ecc9c6"><h3 style="color:#b3261e">تنبيه سحب على المكشوف</h3>`+
+  neg.map(x=>`<div>${x.label}: رصيد سالب <b class="num">${fmt(x.bal)} ${cur()}</b></div>`).join("")+`</div>`;}
+function confirmOverdraft(accId,amountOut,label){
+ const bal=accountBalance(S,accId).bal;
+ if(bal-amountOut>=-0.005)return true;
+ return confirm("تنبيه سحب على المكشوف: رصيد "+label+" الحالي "+fmt(bal)+" "+cur()+
+  " وبعد هذه الحركة سيصبح "+fmt(bal-amountOut)+" "+cur()+". المتابعة رغم ذلك؟");}
+function dashboardTotals(){
+ const r=x=>Math.round(x*100)/100;
+ let sales=0,purchases=0;
+ for(const d of S.sales||[]){if(!d.posted||d.downPayment)continue;
+  if(d.kind==="فاتورة")sales+=calcDoc(d.lines,d.discount,d.vat).net;
+  if(d.kind==="إشعار دائن")sales-=calcDoc(d.lines,d.discount,d.vat).net;}
+ for(const o of S.posOrders||[])sales+=(o.kind==="return"?-1:1)*(+o.net||0);
+ for(const d of S.purch||[])if(d.posted&&d.kind==="فاتورة")purchases+=calcDoc(d.lines,d.discount,d.vat).net;
+ return{sales:r(sales),purchases:r(purchases)};}
 function vDash(){
  const pl=profitLoss(S);
- const salesTotal=S.sales.filter(d=>d.kind==="فاتورة"&&!d.downPayment).reduce((t,d)=>t+calcDoc(d.lines,d.discount,d.vat).total,0);
- const purchTotal=S.purch.filter(d=>d.kind==="فاتورة").reduce((t,d)=>t+calcDoc(d.lines,d.discount,d.vat).total,0);
- const low=S.items.filter(i=>stockOf(S,i.id)<=(+i.minQty||+i.alert||0));
- const cash=accountBalance(S,da("cash")).bal+accountBalance(S,da("bank")).bal;
+ const dt=dashboardTotals(),salesTotal=dt.sales,purchTotal=dt.purchases;
+ const low=ms("inv").lowStockAlert===false?[]:S.items.filter(i=>stockOf(S,i.id)<=(+i.minQty||+i.alert||0));
+ const cashBal=accountBalance(S,da("cash")).bal,bankBal=accountBalance(S,da("bank")).bal;
+ const cash=cashBal+bankBal;
  $("#main").innerHTML=`<h2>الرئيسية <span class="badge">${fmtDate(today())}</span></h2>
+ ${overdraftBanner()}
  <div class="cards">
-  <div class="card"><div class="t">المبيعات</div><div class="v num">${fmt(salesTotal)} <small>${cur()}</small></div></div>
-  <div class="card"><div class="t">المشتريات</div><div class="v num">${fmt(purchTotal)} <small>${cur()}</small></div></div>
+  <div class="card"><div class="t">المبيعات (مرحّلة، بدون ضريبة، شاملة نقطة البيع)</div><div class="v num">${fmt(salesTotal)} <small>${cur()}</small></div></div>
+  <div class="card"><div class="t">المشتريات (فواتير مرحّلة، بدون ضريبة)</div><div class="v num">${fmt(purchTotal)} <small>${cur()}</small></div></div>
   <div class="card"><div class="t">صافي الربح</div><div class="v num">${fmt(pl.profit)} <small>${cur()}</small></div></div>
   <div class="card"><div class="t">قيمة المخزون</div><div class="v num">${fmt(invValue())} <small>${cur()}</small></div></div>
-  <div class="card"><div class="t">النقدية والبنك</div><div class="v num">${fmt(cash)} <small>${cur()}</small></div></div>
-  <div class="card"><div class="t">الموظفون</div><div class="v num">${S.employees.length}</div></div>
+  <div class="card"><div class="t">النقدية والبنك</div><div class="v num">${fmt(cash)} <small>${cur()}</small></div>
+   <div style="color:${cashBal<-0.005?"#b3261e":"#7a8794"};font-size:13px">الصندوق ${fmt(cashBal)}</div>
+   <div style="color:${bankBal<-0.005?"#b3261e":"#7a8794"};font-size:13px">البنك ${fmt(bankBal)}</div></div>
+  <div class="card"><div class="t">المنتجات</div><div class="v num">${S.items.length}</div>
+   <div style="color:#7a8794;font-size:13px">قيمة المخزون ${fmt(invValue())} ${cur()}</div></div>
+  <div class="card"><div class="t">العملاء / الموردون</div><div class="v num">${S.customers.length} / ${S.suppliers.length}</div></div>
+  <div class="card"><div class="t">الموظفون النشطون</div><div class="v num">${S.employees.filter(e=>e.active!==false).length}</div></div>
  </div>
  <div class="panel"><h3>أصناف تحت حد التنبيه</h3>
- ${low.length?tbl(["الصنف","الرصيد","حد التنبيه"],low.map(i=>`<tr><td>${esc(i.name)}</td><td class="num">${stockOf(S,i.id)} ${esc(i.unit)}</td><td class="num">${+i.minQty||+i.alert||0}</td></tr>`)):'<div class="empty">لا توجد بيانات لعرضها</div>'}
+ ${low.length?tbl(["الصنف","الرصيد","حد التنبيه"],low.map(i=>`<tr${rowOpen(`viewProduct('${i.id}')`)}><td>${esc(i.name)}</td><td class="num">${stockOf(S,i.id)} ${esc(i.unit)}</td><td class="num">${+i.minQty||+i.alert||0}</td></tr>`)):'<div class="empty">لا توجد بيانات لعرضها</div>'}
  </div>
  <div class="panel"><h3>آخر القيود</h3>
  ${tbl(["التاريخ","البيان","مدين","دائن"],S.journals.slice(-6).reverse().map(j=>{
    const dr=j.lines.reduce((t,l)=>t+(+l.debit||0),0),cr=j.lines.reduce((t,l)=>t+(+l.credit||0),0);
-   return `<tr><td>${j.date}</td><td>${esc(j.desc)}</td><td class="num">${fmt(dr)}</td><td class="num">${fmt(cr)}</td></tr>`;}))}
+   return `<tr${rowOpen(`viewJournal('${j.id}')`)}><td>${j.date}</td><td>${esc(j.desc)}</td><td class="num">${fmt(dr)}</td><td class="num">${fmt(cr)}</td></tr>`;}))}
  </div>`;
 }
 
@@ -1228,11 +1518,9 @@ const ENT={
 };
 function crudPanel(key,extraCols){
  const e=ENT[key];
- const head=[chkHead(key)].concat(e.cols.map(c=>c[1])).concat(extraCols?extraCols.map(c=>c[0]):[]).concat([""]);
- const rows=S[key].map(r=>`<tr><td>${delChk(key,r.id)}</td>${e.cols.map(c=>`<td class="${typeof r[c[0]]==="number"?"num":""}">${esc(r[c[0]])}</td>`).join("")}
-  ${extraCols?extraCols.map(c=>`<td>${c[1](r)}</td>`).join(""):""}
-  <td><button class="btn sec sm" onclick="editEnt('${key}','${r.id}')">تعديل</button>
-  <button class="btn danger sm" onclick="delEnt('${key}','${r.id}')">حذف</button></td></tr>`);
+ const head=[chkHead(key)].concat(e.cols.map(c=>c[1])).concat(extraCols?extraCols.map(c=>c[0]):[]);
+ const rows=S[key].map(r=>`<tr${rowOpen(`editEnt('${key}','${r.id}')`)}><td>${delChk(key,r.id)}</td>${e.cols.map(c=>`<td class="${typeof r[c[0]]==="number"?"num":""}">${esc(r[c[0]])}</td>`).join("")}
+  ${extraCols?extraCols.map(c=>`<td>${c[1](r)}</td>`).join(""):""}</tr>`);
  return `<div class="panel"><div class="bar"><h3 style="margin:0">${e.title}</h3><div class="sp"></div>
   ${bulkBar(key)}
   <button class="btn sec sm" onclick="exportEnt('${key}')">تصدير CSV</button>
@@ -1253,6 +1541,7 @@ function editEnt(key,id){
   ${type==="select"?`<select id="f_${k}">${opts.map(o=>`<option ${r[k]===o?"selected":""}>${o}</option>`).join("")}</select>`
    :`<input id="f_${k}" type="${type||"text"}" value="${esc(r[k]??"")}">`}</div>`).join("")}
  <div class="foot"><button class="btn" onclick="saveEnt('${key}','${id||""}')">حفظ</button>
+ ${id?`<button class="btn danger" onclick="delEnt('${key}','${id}');if(!S['${key}'].find(x=>x.id==='${id}'))closeModal()">حذف</button>`:""}
  <button class="btn sec" onclick="closeModal()">إلغاء</button></div>`);
 }
 function saveEnt(key,id){
@@ -1269,13 +1558,13 @@ const accBadge=st=>`<span class="badge ${st==="مدفوعة"||st==="مرحّل"?
 function vAcc(){
  const tabs=[["dash","لوحة المحاسبة"],["invoices","فواتير العملاء"],["bills","فواتير الموردين"],
   ["payments","الدفعات"],["entries","القيود اليومية"],["bank","البنك والصندوق"],
-  ["chart","دليل الحسابات"],["tax","الضريبة"],["reports","التقارير"]];
+  ["chart","دليل الحسابات"],["tax","الضريبة"],["reports","التقارير"],["advanced","الأدوات المتقدمة"]];
  if(isAdminUser())tabs.push(["settings","إعدادات المحاسبة"]);
  $("#main").innerHTML=`<h2>المحاسبة</h2>
  <div class="bar">${tabs.map(([k,t])=>`<button class="btn ${accTab===k?"":"sec"} sm" onclick="accTab='${k}';render()">${t}</button>`).join("")}</div>
  <div id="accBody"></div>`;
  ({dash:accDash,invoices:()=>accDocs("sales"),bills:()=>accDocs("purch"),payments:accPayments,
-   entries:accEntries,bank:accBank,chart:accChart,tax:accTax,reports:accReports,settings:()=>{$("#accBody").innerHTML=moduleSettingsPanel("acc");}}[accTab]||accDash)();
+   entries:accEntries,bank:accBank,chart:accChart,tax:accTax,reports:accReports,advanced:()=>advView("acc","accBody"),settings:()=>{$("#accBody").innerHTML=moduleSettingsPanel("acc");}}[accTab]||accDash)();
 }
 function journalCard(title,journal,docsKind){
  let bal="",review=0,extra="";
@@ -1298,7 +1587,7 @@ function journalCard(title,journal,docsKind){
 function accDash(){
  const vat=vatReport(S),bs=balanceSheet(S);
  const overdue=[...aging(S,"sales").rows,...aging(S,"purch").rows].filter(r=>r.daysOverdue>0).length;
- $("#accBody").innerHTML=`
+ $("#accBody").innerHTML=`${overdraftBanner()}
  <div class="cards">
   ${journalCard("المبيعات","مبيعات","sales")}
   ${journalCard("المشتريات","مشتريات","purch")}
@@ -1326,18 +1615,13 @@ function accDocs(kind){
  ${bulkBar(kind==="sales"?"salesInv":"purchBill")}
  <button class="btn sec sm" onclick="exportDocs('${kind}')">تصدير CSV</button>
  <button class="btn sm" onclick="editDoc('${kind}')">+ فاتورة جديدة</button></div>
- ${tbl([chkHead(kind==="sales"?"salesInv":"purchBill"),"الرقم","التاريخ","الاستحقاق",m.partyLabel,"الإجمالي","المدفوع","المتبقي","الحالة",""],
+ ${tbl([chkHead(kind==="sales"?"salesInv":"purchBill"),"الرقم","التاريخ","الاستحقاق",m.partyLabel,"الإجمالي","المدفوع","المتبقي","الحالة"],
   docs.slice().reverse().map(d=>{const st=docStatus(S,kind,d),out=d.posted?docOutstanding(S,kind,d):docTotal(d);
    const late=d.posted&&out>0.005&&d.dueDate<today();
-   return `<tr><td>${delChk(kind==="sales"?"salesInv":"purchBill",d.id)}</td><td>${esc(d.no)}</td><td>${d.date}</td><td>${d.dueDate||""} ${late?'<span class="badge warn">متأخرة</span>':""}</td>
+   return `<tr${rowOpen(`viewDoc('${kind}','${d.id}')`)}><td>${delChk(kind==="sales"?"salesInv":"purchBill",d.id)}</td><td>${esc(d.no)}</td><td>${d.date}</td><td>${d.dueDate||""} ${late?'<span class="badge warn">متأخرة</span>':""}</td>
    <td>${esc(partyName(kind,d.party))}</td><td class="num">${fmt(docTotal(d))}</td>
    <td class="num">${fmt(docPaid(S,kind,d.id))}</td><td class="num">${fmt(out)}</td>
-   <td>${accBadge(st)}</td>
-   <td><button class="btn sec sm" onclick="printDoc('${kind}','${d.id}')">طباعة</button>
-   ${d.posted?(out>0.005?`<button class="btn sm" onclick="editPayment('${kind}','${d.id}')">تسجيل دفعة</button>`:"")
-    :`<button class="btn sec sm" onclick="editDoc('${kind}','${d.id}')">تعديل</button>
-      <button class="btn sm" onclick="postDoc('${kind}','${d.id}')">ترحيل</button>`}
-   <button class="btn danger sm" onclick="delDoc('${kind}','${d.id}')">حذف</button></td></tr>`;}))}
+   <td>${accBadge(st)}</td></tr>`;}))}
  </div>`;
 }
 let payAlloc=[];
@@ -1381,7 +1665,8 @@ function savePayment(kind){
  const v=validateAllocations(S,kind,partyId,amount,allocations);
  if(!v.ok){alert(v.error);return;}
  const method=$("#p_method").value,accId=method==="bank"?da("bank"):da("cash");
- const no="PAY-"+(S.payments.length+1).toString().padStart(4,"0");
+ if(kind==="purch"&&!confirmOverdraft(accId,amount,method==="bank"?"البنك":"الصندوق"))return;
+ const no=nextPrefixedNo("PAY",S.payments);
  const pay={id:uid(),no,date,partyKind:kind==="sales"?"customer":"supplier",party:partyId,
   amount,method,ref:$("#p_ref").value.trim(),memo:$("#p_memo").value.trim(),allocations};
  S.payments.push(pay);
@@ -1398,17 +1683,17 @@ function accPayments(){
  <button class="btn sec sm" onclick="exportPayments()">تصدير CSV</button>
  <button class="btn sm" onclick="editPayment('sales')">+ دفعة عميل</button>
  <button class="btn sm" onclick="editPayment('purch')">+ دفعة مورد</button></div>
- ${tbl([chkHead("payments"),"الرقم","التاريخ","الطرف","النوع","الطريقة","المبلغ","المسوّى","غير مسوّى","التسويات",""],
+ ${tbl([chkHead("payments"),"الرقم","التاريخ","الطرف","النوع","الطريقة","المبلغ","المسوّى","غير مسوّى","الحالة"],
   S.payments.slice().reverse().map(p=>{
    const kind=p.partyKind==="customer"?"sales":"purch";
    const alloc=(p.allocations||[]).reduce((t,a)=>t+(+a.amount||0),0);
    const detail=(p.allocations||[]).map(a=>{const d=S[a.docKind].find(x=>x.id===a.docId);
     return (d?d.no:"?")+": "+fmt(a.amount);}).join("، ");
-   return `<tr><td>${delChk("payments",p.id)}</td><td>${esc(p.no)}</td><td>${p.date}</td><td>${esc(partyName(kind,p.party))}</td>
+   return `<tr${rowOpen(`viewPayment('${p.id}')`)}><td>${delChk("payments",p.id)}</td><td>${esc(p.no)}</td><td>${p.date}</td><td>${esc(partyName(kind,p.party))}</td>
    <td>${p.partyKind==="customer"?"مستلمة":"مدفوعة"}</td><td>${p.method==="bank"?"بنك":"صندوق"}</td>
    <td class="num">${fmt(p.amount)}</td><td class="num">${fmt(alloc)}</td>
-   <td class="num">${fmt(p.amount-alloc)}</td><td>${esc(detail)}</td>
-   <td><button class="btn danger sm" onclick="delPayment('${p.id}')">حذف</button></td></tr>`;}))}
+   <td class="num">${fmt(p.amount-alloc)}</td>
+   <td>${alloc>=p.amount-0.005?'<span class="badge ok">مسوّاة بالكامل</span>':alloc>0?'<span class="badge warn">تسوية جزئية</span>':'<span class="badge warn">غير مسوّاة</span>'}</td></tr>`;}))}
  </div>`;
 }
 function exportPayments(){
@@ -1425,17 +1710,12 @@ function accEntries(){
  ${bulkBar("journals")}
  <button class="btn sec sm" onclick="exportJournals()">تصدير CSV</button>
  <button class="btn sm" onclick="editJournal()">+ قيد جديد</button></div>
- ${tbl([chkHead("journals"),"التاريخ","الدفتر","المرجع","البيان","مدين","دائن","الحالة",""],
+ ${tbl([chkHead("journals"),"التاريخ","الدفتر","المرجع","البيان","مدين","دائن","الحالة"],
   S.journals.slice().reverse().map(j=>{
    const dr=j.lines.reduce((t,l)=>t+(+l.debit||0),0),cr=j.lines.reduce((t,l)=>t+(+l.credit||0),0);
-   return `<tr><td>${delChk("journals",j.id)}</td><td>${j.date}</td><td>${esc(j.journal||"عام")}</td><td>${esc(j.ref||"")}</td><td>${esc(j.desc)}</td>
+   return `<tr${rowOpen(`viewJournal('${j.id}')`)}><td>${delChk("journals",j.id)}</td><td>${j.date}</td><td>${esc(j.journal||"عام")}</td><td>${esc(j.ref||"")}</td><td>${esc(j.desc)}</td>
    <td class="num">${fmt(dr)}</td><td class="num">${fmt(cr)}</td>
-   <td>${accBadge(j.state==="draft"?"مسودة":"مرحّل")}</td>
-   <td><button class="btn sec sm" onclick="viewJournal('${j.id}')">عرض</button>
-   ${j.state==="draft"?`<button class="btn sec sm" onclick="editJournal('${j.id}')">تعديل</button>
-   <button class="btn sm" onclick="postJournal('${j.id}')">ترحيل</button>`:
-   (j.reversedBy?'<span class="badge warn">معكوس</span>':`<button class="btn sec sm" onclick="reverseJournal('${j.id}')">قيد عكسي</button>`)}
-   <button class="btn danger sm" onclick="delJournal('${j.id}')">حذف</button></td></tr>`;}))}
+   <td>${accBadge(j.state==="draft"?"مسودة":"مرحّل")}${j.reversedBy?' <span class="badge warn">معكوس</span>':""}</td></tr>`;}))}
  </div>
  <div class="panel"><div class="bar"><h3 style="margin:0">سجل تدقيق الحذف والعكس — كل الشاشات</h3><div class="sp"></div>
  <button class="btn sec sm" onclick="exportAudit()">تصدير CSV</button></div>
@@ -1465,7 +1745,11 @@ function viewJournal(id){
   <td>${esc(accName(l.account))}</td><td>${esc(partnerLabel(l.partner||j.partner))}</td>
   <td>${esc((S.analytic.find(a=>a.id===l.analytic)||{}).name||"")}</td>
   <td class="num">${l.taxRate||""}</td><td class="num">${fmt(l.debit)}</td><td class="num">${fmt(l.credit)}</td></tr>`))}
- <div class="foot"><button class="btn sec" onclick="closeModal()">إغلاق</button></div>`,true);
+ ${detailFoot(`${j.state==="draft"?`<button class="btn sec" onclick="editJournal('${j.id}')">تعديل</button>
+   <button class="btn" onclick="postJournal('${j.id}');viewJournal('${j.id}')">ترحيل</button>`:
+   (j.reversedBy?"":`<button class="btn sec" onclick="reverseJournal('${j.id}');viewJournal('${j.id}')">قيد عكسي</button>`)}
+  <button class="btn danger" onclick="delJournal('${j.id}');if(!S.journals.find(x=>x.id==='${j.id}'))closeModal()">حذف</button>`)}`,true);
+ applyPermUI();
 }
 function partnerLabel(id){
  if(!id)return"";
@@ -1560,18 +1844,17 @@ function saveJournal(state){
 }
 function accBank(){
  const tx=S.journals.filter(j=>["بنك","صندوق"].includes(j.journal));
- $("#accBody").innerHTML=`
+ $("#accBody").innerHTML=`${overdraftBanner()}
  <div class="cards">${journalCard("البنك","بنك")}${journalCard("الصندوق","صندوق")}</div>
  <div class="panel"><div class="bar"><h3 style="margin:0">حركات البنك والصندوق</h3><div class="sp"></div>
  ${bulkBar("bankJournals")}
  <button class="btn sm" onclick="editBankTx()">+ حركة</button></div>
- ${tbl([chkHead("bankJournals"),"التاريخ","الدفتر","المرجع","البيان","مدين","دائن","الحالة",""],
+ ${tbl([chkHead("bankJournals"),"التاريخ","الدفتر","المرجع","البيان","مدين","دائن","الحالة"],
   tx.slice().reverse().map(j=>{
    const dr=j.lines.reduce((t,l)=>t+(+l.debit||0),0),cr=j.lines.reduce((t,l)=>t+(+l.credit||0),0);
-   return `<tr><td>${delChk("bankJournals",j.id)}</td><td>${j.date}</td><td>${esc(j.journal)}</td><td>${esc(j.ref||"")}</td><td>${esc(j.desc)}</td>
+   return `<tr${rowOpen(`viewJournal('${j.id}')`)}><td>${delChk("bankJournals",j.id)}</td><td>${j.date}</td><td>${esc(j.journal)}</td><td>${esc(j.ref||"")}</td><td>${esc(j.desc)}</td>
    <td class="num">${fmt(dr)}</td><td class="num">${fmt(cr)}</td>
-   <td>${accBadge(j.state==="draft"?"مسودة":"مرحّل")}</td>
-   <td><button class="btn danger sm" onclick="delJournal('${j.id}')">حذف</button></td></tr>`;}))}
+   <td>${accBadge(j.state==="draft"?"مسودة":"مرحّل")}${j.reversedBy?' <span class="badge warn">معكوس</span>':""}</td></tr>`;}))}
  </div>`;
 }
 function editBankTx(){
@@ -1593,6 +1876,7 @@ function saveBankTx(){
  const amount=parseFloat($("#b_amount").value)||0;
  if(amount<=0){alert("أدخل مبلغًا صحيحًا");return;}
  const journal=$("#b_journal").value,accId=journal==="بنك"?da("bank"):da("cash"),other=$("#b_acc").value;
+ if($("#b_type").value==="out"&&!confirmOverdraft(accId,amount,journal))return;
  const lines=$("#b_type").value==="in"
   ?[{account:accId,debit:amount,credit:0},{account:other,debit:0,credit:amount}]
   :[{account:other,debit:amount,credit:0},{account:accId,debit:0,credit:amount}];
@@ -1611,21 +1895,18 @@ function accChart(){
  ${bulkBar("accounts")}
  <button class="btn sec sm" onclick="exportEnt('accounts')">تصدير CSV</button>
  <button class="btn sm" onclick="editAccount()">+ حساب</button></div>
- ${tbl([chkHead("accounts"),"الكود","الحساب","النوع","الحساب الأب","مدين","دائن","الرصيد",""],
+ ${tbl([chkHead("accounts"),"الكود","الحساب","النوع","الحساب الأب","مدين","دائن","الرصيد"],
   sorted.map(a=>{const b=accountBalance(S,a.id),dep=accountDepth(a);
-   return `<tr><td>${delChk("accounts",a.id)}</td><td>${esc(a.code)}</td>
+   return `<tr${rowOpen(`viewAccount('${a.id}')`)}><td>${delChk("accounts",a.id)}</td><td>${esc(a.code)}</td>
    <td style="padding-right:${10+dep*22}px">${dep?"↳ ":""}${esc(a.name)}</td>
    <td>${esc(a.type)}</td><td>${esc(accName(a.parent)==="—"?"":accName(a.parent))}</td>
    <td class="num">${fmt(b.dr)}</td><td class="num">${fmt(b.cr)}</td>
-   <td class="num">${fmt(Math.abs(b.bal))} ${b.bal>0?"مدين":b.bal<0?"دائن":""}</td>
-   <td><button class="btn sec sm" onclick="editAccount('${a.id}')">تعديل</button>
-   <button class="btn danger sm" onclick="delEnt('accounts','${a.id}')">حذف</button></td></tr>`;}))}
+   <td class="num">${fmt(Math.abs(b.bal))} ${b.bal>0?"مدين":b.bal<0?"دائن":""}</td></tr>`;}))}
  </div>
  <div class="panel"><div class="bar"><h3 style="margin:0">الحسابات التحليلية</h3><div class="sp"></div>
  ${bulkBar("analytic")}
  <button class="btn sm" onclick="editAnalytic()">+ تحليلي</button></div>
- ${tbl([chkHead("analytic"),"الحساب التحليلي",""],S.analytic.map(a=>`<tr><td>${delChk("analytic",a.id)}</td><td>${esc(a.name)}</td>
-  <td><button class="btn danger sm" onclick="singleDelete('analytic','${a.id}','الحساب التحليلي ${esc(a.name)}')">حذف</button></td></tr>`))}
+ ${tbl([chkHead("analytic"),"الحساب التحليلي"],S.analytic.map(a=>`<tr${rowOpen(`viewAnalytic('${a.id}')`)}><td>${delChk("analytic",a.id)}</td><td>${esc(a.name)}</td></tr>`))}
  </div>`;
 }
 function editAccount(id){
@@ -1640,6 +1921,7 @@ function editAccount(id){
    ${S.accounts.filter(x=>x.id!==id).map(x=>`<option value="${x.id}" ${a.parent===x.id?"selected":""}>${esc(x.code)} — ${esc(x.name)}</option>`).join("")}</select></div>
  </div>
  <div class="foot"><button class="btn" onclick="saveAccount('${id||""}')">حفظ</button>
+ ${id?`<button class="btn danger" onclick="delEnt('accounts','${id}');if(!S.accounts.find(x=>x.id==='${id}'))closeModal()">حذف</button>`:""}
  <button class="btn sec" onclick="closeModal()">إلغاء</button></div>`);
 }
 function saveAccount(id){
@@ -1801,13 +2083,13 @@ const defaultLocId=()=>{const id=ms("inv").defaultLocation;return (S.locations||
 const opBadge=st=>`<span class="badge ${st==="done"?"ok":st==="confirmed"?"warn":""}">${OP_STATE[st]||st}</span>`;
 function vInv(){
  const tabs=[["dash","لوحة المخزون"],["products","المنتجات"],["ops","العمليات"],["count","الجرد"],
-  ["reorder","إعادة الطلب"],["locations","المستودعات والمواقع"],["reports","التقارير"]];
+  ["reorder","إعادة الطلب"],["locations","المستودعات والمواقع"],["reports","التقارير"],["advanced","الأدوات المتقدمة"]];
  if(isAdminUser())tabs.push(["settings","إعدادات المخزون"]);
  $ ("#main").innerHTML=`<h2>المخزون</h2>
  <div class="bar">${tabs.map(([k,t])=>`<button class="btn ${invTab===k?"":"sec"} sm" onclick="invTab='${k}';render()">${t}</button>`).join("")}</div>
  <div id="invBody"></div>`;
  ({dash:invDash,products:invProducts,ops:invOps,count:invCount,reorder:invReorder,
-   locations:invLocations,reports:invReports,settings:()=>{$("#invBody").innerHTML=moduleSettingsPanel("inv");}}[invTab]||invDash)();
+   locations:invLocations,reports:invReports,advanced:()=>advView("inv","invBody"),settings:()=>{$("#invBody").innerHTML=moduleSettingsPanel("inv");}}[invTab]||invDash)();
 }
 function invDash(){
  const val=valuation(S,S.invSettings.valuation);
@@ -1844,6 +2126,7 @@ function invDash(){
 }
 /* ----- products ----- */
 function invProducts(){
+ const valRows=valuation(S,S.invSettings.valuation).rows;
  $("#invBody").innerHTML=`<div class="panel"><div class="bar">
   <h3 style="margin:0">المنتجات</h3>
   <input placeholder="بحث بالاسم أو الكود أو الباركود" oninput="filterRows(this.value)">
@@ -1854,17 +2137,16 @@ function invProducts(){
   <input type="file" id="impProd" accept=".csv" style="display:none" onchange="importProducts(this)">
   ${bulkBar("items")}
   <button class="btn sm" onclick="editProduct()">+ منتج</button></div>
- ${tbl([chkHead("items"),"الكود","الباركود","المنتج","الفئة","الوحدة","وحدة الشراء","التكلفة","سعر البيع","الرصيد","القيمة","التتبع",""],
-  S.items.map(i=>{const q=stockOf(S,i.id),v=valuation(S,S.invSettings.valuation).rows.find(r=>r.item===i.id)||{value:0};
-   return `<tr data-search="${esc((i.name+" "+i.code+" "+(i.barcode||"")).toLowerCase())}">
+ ${tbl([chkHead("items"),"الكود","الباركود","المنتج","الفئة","الوحدة","وحدة الشراء","التكلفة","سعر البيع","الرصيد","القيمة","التتبع","الحالة"],
+  S.items.map(i=>{const q=stockOf(S,i.id),v=valRows.find(r=>r.item===i.id)||{value:0,unitCost:+i.cost||0};
+   const shownCost=q>0.0001?v.unitCost:(+i.cost||0);
+   return `<tr${rowOpen(`viewProduct('${i.id}')`)} data-search="${esc((i.name+" "+i.code+" "+(i.barcode||"")).toLowerCase())}">
    <td>${delChk("items",i.id)}</td><td>${esc(i.code)}</td><td>${esc(i.barcode||"—")}</td><td>${esc(i.name)}</td><td>${esc(i.category||"—")}</td>
    <td>${esc(i.unit)}</td><td>${esc(i.purchaseUnit||i.unit)} × ${+i.purchaseFactor||1}</td>
-   <td class="num">${fmt(i.cost)}</td><td class="num">${fmt(i.price)}</td>
+   <td class="num">${fmt(shownCost)}</td><td class="num">${fmt(i.price)}</td>
    <td class="num">${q} ${q<=(+i.minQty||+i.alert||0)?'<span class="badge warn">منخفض</span>':""}</td>
    <td class="num">${fmt(v.value)}</td><td>${esc(i.tracking||"بدون")}</td>
-   <td><button class="btn sec sm" onclick="ledgerItem='${i.id}';invTab='reports';render()">السجل</button>
-   <button class="btn sec sm" onclick="editProduct('${i.id}')">تعديل</button>
-   <button class="btn danger sm" onclick="delProduct('${i.id}')">حذف</button></td></tr>`;}))}
+   <td>${q<=(+i.minQty||+i.alert||0)?'<span class="badge warn">منخفض</span>':'<span class="badge ok">متوفر</span>'}</td></tr>`;}))}
  </div>`;
 }
 function filterRows(q){q=q.trim().toLowerCase();
@@ -1890,6 +2172,7 @@ function editProduct(id){
   <div class="f"><label>الحد الأقصى</label><input id="p_max" type="number" step="any" value="${+i.maxQty||0}"></div>
  </div>
  <div class="foot"><button class="btn" onclick="saveProduct('${id||""}')">حفظ</button>
+ ${id?`<button class="btn danger" onclick="delProduct('${id}');if(!S.items.find(x=>x.id==='${id}'))closeModal()">حذف</button>`:""}
  <button class="btn sec" onclick="closeModal()">إلغاء</button></div>`,true);
 }
 function saveProduct(id){
@@ -1958,16 +2241,10 @@ function invOps(){
   <button class="btn sec sm" onclick="exportMoves()">تصدير الحركات CSV</button>
   ${Object.keys(OP_TYPES).map(t=>`<button class="btn ${t==="receipt"?"":"sec"} sm" onclick="editOp('${t}')">+ ${OP_TYPES[t]}</button>`).join("")}
  </div>
- ${tbl([chkHead("stockOps"),"الرقم","التاريخ","النوع","من","إلى","المرجع/الشريك","الأصناف","الحالة",""],
-  S.stockOps.slice().reverse().map(o=>`<tr><td>${delChk("stockOps",o.id)}</td><td>${esc(o.no)}</td><td>${o.date}</td>
+ ${tbl([chkHead("stockOps"),"الرقم","التاريخ","النوع","من","إلى","المرجع/الشريك","الأصناف","الحالة"],
+  S.stockOps.slice().reverse().map(o=>`<tr${rowOpen(`viewOp('${o.id}')`)}><td>${delChk("stockOps",o.id)}</td><td>${esc(o.no)}</td><td>${o.date}</td>
    <td>${OP_TYPES[o.type]||o.type}</td><td>${esc(locName(o.fromLoc))}</td><td>${esc(locName(o.toLoc))}</td>
-   <td>${esc(o.ref||"")}</td><td class="num">${o.lines.length}</td><td>${opBadge(o.state)}</td>
-   <td>${o.state==="done"||o.state==="cancelled"
-     ?`<button class="btn sec sm" onclick="viewOp('${o.id}')">عرض</button>`
-     :`<button class="btn sec sm" onclick="editOp('${o.type}','${o.id}')">تعديل</button>
-       ${o.state==="draft"?`<button class="btn sec sm" onclick="confirmOp('${o.id}')">تأكيد</button>`:""}
-       <button class="btn sm" onclick="validateOp('${o.id}')">اعتماد</button>`}
-   <button class="btn danger sm" onclick="delOp('${o.id}')">حذف</button></td></tr>`))}
+   <td>${esc(o.ref||"")}</td><td class="num">${o.lines.length}</td><td>${opBadge(o.state)}</td></tr>`))}
  </div>`;
 }
 function locOptions(sel,internalOnly){
@@ -2046,7 +2323,11 @@ function viewOp(id){const o=S.stockOps.find(x=>x.id===id);
  ${tbl(["الصنف","الكمية","التكلفة","لوت/سيريال","الانتهاء"],o.lines.map(l=>
   `<tr><td>${esc(itemOf(l.item).name)}</td><td class="num">${opBaseQty(l)} ${esc(itemOf(l.item).unit)}</td>
    <td class="num">${fmt(l.cost)}</td><td>${esc(l.lot||"—")}</td><td>${l.expiry||"—"}</td></tr>`))}
- <div class="foot"><button class="btn sec" onclick="closeModal()">إغلاق</button></div>`,true);}
+ ${detailFoot(`${o.state!=="done"&&o.state!=="cancelled"?`<button class="btn sec" onclick="editOp('${o.type}','${o.id}')">تعديل</button>
+   ${o.state==="draft"?`<button class="btn sec" onclick="confirmOp('${o.id}');viewOp('${o.id}')">تأكيد</button>`:""}
+   <button class="btn" onclick="validateOp('${o.id}');viewOp('${o.id}')">اعتماد</button>`:""}
+  <button class="btn danger" onclick="delOp('${o.id}');if(!S.stockOps.find(x=>x.id==='${o.id}'))closeModal()">حذف</button>`)}`,true);
+ applyPermUI();}
 function applyOpToLedger(o){
  for(const l of o.lines){
   let from=o.fromLoc,to=o.toLoc;
@@ -2133,7 +2414,7 @@ function postCount(){
    cost:inventoryUnitCost(S,i.id,Math.abs(diff),S.invSettings&&S.invSettings.valuation),lot:"",expiry:"",dir:diff>0?"in":"out"});
  }
  if(!lines.length){alert("لا توجد فروقات");return;}
- const o={id:uid(),no:"WH/"+(S.stockOps.length+1).toString().padStart(4,"0"),
+ const o={id:uid(),no:nextOpNo(),
   type:"adjustment",date:today(),state:"done",fromLoc:countLoc,toLoc:countLoc,
   ref:"جرد "+locName(countLoc),lines};
  S.stockOps.push(o);applyOpToLedger(o);accountingEntryForOp(o);
@@ -2154,10 +2435,10 @@ function invReorder(){
    <td>${esc((S.suppliers[0]||{}).name||"—")}</td></tr>`;}))}
  </div>
  <div class="panel"><h3>كل القواعد</h3>
- ${tbl(["المنتج","الرصيد","الحد الأدنى","الحد الأقصى",""],S.items.map(i=>
-  `<tr><td>${esc(i.name)}</td><td class="num">${stockOf(S,i.id)}</td>
+ ${tbl(["المنتج","الرصيد","الحد الأدنى","الحد الأقصى","الحالة"],S.items.map(i=>
+  `<tr${rowOpen(`viewProduct('${i.id}')`)}><td>${esc(i.name)}</td><td class="num">${stockOf(S,i.id)}</td>
    <td class="num">${+i.minQty||0}</td><td class="num">${+i.maxQty||0}</td>
-   <td><button class="btn sec sm" onclick="editProduct('${i.id}')">تعديل القاعدة</button></td></tr>`))}
+   <td>${stockOf(S,i.id)<=(+i.minQty||0)?'<span class="badge warn">يحتاج إعادة طلب</span>':'<span class="badge ok">كافٍ</span>'}</td></tr>`))}
  </div>`;
 }
 function exportReorder(){csvExport("مقترحات إعادة الطلب",
@@ -2169,7 +2450,7 @@ function createPurchaseSuggestion(){
  let vendor=S.suppliers[0],best=-1;
  for(const v of S.suppliers){const n=sug.filter(r=>(v.pricelist||[]).some(x=>x.item===r.item)).length;
   if(n>best){best=n;vendor=v;}}
- const d={id:uid(),no:"RFQ-"+(S.purch.filter(x=>x.kind==="طلب عرض سعر").length+1).toString().padStart(4,"0"),
+ const d={id:uid(),no:nextPrefixedNo("RFQ",S.purch),
   kind:"طلب عرض سعر",state:"draft",date:today(),party:vendor.id,pay:"آجل",
   discount:0,vat:taxRate(),posted:false,lines:[]};
  for(const r of sug){const l=poLineFromItem(vendor.id,r.item);
@@ -2186,11 +2467,9 @@ function invLocations(){
  <div class="panel"><div class="bar"><h3 style="margin:0">المواقع</h3><div class="sp"></div>
   ${bulkBar("locations")}
   <button class="btn sm" onclick="editLocation()">+ موقع</button></div>
- ${tbl([chkHead("locations"),"الكود","الموقع","المستودع","إجمالي الكميات",""],(S.locations||[]).map(l=>
-  `<tr><td>${delChk("locations",l.id)}</td><td>${esc(l.code||"")}</td><td>${esc(l.name)}</td><td>${esc(whName(l.warehouse))}</td>
-   <td class="num">${S.items.reduce((t,i)=>t+stockOf(S,i.id,l.id),0)}</td>
-   <td><button class="btn sec sm" onclick="editLocation('${l.id}')">تعديل</button>
-   <button class="btn danger sm" onclick="delLocation('${l.id}')">حذف</button></td></tr>`))}
+ ${tbl([chkHead("locations"),"الكود","الموقع","المستودع","إجمالي الكميات"],(S.locations||[]).map(l=>
+  `<tr${rowOpen(`viewLocation('${l.id}')`)}><td>${delChk("locations",l.id)}</td><td>${esc(l.code||"")}</td><td>${esc(l.name)}</td><td>${esc(whName(l.warehouse))}</td>
+   <td class="num">${S.items.reduce((t,i)=>t+stockOf(S,i.id,l.id),0)}</td></tr>`))}
  </div>`;
 }
 function editLocation(id){
@@ -2201,6 +2480,7 @@ function editLocation(id){
  <div class="f"><label>المستودع</label><select id="lc_wh">
   ${S.warehouses.map(w=>`<option value="${w.id}" ${l.warehouse===w.id?"selected":""}>${esc(w.name)}</option>`).join("")}</select></div>
  <div class="foot"><button class="btn" onclick="saveLocation('${id||""}')">حفظ</button>
+ ${id?`<button class="btn danger" onclick="delLocation('${id}');if(!S.locations.find(x=>x.id==='${id}'))closeModal()">حذف</button>`:""}
  <button class="btn sec" onclick="closeModal()">إلغاء</button></div>`);
 }
 function saveLocation(id){
@@ -2267,7 +2547,7 @@ function exportMoves(){
 /* ---------- purchases v2 (Odoo-style) ---------- */
 let purchTab="dash";
 const PO_STATES={draft:"مسودة",sent:"مرسل",confirmed:"مؤكد",done:"منتهي",cancel:"ملغي"};
-const poBadge=st=>`<span class="badge ${st==="done"||st==="confirmed"?"ok":st==="cancel"?"warn":""}">${PO_STATES[st]||st}</span>`;
+const poBadge=(st,d)=>`<span class="badge ${st==="done"||st==="confirmed"?"ok":st==="cancel"?"warn":""}">${d&&["confirmed","done"].includes(st)?poProgressLabel(d):(PO_STATES[st]||st)}</span>`;
 function vendorOf(id){return S.suppliers.find(v=>v.id===id)||{name:"—",paymentTermsDays:30,leadTimeDays:3,pricelist:[]};}
 function vendorPrice(vendorId,itemId,qty){
  const v=vendorOf(vendorId);
@@ -2281,12 +2561,12 @@ function poRemainingTotals(d){
  return{toReceive:Math.round(toReceive*1000)/1000,toBill:Math.round(toBill*1000)/1000};}
 function vPurch(){
  const tabs=[["dash","لوحة المشتريات"],["orders","طلبات وأوامر الشراء"],["vendors","الموردون وقوائم الأسعار"],
-  ["agreements","اتفاقيات الشراء"],["analysis","التقارير"]];
+  ["agreements","اتفاقيات الشراء"],["analysis","التقارير"],["advanced","الأدوات المتقدمة"]];
  if(isAdminUser())tabs.push(["settings","إعدادات المشتريات"]);
  $("#main").innerHTML=`<h2>المشتريات</h2>
  <div class="bar">${tabs.map(([k,t])=>`<button class="btn ${purchTab===k?"":"sec"} sm" onclick="purchTab='${k}';render()">${t}</button>`).join("")}</div>
  <div id="purchBody"></div>`;
- ({dash:purchDash,orders:purchOrders,vendors:purchVendors,agreements:purchAgreements,analysis:purchAnalysis,settings:()=>{$("#purchBody").innerHTML=moduleSettingsPanel("purch");}}[purchTab]||purchDash)();
+ ({dash:purchDash,orders:purchOrders,vendors:purchVendors,agreements:purchAgreements,analysis:purchAnalysis,advanced:()=>advView("purch","purchBody"),settings:()=>{$("#purchBody").innerHTML=moduleSettingsPanel("purch");}}[purchTab]||purchDash)();
 }
 function purchDash(){
  const rfqs=S.purch.filter(d=>d.kind==="طلب عرض سعر"&&["draft","sent"].includes(d.state));
@@ -2308,12 +2588,11 @@ function purchDash(){
    <button class="btn sec sm" onclick="createPurchaseSuggestion()" ${sug.length?"":"disabled"}>إنشاء طلب عرض سعر</button></div>
  </div>
  <div class="panel"><h3>أوامر بانتظار الاستلام أو الفوترة</h3>
- ${tbl(["الأمر","المورد","المتوقع","للاستلام","للفوترة","الإجمالي","الحالة",""],
+ ${tbl(["الأمر","المورد","المتوقع","للاستلام","للفوترة","الإجمالي","الحالة"],
   [...new Set([...toReceive,...toBill])].map(d=>{const r=poRemainingTotals(d);
-   return `<tr><td>${esc(d.no)}</td><td>${esc(vendorOf(d.party).name)}</td><td>${d.expectedDate||""}</td>
+   return `<tr${rowOpen(`viewPO('${d.id}')`)}><td>${esc(d.no)}</td><td>${esc(vendorOf(d.party).name)}</td><td>${d.expectedDate||""}</td>
    <td class="num">${r.toReceive}</td><td class="num">${r.toBill}</td>
-   <td class="num">${fmt(calcDoc(d.lines,d.discount,d.vat).total)}</td><td>${poBadge(d.state)}</td>
-   <td><button class="btn sec sm" onclick="viewPO('${d.id}')">فتح</button></td></tr>`;}))}
+   <td class="num">${fmt(calcDoc(d.lines,d.discount,d.vat).total)}</td><td>${poBadge(d.state,d)}</td></tr>`;}))}
  </div>`;
 }
 function purchOrders(){
@@ -2324,25 +2603,13 @@ function purchOrders(){
   <button class="btn sec sm" onclick="exportPurchases()">تصدير CSV</button>
   <button class="btn sec sm" onclick="view='acc';accTab='bills';render()">فواتير الموردين</button>
   <button class="btn sm" onclick="editPO()">+ طلب عرض سعر</button></div>
- ${tbl([chkHead("purchOrd"),"الرقم","التاريخ","النوع","المورد","المتوقع","الإجمالي","الحالة",""],
+ ${tbl([chkHead("purchOrd"),"الرقم","التاريخ","النوع","المورد","المتوقع","الإجمالي","الحالة"],
   docs.map(d=>{const t=calcDoc(d.lines,d.discount,d.vat);const isPO=true;
    const match=isPO&&d.kind==="أمر شراء"?threeWayMatch(S,d):null;
-   return `<tr><td>${delChk("purchOrd",d.id)}</td><td>${esc(d.no)}${match&&!match.ok?' <span class="badge warn">مطابقة</span>':""}</td>
+   return `<tr${rowOpen(`viewPO('${d.id}')`)}><td>${delChk("purchOrd",d.id)}</td><td>${esc(d.no)}${match&&!match.ok?' <span class="badge warn">مطابقة</span>':""}</td>
    <td>${d.date}</td><td>${esc(d.kind)}</td><td>${esc(vendorOf(d.party).name)}</td>
    <td>${d.expectedDate||""}</td><td class="num">${fmt(t.total)}</td>
-   <td>${poBadge(d.state)}</td>
-   <td>
-   ${isPO?`<button class="btn sec sm" onclick="viewPO('${d.id}')">فتح</button>
-    <button class="btn sec sm" onclick="printDoc('purch','${d.id}')">طباعة</button>
-    ${["draft","sent"].includes(d.state)?`<button class="btn sec sm" onclick="editPO('${d.id}')">تعديل</button>`:""}
-    ${d.state==="draft"?`<button class="btn sec sm" onclick="sendPO('${d.id}')">إرسال</button>`:""}
-    ${["draft","sent"].includes(d.state)?`<button class="btn sm" onclick="confirmPO('${d.id}')">تأكيد أمر شراء</button>`:""}
-    ${d.state==="confirmed"?`<button class="btn sm" onclick="receivePO('${d.id}')">استلام</button>
-     <button class="btn sec sm" onclick="billFromPO('${d.id}')">إنشاء فاتورة</button>`:""}
-    ${!["done","cancel"].includes(d.state)?`<button class="btn danger sm" onclick="cancelPO('${d.id}')">إلغاء</button>`:""}`
-   :""}
-   <button class="btn danger sm" onclick="delDoc('purch','${d.id}')">حذف</button>
-   </td></tr>`;}))}
+   <td>${poBadge(d.state,d)}</td></tr>`;}))}
  </div>`;
 }
 function exportPurchases(){
@@ -2404,7 +2671,7 @@ function poTot(){
 function savePO(id){
  if(!poLines.length||poLines.some(l=>!(+l.qty>0))){alert("أدخل أصنافًا بكميات صحيحة");return;}
  const d=id?S.purch.find(x=>x.id===id):{id:uid(),kind:"طلب عرض سعر",state:"draft",posted:false,
-  no:"RFQ-"+(S.purch.filter(x=>x.kind==="طلب عرض سعر").length+1).toString().padStart(4,"0")};
+  no:nextPrefixedNo("RFQ",S.purch)};
  d.party=document.getElementById("po_party").value;
  d.date=document.getElementById("po_date").value||today();
  d.expectedDate=document.getElementById("po_expected").value||
@@ -2422,7 +2689,7 @@ function confirmPO(id){
  if(thr>0&&tot>thr&&!(ME&&(ME.super||ME.role==="admin"))){
   alert("قيمة الأمر "+fmt(tot)+" أكبر من حد الاعتماد في الإعدادات ("+fmt(thr)+") — التأكيد لمدير المنشأة فقط");return;}
  if(d.kind==="طلب عرض سعر"){d.kind="أمر شراء";
-  d.no="PO-"+(S.purch.filter(x=>x.kind==="أمر شراء"&&x.id!==d.id).length+1).toString().padStart(4,"0");}
+  d.no=nextPrefixedNo("PO",S.purch);}
  d.state="confirmed";d.confirmDate=today();
  const op=ensureOrderOp("purch",d);save();render();
  if(op)alert("تم تأكيد أمر الشراء "+d.no+" — إذن الاستلام "+op.no+" مسودة جاهز في المخزون ← العمليات");}
@@ -2432,13 +2699,23 @@ function cancelPO(id){
   alert("لا يمكن إلغاء أمر له استلام أو فوترة");return;}
  if(!confirm("إلغاء "+d.no+"؟"))return;
  d.state="cancel";cancelPendingOrderOps("purch",d.id);save();render();}
+function poProgressLabel(d){
+ if(!["confirmed","done"].includes(d.state))return PO_STATES[d.state]||d.state;
+ let ordered=0,received=0,billed=0;
+ for(const l of d.lines){const st=poLineStatus(S,d,l);ordered+=st.ordered;received+=st.received;billed+=st.billed;}
+ if(received<=0.0001)return "مؤكد — بانتظار الاستلام";
+ if(received<ordered-0.0001)return "استلام جزئي";
+ if(billed<=0.0001)return "مستلم — بانتظار الفوترة";
+ if(billed<received-0.0001)return "فوترة جزئية";
+ return "منتهي";}
 function refreshPOState(d){
- if(d.state!=="confirmed")return;
+ if(!["confirmed","done"].includes(d.state))return;
  const r=poRemainingTotals(d);
- if(r.toReceive<=0.0001&&r.toBill<=0.0001)d.state="done";}
+ d.state=(r.toReceive<=0.0001&&r.toBill<=0.0001)?"done":"confirmed";
+ d.progress=poProgressLabel(d);}
 function viewPO(id){
  const d=S.purch.find(x=>x.id===id),t=calcDoc(d.lines,d.discount,d.vat),m=threeWayMatch(S,d);
- openModal(`<h3>${esc(d.kind)} ${esc(d.no)} ${poBadge(d.state)}</h3>
+ openModal(`<h3>${esc(d.kind)} ${esc(d.no)} ${poBadge(d.state,d)}</h3>
  <div style="margin-bottom:12px">المورد: ${esc(vendorOf(d.party).name)} · التاريخ: ${d.date} · المتوقع: ${d.expectedDate||""}</div>
  ${m.warnings.length?`<div class="panel" style="background:#fdf6ec"><h3>تنبيه مطابقة ثلاثية</h3>${m.warnings.map(w=>`<div>${esc(w)}</div>`).join("")}</div>`:""}
  ${tbl(["الصنف","المطلوب","المستلم","المفوتر","للاستلام","للفوترة","السعر","خصم %","ضريبة %"],
@@ -2453,11 +2730,16 @@ function viewPO(id){
  ${(()=>{const bills=S.purch.filter(x=>x.kind==="فاتورة"&&x.sourcePoId===d.id);
    return bills.length?`<div class="panel">فواتير المورد المرتبطة: ${bills.map(b=>esc(b.no)+" ("+docStatus(S,"purch",b)+")").join("، ")}
    <button class="btn sec sm" onclick="closeModal();view='acc';accTab='bills';render()">فتح فواتير الموردين</button></div>`:"";})()}
- <div class="foot">
+ ${detailFoot(`
+ ${["draft","sent"].includes(d.state)?`<button class="btn sec" onclick="editPO('${d.id}')">تعديل</button>`:""}
+ ${d.state==="draft"?`<button class="btn sec" onclick="sendPO('${d.id}');viewPO('${d.id}')">إرسال</button>`:""}
+ ${["draft","sent"].includes(d.state)?`<button class="btn" onclick="confirmPO('${d.id}');viewPO('${d.id}')">تأكيد أمر شراء</button>`:""}
  ${d.state==="confirmed"?`<button class="btn" onclick="receivePO('${d.id}')">استلام منتجات</button>
   <button class="btn sec" onclick="billFromPO('${d.id}')">إنشاء فاتورة مورد</button>`:""}
  <button class="btn sec" onclick="printDoc('purch','${d.id}')">طباعة</button>
- <button class="btn sec" onclick="closeModal()">إغلاق</button></div>`,true);}
+ ${!["done","cancel"].includes(d.state)?`<button class="btn danger" onclick="cancelPO('${d.id}');viewPO('${d.id}')">إلغاء الأمر</button>`:""}
+ <button class="btn danger" onclick="delDoc('purch','${d.id}');if(!S.purch.find(x=>x.id==='${d.id}'))closeModal()">حذف</button>`)}`,true);
+ applyPermUI();}
 function receivePO(id){
  const d=S.purch.find(x=>x.id===id);
  const op=ensureOrderOp("purch",d);
@@ -2480,7 +2762,7 @@ function saveReceiptPO(id){
    expiry:document.getElementById("rc_exp_"+i).value});});
  if(lines.includes(null)){alert("كمية الاستلام أكبر من المتبقي في أحد السطور");return;}
  if(!lines.length){alert("أدخل كمية استلام");return;}
- const op={id:uid(),no:"WH/"+(S.stockOps.length+1).toString().padStart(4,"0"),type:"receipt",
+ const op={id:uid(),no:nextOpNo(),type:"receipt",
   date,state:"done",fromLoc:"supplier",toLoc:document.getElementById("rc_loc").value,
   ref:d.no,poId:d.id,fromInvoice:true,lines};
  S.stockOps.push(op);applyOpToLedger(op);
@@ -2500,7 +2782,7 @@ function billFromPO(id){
    expectedDate:l.expectedDate,cost:(+l.price||0)/lineFactor(S,l)});}
  if(!lines.length){alert("لا توجد كمية مستلمة غير مفوترة");return;}
  const due=new Date();due.setDate(due.getDate()+(+vendorOf(d.party).paymentTermsDays||+ms("purch").paymentTermsDays||30));
- const bill={id:uid(),no:"BILL-"+(S.purch.filter(x=>x.kind==="فاتورة").length+1).toString().padStart(4,"0"),
+ const bill={id:uid(),no:nextPrefixedNo("BILL",S.purch),
   kind:"فاتورة",date:today(),dueDate:due.toISOString().slice(0,10),party:d.party,pay:"آجل",
   discount:d.discount||0,vat:taxRate(),posted:false,sourcePoId:d.id,lines};
  S.purch.push(bill);refreshPOState(d);save();closeModal();view="acc";accTab="bills";render();
@@ -2510,12 +2792,10 @@ function purchVendors(){
  ${bulkBar("suppliers")}
  <button class="btn sec sm" onclick="exportVendors()">تصدير CSV</button>
  <button class="btn sm" onclick="editVendor()">+ مورد</button></div>
- ${tbl([chkHead("suppliers"),"المورد","الجوال","الرقم الضريبي","شروط الدفع","مدة التوريد","أسعار مسجلة",""],
-  S.suppliers.map(v=>`<tr><td>${delChk("suppliers",v.id)}</td><td>${esc(v.name)}</td><td>${esc(v.phone||"")}</td><td>${esc(v.vat||"")}</td>
+ ${tbl([chkHead("suppliers"),"المورد","الجوال","الرقم الضريبي","شروط الدفع","مدة التوريد","أسعار مسجلة"],
+  S.suppliers.map(v=>`<tr${rowOpen(`viewVendor('${v.id}')`)}><td>${delChk("suppliers",v.id)}</td><td>${esc(v.name)}</td><td>${esc(v.phone||"")}</td><td>${esc(v.vat||"")}</td>
    <td class="num">${+v.paymentTermsDays||0} يوم</td><td class="num">${+v.leadTimeDays||0} يوم</td>
-   <td class="num">${(v.pricelist||[]).length}</td>
-   <td><button class="btn sec sm" onclick="editVendor('${v.id}')">تعديل وقائمة أسعار</button>
-   <button class="btn danger sm" onclick="delVendor('${v.id}')">حذف</button></td></tr>`))}
+   <td class="num">${(v.pricelist||[]).length}</td></tr>`))}
  </div>`;
 }
 function exportVendors(){
@@ -2536,6 +2816,7 @@ function editVendor(id){
  </div><h3>قائمة الأسعار</h3><div id="v_prices"></div>
  <div class="bar"><button class="btn sec sm" onclick="vendorPrices.push({item:S.items[0].id,price:+S.items[0].cost||0,minQty:1,leadTimeDays:3});drawVendorPrices()">+ سعر منتج</button></div>
  <div class="foot"><button class="btn" onclick="saveVendor('${id||""}')">حفظ</button>
+ ${id?`<button class="btn danger" onclick="delVendor('${id}');if(!S.suppliers.find(x=>x.id==='${id}'))closeModal()">حذف</button>`:""}
  <button class="btn sec" onclick="closeModal()">إلغاء</button></div>`,true);
  drawVendorPrices();}
 function drawVendorPrices(){
@@ -2561,12 +2842,10 @@ function purchAgreements(){
  $("#purchBody").innerHTML=`<div class="panel"><div class="bar"><h3 style="margin:0">اتفاقيات الشراء</h3><div class="sp"></div>
  ${bulkBar("purchaseAgreements")}
  <button class="btn sm" onclick="editAgreement()">+ اتفاقية</button></div>
- ${tbl([chkHead("purchaseAgreements"),"الرقم","المورد","من","إلى","السطور","الإجمالي التقريبي","الحالة",""],
-  (S.purchaseAgreements||[]).map(a=>`<tr><td>${delChk("purchaseAgreements",a.id)}</td><td>${esc(a.no)}</td><td>${esc(vendorOf(a.party).name)}</td>
+ ${tbl([chkHead("purchaseAgreements"),"الرقم","المورد","من","إلى","السطور","الإجمالي التقريبي","الحالة"],
+  (S.purchaseAgreements||[]).map(a=>`<tr${rowOpen(`viewAgreement('${a.id}')`)}><td>${delChk("purchaseAgreements",a.id)}</td><td>${esc(a.no)}</td><td>${esc(vendorOf(a.party).name)}</td>
    <td>${a.start}</td><td>${a.end}</td><td class="num">${a.lines.length}</td>
-   <td class="num">${fmt(calcDoc(a.lines,0,15).total)}</td><td>${poBadge(a.state)}</td>
-   <td><button class="btn sec sm" onclick="rfqFromAgreement('${a.id}')">إنشاء طلب عرض سعر</button>
-   <button class="btn danger sm" onclick="delAgreement('${a.id}')">حذف</button></td></tr>`))}
+   <td class="num">${fmt(calcDoc(a.lines,0,15).total)}</td><td>${poBadge(a.state)}</td></tr>`))}
  </div>`;}
 let agrLines=[];
 function editAgreement(){
@@ -2589,14 +2868,14 @@ function drawAgrLines(){
   <td><button class="btn danger sm" onclick="agrLines.splice(${i},1);drawAgrLines()">×</button></td></tr>`));}
 function saveAgreement(){
  if(!agrLines.length){alert("أضف صنفًا");return;}
- S.purchaseAgreements.push({id:uid(),no:"AGR-"+((S.purchaseAgreements||[]).length+1).toString().padStart(4,"0"),
+ S.purchaseAgreements.push({id:uid(),no:nextPrefixedNo("AGR",S.purchaseAgreements||[]),
   party:document.getElementById("ag_party").value,start:document.getElementById("ag_start").value,
   end:document.getElementById("ag_end").value,state:"confirmed",lines:JSON.parse(JSON.stringify(agrLines))});
  save();closeModal();render();}
 function delAgreement(id){const a=S.purchaseAgreements.find(x=>x.id===id);if(a)singleDelete("purchaseAgreements",id,"الاتفاقية "+a.no);}
 function rfqFromAgreement(id){
  const a=S.purchaseAgreements.find(x=>x.id===id);
- const d={id:uid(),no:"RFQ-"+(S.purch.filter(x=>x.kind==="طلب عرض سعر").length+1).toString().padStart(4,"0"),
+ const d={id:uid(),no:nextPrefixedNo("RFQ",S.purch),
   kind:"طلب عرض سعر",state:"draft",posted:false,date:today(),expectedDate:a.end,party:a.party,
   pay:"آجل",discount:0,vat:taxRate(),agreementId:a.id,
   lines:a.lines.map(l=>({...l,id:uid()}))};
@@ -2629,7 +2908,7 @@ function exportPurchAnalysis(){
 /* ---------- sales v2 (Odoo-style) ---------- */
 let salesTab="dash";
 const SO_STATES={draft:"مسودة",sent:"مرسل",confirmed:"مؤكد",done:"منتهي",cancel:"ملغي"};
-const soBadge=st=>`<span class="badge ${st==="done"||st==="confirmed"?"ok":st==="cancel"?"warn":""}">${SO_STATES[st]||st}</span>`;
+const soBadge=(st,d)=>`<span class="badge ${st==="done"||st==="confirmed"?"ok":st==="cancel"?"warn":""}">${d&&["confirmed","done"].includes(st)?soProgressLabel(d):(SO_STATES[st]||st)}</span>`;
 function customerOf(id){return S.customers.find(c=>c.id===id)||{name:"—",paymentTermsDays:30,creditLimit:0,pricelist:[]};}
 function customerPrice(customerId,itemId,qty){
  const rows=(customerOf(customerId).pricelist||[]).filter(r=>r.item===itemId&&(+qty||1)>=(+r.minQty||1));
@@ -2642,17 +2921,30 @@ function soRemainingTotals(d){
   toDeliver+=Math.max(st.toDeliver,0);
   toInvoice+=Math.max(d.invoicePolicy==="ordered"?st.toInvoiceOrdered:st.toInvoiceDelivered,0);}
  return{toDeliver:Math.round(toDeliver*1000)/1000,toInvoice:Math.round(toInvoice*1000)/1000};}
+function soProgressLabel(d){
+ if(!["confirmed","done"].includes(d.state))return SO_STATES[d.state]||d.state;
+ let ordered=0,delivered=0,invoiced=0;
+ for(const l of d.lines){const st=soLineStatus(S,d,l);ordered+=st.ordered;delivered+=st.delivered;invoiced+=st.invoiced;}
+ if(delivered<=0.0001&&invoiced<=0.0001)return "مؤكد — بانتظار التسليم";
+ if(delivered<ordered-0.0001)return invoiced>0.0001?"تسليم وفوترة جزئية":"تسليم جزئي";
+ if(invoiced<=0.0001)return "مسلّم — بانتظار الفوترة";
+ if(invoiced<ordered-0.0001)return "فوترة جزئية";
+ return "منتهي";}
 function refreshSOState(d){
- if(d.state!=="confirmed")return;
+ if(!["confirmed","done"].includes(d.state))return;
  const r=soRemainingTotals(d);
- if(r.toDeliver<=0.0001&&soRemainingTotals({...d,invoicePolicy:"ordered"}).toInvoice<=0.0001)d.state="done";}
+ d.state=(r.toDeliver<=0.0001&&soRemainingTotals({...d,invoicePolicy:"ordered"}).toInvoice<=0.0001)?"done":"confirmed";
+ d.progress=soProgressLabel(d);}
+function refreshAllOrderStates(){
+ for(const d of S.purch||[])if(d.kind==="أمر شراء")refreshPOState(d);
+ for(const d of S.sales||[])if(d.kind==="أمر بيع")refreshSOState(d);}
 function vSales(){
- const tabs=[["dash","لوحة المبيعات"],["orders","عروض وأوامر البيع"],["customers","العملاء وقوائم الأسعار"],["analysis","التقارير"]];
+ const tabs=[["dash","لوحة المبيعات"],["orders","عروض وأوامر البيع"],["customers","العملاء وقوائم الأسعار"],["analysis","التقارير"],["advanced","الأدوات المتقدمة"]];
  if(isAdminUser())tabs.push(["settings","إعدادات المبيعات"]);
  $("#main").innerHTML=`<h2>المبيعات</h2>
  <div class="bar">${tabs.map(([k,t])=>`<button class="btn ${salesTab===k?"":"sec"} sm" onclick="salesTab='${k}';render()">${t}</button>`).join("")}</div>
  <div id="salesBody"></div>`;
- ({dash:salesDash,orders:salesOrders,customers:salesCustomers,analysis:salesAnalysisView,settings:()=>{$("#salesBody").innerHTML=moduleSettingsPanel("sales");}}[salesTab]||salesDash)();
+ ({dash:salesDash,orders:salesOrders,customers:salesCustomers,analysis:salesAnalysisView,advanced:()=>advView("sales","salesBody"),settings:()=>{$("#salesBody").innerHTML=moduleSettingsPanel("sales");}}[salesTab]||salesDash)();
 }
 function salesDash(){
  const quotes=S.sales.filter(d=>d.kind==="عرض سعر"&&["draft","sent"].includes(d.state));
@@ -2675,12 +2967,11 @@ function salesDash(){
    ${overCredit.length?`<div style="color:#b3261e;font-size:13px">${overCredit.map(c=>esc(c.name)).join("، ")}</div>`:""}</div>
  </div>
  <div class="panel"><h3>أوامر بانتظار التسليم أو الفوترة</h3>
- ${tbl(["الأمر","العميل","التسليم","للتسليم","للفوترة","الإجمالي","الحالة",""],
+ ${tbl(["الأمر","العميل","التسليم","للتسليم","للفوترة","الإجمالي","الحالة"],
   [...new Set([...toDeliver,...toInvoice])].map(d=>{const r=soRemainingTotals(d);
-   return `<tr><td>${esc(d.no)}</td><td>${esc(customerOf(d.party).name)}</td><td>${d.deliveryDate||""}</td>
+   return `<tr${rowOpen(`viewSO('${d.id}')`)}><td>${esc(d.no)}</td><td>${esc(customerOf(d.party).name)}</td><td>${d.deliveryDate||""}</td>
    <td class="num">${r.toDeliver}</td><td class="num">${r.toInvoice}</td>
-   <td class="num">${fmt(calcDoc(d.lines,d.discount,d.vat).total)}</td><td>${soBadge(d.state)}</td>
-   <td><button class="btn sec sm" onclick="viewSO('${d.id}')">فتح</button></td></tr>`;}))}
+   <td class="num">${fmt(calcDoc(d.lines,d.discount,d.vat).total)}</td><td>${soBadge(d.state,d)}</td></tr>`;}))}
  </div>`;
 }
 function salesOrders(){
@@ -2691,30 +2982,16 @@ function salesOrders(){
   <button class="btn sec sm" onclick="exportSales()">تصدير CSV</button>
   <button class="btn sec sm" onclick="view='acc';accTab='invoices';render()">فواتير العملاء</button>
   <button class="btn sm" onclick="editSO()">+ عرض سعر</button></div>
- ${tbl([chkHead("salesOrd"),"الرقم","التاريخ","النوع","العميل","المندوب","الصلاحية/التسليم","الإجمالي","الحالة",""],
+ ${tbl([chkHead("salesOrd"),"الرقم","التاريخ","النوع","العميل","المندوب","الصلاحية/التسليم","الإجمالي","الحالة"],
   docs.map(d=>{const t=calcDoc(d.lines,d.discount,d.vat);const isSO=d.kind==="عرض سعر"||d.kind==="أمر بيع";
    const avail=isSO&&d.state==="confirmed"?stockAvailability(S,d):null;
    const credit=isSO?creditCheck(S,d.party):null;
-   return `<tr><td>${delChk("salesOrd",d.id)}</td><td>${esc(d.no)}${d.downPayment?' <span class="badge">دفعة مقدمة</span>':""}${avail&&!avail.ok?' <span class="badge warn">مخزون</span>':""}${credit&&credit.over?' <span class="badge warn">ائتمان</span>':""}</td>
+   return `<tr${rowOpen(`viewSO('${d.id}')`)}><td>${delChk("salesOrd",d.id)}</td><td>${esc(d.no)}${d.downPayment?' <span class="badge">دفعة مقدمة</span>':""}${avail&&!avail.ok?' <span class="badge warn">مخزون</span>':""}${credit&&credit.over?' <span class="badge warn">ائتمان</span>':""}</td>
    <td>${d.date}</td><td>${esc(d.kind)}</td><td>${esc(customerOf(d.party).name)}</td>
    <td>${esc(d.salesperson||"—")}</td>
    <td>${d.kind==="عرض سعر"?(d.validityDate||""):(d.deliveryDate||"")}</td>
    <td class="num">${fmt(t.total)}</td>
-   <td>${soBadge(d.state)}</td>
-   <td>
-   ${isSO?`<button class="btn sec sm" onclick="viewSO('${d.id}')">فتح</button>
-    <button class="btn sec sm" onclick="printDoc('sales','${d.id}')">طباعة</button>
-    ${["draft","sent"].includes(d.state)?`<button class="btn sec sm" onclick="editSO('${d.id}')">تعديل</button>`:""}
-    ${d.state==="draft"?`<button class="btn sec sm" onclick="sendSO('${d.id}')">إرسال</button>`:""}
-    ${["draft","sent"].includes(d.state)?`<button class="btn sm" onclick="confirmSO('${d.id}')">تأكيد أمر بيع</button>`:""}
-    ${d.state==="confirmed"?`<button class="btn sm" onclick="deliverSO('${d.id}')">تسليم</button>
-     <button class="btn sec sm" onclick="invoiceFromSO('${d.id}')">إنشاء فاتورة</button>
-     <button class="btn sec sm" onclick="downPaymentSO('${d.id}')">دفعة مقدمة</button>
-     <button class="btn sec sm" onclick="returnSO('${d.id}')">مرتجع</button>`:""}
-    ${!["done","cancel"].includes(d.state)?`<button class="btn danger sm" onclick="cancelSO('${d.id}')">إلغاء</button>`:""}`
-   :""}
-   <button class="btn danger sm" onclick="delDoc('sales','${d.id}')">حذف</button>
-   </td></tr>`;}))}
+   <td>${soBadge(d.state,d)}</td></tr>`;}))}
  </div>`;
 }
 function exportSales(){
@@ -2793,7 +3070,7 @@ function saveSO(id){
   &&!(ME&&(ME.super||ME.role==="admin"))){alert("الخصم أكبر من الحد المسموح في الإعدادات ("+maxDisc+"%) — يحتاج مدير المنشأة");return;}
  if(!soLines.length||soLines.some(l=>!(+l.qty>0))){alert("أدخل أصنافًا بكميات صحيحة");return;}
  const d=id?S.sales.find(x=>x.id===id):{id:uid(),kind:"عرض سعر",state:"draft",posted:false,
-  no:"QT-"+(S.sales.filter(x=>x.kind==="عرض سعر").length+1).toString().padStart(4,"0")};
+  no:nextPrefixedNo("QT",S.sales)};
  d.party=document.getElementById("so_party").value;
  d.date=document.getElementById("so_date").value||today();
  d.validityDate=document.getElementById("so_validity").value||d.date;
@@ -2815,7 +3092,7 @@ function confirmSO(id){
  if(chk.over&&ms("sales").creditWarning==="block"){alert(`تجاوز حد الائتمان: التعرض سيصبح ${fmt(chk.projected)} والحد ${fmt(chk.limit)} — التأكيد ممنوع من الإعدادات`);return;}
  if(chk.over&&ms("sales").creditWarning!=="off"&&!confirm(`تنبيه ائتمان: تعرض العميل سيصبح ${fmt(chk.projected)} وحد الائتمان ${fmt(chk.limit)} (تجاوز ${fmt(chk.excess)}).\n\nتأكيد أمر البيع رغم ذلك؟`))return;
  if(d.kind==="عرض سعر"){d.kind="أمر بيع";
-  d.no="SO-"+(S.sales.filter(x=>x.kind==="أمر بيع"&&x.id!==d.id).length+1).toString().padStart(4,"0");}
+  d.no=nextPrefixedNo("SO",S.sales);}
  d.state="confirmed";d.confirmDate=today();
  const op=ensureOrderOp("sales",d);save();render();
  if(op)alert("تم تأكيد أمر البيع "+d.no+" — إذن التسليم "+op.no+" مسودة جاهز في المخزون ← العمليات");}
@@ -2829,7 +3106,7 @@ function viewSO(id){
  const d=S.sales.find(x=>x.id===id),t=calcDoc(d.lines,d.discount,d.vat);
  const avail=stockAvailability(S,d),chk=creditCheck(S,d.party);
  const mg=marginReport(S).byOrder.find(r=>r.key===d.no);
- openModal(`<h3>${esc(d.kind)} ${esc(d.no)} ${soBadge(d.state)}</h3>
+ openModal(`<h3>${esc(d.kind)} ${esc(d.no)} ${soBadge(d.state,d)}</h3>
  <div style="margin-bottom:12px">العميل: ${esc(customerOf(d.party).name)} · التاريخ: ${d.date} ·
  صلاحية العرض: ${d.validityDate||""} · التسليم: ${d.deliveryDate||""} · المندوب: ${esc(d.salesperson||"—")} ·
  الفوترة: ${d.invoicePolicy==="ordered"?"حسب المطلوب":"حسب المسلم"}</div>
@@ -2850,13 +3127,18 @@ function viewSO(id){
  ${(()=>{const invs=S.sales.filter(x=>(x.kind==="فاتورة"||x.kind==="إشعار دائن")&&x.sourceSoId===d.id);
    return invs.length?`<div class="panel">الفواتير المرتبطة: ${invs.map(b=>esc(b.no)+" ("+docStatus(S,"sales",b)+")").join("، ")}
    <button class="btn sec sm" onclick="closeModal();view='acc';accTab='invoices';render()">فتح فواتير العملاء</button></div>`:"";})()}
- <div class="foot">
+ ${detailFoot(`
+ ${["draft","sent"].includes(d.state)?`<button class="btn sec" onclick="editSO('${d.id}')">تعديل</button>`:""}
+ ${d.state==="draft"?`<button class="btn sec" onclick="sendSO('${d.id}');viewSO('${d.id}')">إرسال</button>`:""}
+ ${["draft","sent"].includes(d.state)?`<button class="btn" onclick="confirmSO('${d.id}');viewSO('${d.id}')">تأكيد أمر بيع</button>`:""}
  ${d.state==="confirmed"?`<button class="btn" onclick="deliverSO('${d.id}')">تسليم منتجات</button>
   <button class="btn sec" onclick="invoiceFromSO('${d.id}')">إنشاء فاتورة</button>
   <button class="btn sec" onclick="downPaymentSO('${d.id}')">فاتورة دفعة مقدمة</button>
   <button class="btn sec" onclick="returnSO('${d.id}')">مرتجع / إشعار دائن</button>`:""}
  <button class="btn sec" onclick="printDoc('sales','${d.id}')">طباعة</button>
- <button class="btn sec" onclick="closeModal()">إغلاق</button></div>`,true);}
+ ${!["done","cancel"].includes(d.state)?`<button class="btn danger" onclick="cancelSO('${d.id}');viewSO('${d.id}')">إلغاء الأمر</button>`:""}
+ <button class="btn danger" onclick="delDoc('sales','${d.id}');if(!S.sales.find(x=>x.id==='${d.id}'))closeModal()">حذف</button>`)}`,true);
+ applyPermUI();}
 function deliverSO(id){
  const d=S.sales.find(x=>x.id===id);
  const op=ensureOrderOp("sales",d);
@@ -2880,7 +3162,7 @@ function saveDeliverySO(id){
  const loc=document.getElementById("dl_loc").value;
  for(const l of lines)if(stockOf(S,l.item,loc)<l.qty&&
   !confirm(`رصيد ${itemOf(l.item).name} في الموقع غير كافٍ — التسليم رغم ذلك؟`))return;
- const op={id:uid(),no:"WH/"+(S.stockOps.length+1).toString().padStart(4,"0"),type:"delivery",
+ const op={id:uid(),no:nextOpNo(),type:"delivery",
   date,state:"done",fromLoc:loc,toLoc:"customer",ref:d.no,soId:d.id,fromInvoice:true,lines};
  S.stockOps.push(op);applyOpToLedger(op);
  const val=Math.round(lines.reduce((t,l)=>t+l.qty*l.cost,0)*100)/100;
@@ -2898,7 +3180,7 @@ function invoiceFromSO(id){
    cost:+l.cost||0});}
  if(!lines.length){alert(d.invoicePolicy==="ordered"?"لا توجد كمية مطلوبة غير مفوترة":"لا توجد كمية مسلمة غير مفوترة — سلّم أولًا أو غيّر سياسة الفوترة");return;}
  const due=new Date();due.setDate(due.getDate()+(+customerOf(d.party).paymentTermsDays||+ms("sales").paymentTermsDays||30));
- const inv={id:uid(),no:(gs().invoicePrefix||"INV")+"-"+(S.sales.filter(x=>x.kind==="فاتورة").length+1).toString().padStart(4,"0"),
+ const inv={id:uid(),no:nextPrefixedNo(gs().invoicePrefix||"INV",S.sales),
   kind:"فاتورة",date:today(),dueDate:due.toISOString().slice(0,10),party:d.party,pay:"آجل",
   discount:d.discount||0,vat:taxRate(),posted:false,sourceSoId:d.id,salesperson:d.salesperson||"",lines};
  /* deduct posted down payments not yet deducted */
@@ -2927,7 +3209,7 @@ function saveDownPaymentSO(id){
  const net=amt>0?amt:Math.round(t.net*pct)/100;
  if(!(net>0)){alert("أدخل نسبة أو مبلغًا صحيحًا");return;}
  const due=new Date();due.setDate(due.getDate()+(+customerOf(d.party).paymentTermsDays||+ms("sales").paymentTermsDays||30));
- const inv={id:uid(),no:(gs().invoicePrefix||"INV")+"-"+(S.sales.filter(x=>x.kind==="فاتورة").length+1).toString().padStart(4,"0"),
+ const inv={id:uid(),no:nextPrefixedNo(gs().invoicePrefix||"INV",S.sales),
   kind:"فاتورة",downPayment:true,date:today(),dueDate:due.toISOString().slice(0,10),
   party:d.party,pay:"آجل",discount:0,vat:taxRate(),posted:false,sourceSoId:d.id,
   salesperson:d.salesperson||"",
@@ -2965,10 +3247,10 @@ function saveReturnSO(id){
    cost:returnCost,soLineId:l.id,lot:"",expiry:""});});
  if(over){alert("كمية المرتجع أكبر من المسلم غير المرتجع في أحد السطور");return;}
  if(!lines.length){alert("أدخل كمية مرتجع");return;}
- const cn={id:uid(),no:"CN-"+(S.sales.filter(x=>x.kind==="إشعار دائن").length+1).toString().padStart(4,"0"),
+ const cn={id:uid(),no:nextPrefixedNo("CN",S.sales),
   kind:"إشعار دائن",date:today(),dueDate:today(),party:d.party,pay:"آجل",
   discount:d.discount||0,vat:taxRate(),posted:false,sourceSoId:d.id,salesperson:d.salesperson||"",lines};
- const op={id:uid(),no:"WH/"+(S.stockOps.length+1).toString().padStart(4,"0"),type:"receipt",
+ const op={id:uid(),no:nextOpNo(),type:"receipt",
   date:today(),state:"done",fromLoc:"customer",toLoc:defaultLocId(),ref:cn.no,soId:d.id,
   fromInvoice:true,lines:opLines};
  S.stockOps.push(op);applyOpToLedger(op);cn.returnOpId=op.id;
@@ -2976,22 +3258,20 @@ function saveReturnSO(id){
  if(val>0)S.journals.push({id:uid(),date:today(),ref:cn.no,journal:"مبيعات",state:"posted",partner:d.party,
   desc:"عكس تكلفة مرتجع "+d.no,
   lines:[{account:da("inventory"),debit:val,credit:0},{account:da("cogs"),debit:0,credit:val}]});
- S.sales.push(cn);save();closeModal();view="acc";accTab="invoices";render();
+ S.sales.push(cn);refreshSOState(d);save();closeModal();view="acc";accTab="invoices";render();
  alert("تم استلام المرتجع وإنشاء الإشعار الدائن "+cn.no+" — رحّله من المحاسبة ← فواتير العملاء");}
 function salesCustomers(){
  $("#salesBody").innerHTML=`<div class="panel"><div class="bar"><h3 style="margin:0">العملاء</h3><div class="sp"></div>
  ${bulkBar("customers")}
  <button class="btn sec sm" onclick="exportCustomers()">تصدير CSV</button>
  <button class="btn sm" onclick="editCustomer()">+ عميل</button></div>
- ${tbl([chkHead("customers"),"العميل","الجوال","الرقم الضريبي","شروط الدفع","حد الائتمان","التعرض الحالي","المندوب","أسعار مسجلة",""],
+ ${tbl([chkHead("customers"),"العميل","الجوال","الرقم الضريبي","شروط الدفع","حد الائتمان","التعرض الحالي","المندوب","أسعار مسجلة"],
   S.customers.map(c=>{const chk=creditCheck(S,c.id);
-   return `<tr><td>${delChk("customers",c.id)}</td><td>${esc(c.name)}</td><td>${esc(c.phone||"")}</td><td>${esc(c.vat||"")}</td>
+   return `<tr${rowOpen(`viewCustomer('${c.id}')`)}><td>${delChk("customers",c.id)}</td><td>${esc(c.name)}</td><td>${esc(c.phone||"")}</td><td>${esc(c.vat||"")}</td>
    <td class="num">${+c.paymentTermsDays||0} يوم</td>
    <td class="num">${+c.creditLimit?fmt(c.creditLimit):"بدون حد"}</td>
    <td class="num">${fmt(chk.exposure.total)}${chk.over?' <span class="badge warn">تجاوز</span>':""}</td>
-   <td>${esc(c.salesperson||"—")}</td><td class="num">${(c.pricelist||[]).length}</td>
-   <td><button class="btn sec sm" onclick="editCustomer('${c.id}')">تعديل وقائمة أسعار</button>
-   <button class="btn danger sm" onclick="delCustomer('${c.id}')">حذف</button></td></tr>`;}))}
+   <td>${esc(c.salesperson||"—")}</td><td class="num">${(c.pricelist||[]).length}</td></tr>`;}))}
  </div>`;
 }
 function exportCustomers(){
@@ -3018,6 +3298,7 @@ function editCustomer(id){
  </div><h3>قائمة الأسعار</h3><div id="cu_prices"></div>
  <div class="bar"><button class="btn sec sm" onclick="customerPrices.push({item:S.items[0].id,price:+S.items[0].price||0,minQty:1});drawCustomerPrices()">+ سعر منتج</button></div>
  <div class="foot"><button class="btn" onclick="saveCustomer('${id||""}')">حفظ</button>
+ ${id?`<button class="btn danger" onclick="delCustomer('${id}');if(!S.customers.find(x=>x.id==='${id}'))closeModal()">حذف</button>`:""}
  <button class="btn sec" onclick="closeModal()">إلغاء</button></div>`,true);
  drawCustomerPrices();}
 function drawCustomerPrices(){
@@ -3094,15 +3375,11 @@ function vDocs(kind){
   ${bulkBar(kind)}
   <button class="btn sec sm" onclick="exportDocs('${kind}')">تصدير CSV</button>
   <button class="btn sm" onclick="editDoc('${kind}')">+ مستند جديد</button></div>
- ${tbl([chkHead(kind),"الرقم","التاريخ","النوع",m.partyLabel,"الإجمالي","الحالة",""],
+ ${tbl([chkHead(kind),"الرقم","التاريخ","النوع",m.partyLabel,"الإجمالي","الحالة"],
   docs.slice().reverse().map(d=>{const t=calcDoc(d.lines,d.discount,d.vat);
-   return `<tr><td>${delChk(kind,d.id)}</td><td>${esc(d.no)}</td><td>${d.date}</td><td>${esc(d.kind)}</td>
+   return `<tr${rowOpen(`viewDoc('${kind}','${d.id}')`)}><td>${delChk(kind,d.id)}</td><td>${esc(d.no)}</td><td>${d.date}</td><td>${esc(d.kind)}</td>
    <td>${esc(partyName(kind,d.party))}</td><td class="num">${fmt(t.total)}</td>
-   <td>${accBadge(d.kind==="فاتورة"?docStatus(S,kind,d):(d.posted?"مرحّل":"مسودة"))}</td>
-   <td><button class="btn sec sm" onclick="printDoc('${kind}','${d.id}')">طباعة</button>
-   ${d.posted?"":`<button class="btn sec sm" onclick="editDoc('${kind}','${d.id}')">تعديل</button>
-   <button class="btn sm" onclick="postDoc('${kind}','${d.id}')">ترحيل</button>`}
-   <button class="btn danger sm" onclick="delDoc('${kind}','${d.id}')">حذف</button></td></tr>`;}))}
+   <td>${accBadge(d.kind==="فاتورة"||d.kind==="إشعار دائن"?docStatus(S,kind,d):(d.posted?"مرحّل":"مسودة"))}</td></tr>`;}))}
  </div>`;
 }
 function exportDocs(kind){
@@ -3156,7 +3433,7 @@ function dTot(){
 function saveDoc(kind,id){
  if(!dLines.length){alert("أضف صنفًا واحدًا على الأقل");return;}
  const m=DOCMETA[kind];
- const d=id?S[kind].find(x=>x.id===id):{id:uid(),no:m.prefix+"-"+(S[kind].length+1).toString().padStart(4,"0"),posted:false};
+ const d=id?S[kind].find(x=>x.id===id):{id:uid(),no:nextPrefixedNo(m.prefix,S[kind]),posted:false};
  d.kind=$("#d_kind").value;d.date=$("#d_date").value||today();d.party=$("#d_party").value;
  d.pay=$("#d_pay").value;d.dueDate=$("#d_due").value||d.date;d.discount=parseFloat($("#d_disc").value)||0;d.vat=parseFloat($("#d_vat").value)||0;
  d.lines=JSON.parse(JSON.stringify(dLines));
@@ -3194,7 +3471,7 @@ function postDoc(kind,id){
   /* delivery already moved stock from the sales order; down payment moves nothing */
  }else if(!d.stockOpId){
   const loc=defaultLocId();
-  const op={id:uid(),no:"WH/"+(S.stockOps.length+1).toString().padStart(4,"0"),
+  const op={id:uid(),no:nextOpNo(),
    type:kind==="sales"?"delivery":"receipt",date:d.date,state:"done",
    fromLoc:kind==="sales"?loc:"supplier",toLoc:kind==="sales"?"customer":loc,
    ref:d.no,fromInvoice:true,
@@ -3249,7 +3526,7 @@ function postDoc(kind,id){
  if(kind==="purch"&&d.sourcePoId){const po=S.purch.find(x=>x.id===d.sourcePoId);if(po)refreshPOState(po);}
  if(kind==="sales"&&d.sourceSoId){const so=S.sales.find(x=>x.id===d.sourceSoId);if(so)refreshSOState(so);}
  if(d.pay==="نقدي"&&t.total>0){
-  const no="PAY-"+(S.payments.length+1).toString().padStart(4,"0");
+  const no=nextPrefixedNo("PAY",S.payments);
   S.payments.push({id:uid(),no,date:d.date,partyKind:kind==="sales"?"customer":"supplier",
    party:d.party,amount:t.total,method:"cash",ref:d.no,memo:"دفع نقدي مع الفاتورة",
    allocations:[{docKind:kind,docId:d.id,amount:t.total}]});
@@ -3289,13 +3566,13 @@ function printDoc(kind,id){
 let hrTab="dash",hrMonth=new Date().toISOString().slice(0,7);
 const empOf=id=>S.employees.find(e=>e.id===id)||{name:"—"};
 const deptName=id=>(S.departments.find(d=>d.id===id)||{}).name||"—";
-const HR_TABS=[["dash","نظرة عامة"],["employees","الموظفون"],["attendance","الحضور"],["leave","الإجازات"],["payroll","الرواتب"],["loans","السلف والقروض"],["reports","التقارير"]];
+const HR_TABS=[["dash","نظرة عامة"],["employees","الموظفون"],["attendance","الحضور"],["leave","الإجازات"],["payroll","الرواتب"],["loans","السلف والقروض"],["reports","التقارير"],["advanced","الأدوات المتقدمة"]];
 function vHr(){
  const tabs=isAdminUser()?[...HR_TABS,["settings","إعدادات الموارد البشرية"]]:HR_TABS;
  $("#main").innerHTML=`<h2>الموارد البشرية</h2>
  <div class="bar">${tabs.map(([k,t])=>`<button class="btn ${hrTab===k?"":"sec"} sm" onclick="hrTab='${k}';render()">${t}</button>`).join("")}</div>
  <div id="hrBody"></div>`;
- ({dash:hrDash,employees:hrEmployees,attendance:hrAttendance,leave:hrLeave,payroll:hrPayroll,loans:hrLoans,reports:hrReports,settings:hrSettingsView}[hrTab]||hrDash)();
+ ({dash:hrDash,employees:hrEmployees,attendance:hrAttendance,leave:hrLeave,payroll:hrPayroll,loans:hrLoans,reports:hrReports,advanced:()=>advView("hr","hrBody"),settings:hrSettingsView}[hrTab]||hrDash)();
 }
 function hrDash(){
  const active=S.employees.filter(e=>e.active!==false);
@@ -3321,20 +3598,17 @@ function hrEmployees(){
  <button class="btn sec sm" onclick="exportEmployees()">تصدير CSV</button>
  <button class="btn sec sm" onclick="editDepartment()">+ قسم</button>
  <button class="btn sm" onclick="editEmployee()">+ موظف</button></div>
- ${tbl([chkHead("employees"),"الموظف","الوظيفة","القسم","المدير","الأساسي","البدلات","الإقامة تنتهي","الحالة",""],
-  S.employees.map(e=>`<tr><td>${delChk("employees",e.id)}</td><td>${esc(e.name)}</td><td>${esc(e.job)}</td><td>${esc(deptName(e.department))}</td>
+ ${tbl([chkHead("employees"),"الموظف","الوظيفة","القسم","المدير","الأساسي","البدلات","الإقامة تنتهي","الحالة"],
+  S.employees.map(e=>`<tr${rowOpen(`viewEmployee('${e.id}')`)}><td>${delChk("employees",e.id)}</td><td>${esc(e.name)}</td><td>${esc(e.job)}</td><td>${esc(deptName(e.department))}</td>
   <td>${esc(e.manager?empOf(e.manager).name:"—")}</td><td class="num">${fmt(+e.basic||+e.salary||0)}</td>
   <td class="num">${fmt((+e.housing||0)+(+e.transport||0)+(+e.otherAllowance||0))}</td>
-  <td>${e.iqamaExpiry||"—"}</td><td>${e.active===false?'<span class="badge warn">غير نشط</span>':'<span class="badge ok">نشط</span>'}</td>
-  <td><button class="btn sec sm" onclick="editEmployee('${e.id}')">تعديل</button>
-  <button class="btn danger sm" onclick="delEmployee('${e.id}')">حذف</button></td></tr>`))}</div>
+  <td>${e.iqamaExpiry||"—"}</td><td>${e.active===false?'<span class="badge warn">غير نشط</span>':'<span class="badge ok">نشط</span>'}</td></tr>`))}</div>
  <div class="panel"><div class="bar"><h3 style="margin:0">الأقسام</h3><div class="sp"></div>
  ${bulkBar("departments")}
  <button class="btn sm" onclick="editDepartment()">+ قسم</button></div>
- ${tbl([chkHead("departments"),"القسم","الموظفون",""],S.departments.map(d=>`<tr>
+ ${tbl([chkHead("departments"),"القسم","الموظفون"],S.departments.map(d=>`<tr${rowOpen(`viewDepartment('${d.id}')`)}>
   <td>${delChk("departments",d.id)}</td><td>${esc(d.name)}</td>
-  <td class="num">${S.employees.filter(e=>e.department===d.id).length}</td>
-  <td><button class="btn danger sm" onclick="singleDelete('departments','${d.id}','القسم ${esc(d.name)}')">حذف</button></td></tr>`))}</div>`;
+  <td class="num">${S.employees.filter(e=>e.department===d.id).length}</td></tr>`))}</div>`;
 }
 function exportEmployees(){csvExport("الموظفون",["الاسم","الوظيفة","القسم","الأساسي","سكن","نقل","بدلات أخرى","الجوال","التعيين","الإقامة","انتهاء الإقامة","انتهاء الجواز","انتهاء الصحية"],
  S.employees.map(e=>[e.name,e.job,deptName(e.department),e.basic,e.housing,e.transport,e.otherAllowance,e.phone,e.hire,e.iqamaNo,e.iqamaExpiry,e.passportExpiry,e.healthExpiry]));}
@@ -3358,6 +3632,7 @@ function editEmployee(id){
  <div class="f"><label>خاضع للتأمينات</label><select id="e_gosi"><option value="1" ${e.gosiApplicable!==false?"selected":""}>نعم</option><option value="0" ${e.gosiApplicable===false?"selected":""}>لا</option></select></div>
  <div class="f"><label>الحالة</label><select id="e_active"><option value="1" ${e.active!==false?"selected":""}>نشط</option><option value="0" ${e.active===false?"selected":""}>غير نشط</option></select></div>
  </div><div class="foot"><button class="btn" onclick="saveEmployee('${id||""}')">حفظ</button>
+ ${id?`<button class="btn danger" onclick="delEmployee('${id}');if(!S.employees.find(x=>x.id==='${id}'))closeModal()">حذف</button>`:""}
  <button class="btn sec" onclick="closeModal()">إلغاء</button></div>`,true);
 }
 function saveEmployee(id){
@@ -3381,12 +3656,11 @@ function hrAttendance(){
  ${bulkBar("attendance")}
  <button class="btn sec sm" onclick="exportAttendance()">تصدير CSV</button>
  <button class="btn sm" onclick="editAttendance()">+ تسجيل يدوي</button></div>
- ${tbl([chkHead("attendance"),"التاريخ","الموظف","الحالة","دخول","خروج","ساعات",""],
+ ${tbl([chkHead("attendance"),"التاريخ","الموظف","الحالة","دخول","خروج","ساعات"],
   rows.map(a=>{const ci=timeToMin(a.checkIn),co=timeToMin(a.checkOut);
    const h=ci!==null&&co!==null&&co>ci?Math.round((co-ci)/60*100)/100:"";
-   return `<tr><td>${delChk("attendance",a.id)}</td><td>${a.date}</td><td>${esc(empOf(a.employee).name)}</td><td>${esc(a.status||"حاضر")}</td>
-   <td>${a.checkIn||""}</td><td>${a.checkOut||""}</td><td class="num">${h}</td>
-   <td><button class="btn danger sm" onclick="singleDelete('attendance','${a.id}','حضور ${esc(empOf(a.employee).name)} ${a.date}')">حذف</button></td></tr>`;}))}</div>
+   return `<tr${rowOpen(`viewAttendance('${a.id}')`)}><td>${delChk("attendance",a.id)}</td><td>${a.date}</td><td>${esc(empOf(a.employee).name)}</td><td>${esc(a.status||"حاضر")}</td>
+   <td>${a.checkIn||""}</td><td>${a.checkOut||""}</td><td class="num">${h}</td></tr>`;}))}</div>
  <div class="panel"><h3>ملخص الشهر</h3>
  ${tbl(["الموظف","أيام حضور","غياب","ساعات","تأخير (دقيقة)","إضافي (ساعة)"],
   S.employees.filter(e=>e.active!==false).map(e=>{const a=attendanceSummary(S,e.id,hrMonth);
@@ -3415,21 +3689,17 @@ function hrLeave(){
  ${bulkBar("leaveRequests")}
  <button class="btn sec sm" onclick="editLeaveType()">+ نوع إجازة</button>
  <button class="btn sm" onclick="editLeave()">+ طلب إجازة</button></div>
- ${tbl([chkHead("leaveRequests"),"الموظف","النوع","من","إلى","أيام","الحالة",""],
-  S.leaveRequests.slice().reverse().map(r=>`<tr><td>${delChk("leaveRequests",r.id)}</td><td>${esc(empOf(r.employee).name)}</td>
+ ${tbl([chkHead("leaveRequests"),"الموظف","النوع","من","إلى","أيام","الحالة"],
+  S.leaveRequests.slice().reverse().map(r=>`<tr${rowOpen(`viewLeave('${r.id}')`)}><td>${delChk("leaveRequests",r.id)}</td><td>${esc(empOf(r.employee).name)}</td>
   <td>${esc((S.leaveTypes.find(t=>t.id===r.type)||{}).name||"—")}</td><td>${r.from}</td><td>${r.to}</td>
   <td class="num">${r.days}</td>
-  <td>${r.state==="approved"?'<span class="badge ok">معتمدة</span>':r.state==="refused"?'<span class="badge warn">مرفوضة</span>':'<span class="badge">بانتظار الاعتماد</span>'}</td>
-  <td>${r.state==="draft"?`<button class="btn sm" onclick="decideLeave('${r.id}',true)">اعتماد</button>
-  <button class="btn danger sm" onclick="decideLeave('${r.id}',false)">رفض</button>`:""}
-  <button class="btn danger sm" onclick="singleDelete('leaveRequests','${r.id}','طلب إجازة ${esc(empOf(r.employee).name)}')">حذف</button></td></tr>`))}</div>
+  <td>${r.state==="approved"?'<span class="badge ok">معتمدة</span>':r.state==="refused"?'<span class="badge warn">مرفوضة</span>':'<span class="badge">بانتظار الاعتماد</span>'}</td></tr>`))}</div>
  <div class="panel"><div class="bar"><h3 style="margin:0">أنواع الإجازة</h3><div class="sp"></div>
  ${bulkBar("leaveTypes")}
  <button class="btn sm" onclick="editLeaveType()">+ نوع إجازة</button></div>
- ${tbl([chkHead("leaveTypes"),"النوع","أيام سنويًا","مدفوعة",""],
-  S.leaveTypes.map(t=>`<tr><td>${delChk("leaveTypes",t.id)}</td><td>${esc(t.name)}</td>
-  <td class="num">${t.daysPerYear}</td><td>${t.paid?"نعم":"لا"}</td>
-  <td><button class="btn danger sm" onclick="singleDelete('leaveTypes','${t.id}','نوع الإجازة ${esc(t.name)}')">حذف</button></td></tr>`))}</div>
+ ${tbl([chkHead("leaveTypes"),"النوع","أيام سنويًا","مدفوعة"],
+  S.leaveTypes.map(t=>`<tr${rowOpen(`viewLeaveType('${t.id}')`)}><td>${delChk("leaveTypes",t.id)}</td><td>${esc(t.name)}</td>
+  <td class="num">${t.daysPerYear}</td><td>${t.paid?"نعم":"لا"}</td></tr>`))}</div>
  <div class="panel"><h3>أرصدة الإجازات ${year}</h3>
  ${tbl(["الموظف",...S.leaveTypes.map(t=>esc(t.name))],
   S.employees.filter(e=>e.active!==false).map(e=>`<tr><td>${esc(e.name)}</td>${S.leaveTypes.map(t=>{
@@ -3471,25 +3741,47 @@ function hrPayroll(){
  <input type="month" id="pr_month" value="${hrMonth}"><div class="sp"></div>
  ${bulkBar("payrollRuns")}
  <button class="btn sm" onclick="createPayroll()">إنشاء مسير الشهر</button></div>
- ${tbl([chkHead("payrollRuns"),"الشهر","موظفون","إجمالي","تأمينات موظف","تأمينات شركة","صافي","الحالة",""],
+ ${tbl([chkHead("payrollRuns"),"الشهر","موظفون","إجمالي","تأمينات موظف","تأمينات شركة","صافي","الحالة"],
   S.payrollRuns.slice().sort((a,b)=>a.month<b.month?1:-1).map(r=>{const t=payrollTotals(r.lines);
-   return `<tr><td>${delChk("payrollRuns",r.id)}</td><td>${r.month}</td><td class="num">${r.lines.length}</td><td class="num">${fmt(t.gross)}</td>
+   return `<tr${rowOpen(`viewPayroll('${r.id}')`)}><td>${delChk("payrollRuns",r.id)}</td><td>${r.month}</td><td class="num">${r.lines.length}</td><td class="num">${fmt(t.gross)}</td>
    <td class="num">${fmt(t.gosiEmp)}</td><td class="num">${fmt(t.gosiEmployer)}</td><td class="num">${fmt(t.net)}</td>
-   <td>${r.state==="paid"?'<span class="badge ok">مدفوع</span>':r.state==="posted"?'<span class="badge">مرحّل</span>':'<span class="badge warn">مسودة</span>'}</td>
-   <td><button class="btn sec sm" onclick="viewPayroll('${r.id}')">عرض</button>
-   ${r.state==="draft"?`<button class="btn sm" onclick="postPayroll('${r.id}')">ترحيل قيد</button>`:""}
-   ${r.state==="posted"?`<button class="btn sm" onclick="payPayroll('${r.id}')">دفع الرواتب</button>`:""}
-   <button class="btn sec sm" onclick="exportWPS('${r.id}','csv')">ملف WPS CSV</button>
-   <button class="btn sec sm" onclick="exportWPS('${r.id}','txt')">ملف WPS TXT</button>
-   <button class="btn danger sm" onclick="delPayroll('${r.id}')">حذف</button></td></tr>`;}))}</div>`;
+   <td>${r.state==="paid"?'<span class="badge ok">مدفوع</span>':r.state==="posted"?'<span class="badge">مرحّل</span>':'<span class="badge warn">مسودة</span>'}</td></tr>`;}))}</div>`;
 }
 function createPayroll(){
  const month=$("#pr_month").value||hrMonth;hrMonth=month;
- if(S.payrollRuns.some(r=>r.month===month&&r.state!=="draft")){alert("يوجد مسير مرحّل لهذا الشهر");return;}
- S.payrollRuns=S.payrollRuns.filter(r=>!(r.month===month&&r.state==="draft"));
- const lines=S.employees.filter(e=>e.active!==false).map(e=>payrollLine(S,e,month));
+ const inPosted=new Set();
+ for(const r of S.payrollRuns)if(r.month===month&&r.state!=="draft")
+  for(const l of r.lines)inPosted.add(l.employee);
+ const emps=S.employees.filter(e=>e.active!==false);
+ if(!emps.length){alert("لا يوجد موظفون نشطون");return;}
+ openModal(`<h3>إنشاء مسير رواتب ${month} — اختر الموظفين</h3>
+ <div class="bar"><button class="btn sec sm" onclick="document.querySelectorAll('.pr_emp').forEach(c=>{if(!c.disabled)c.checked=true})">تحديد الكل</button>
+ <button class="btn sec sm" onclick="document.querySelectorAll('.pr_emp').forEach(c=>c.checked=false)">إلغاء التحديد</button></div>
+ ${tbl(["","الموظف","الوظيفة","القسم","الأساسي والبدلات","الحالة"],
+  emps.map(e=>{const done=inPosted.has(e.id);
+   const inDraft=S.payrollRuns.some(r=>r.month===month&&r.state==="draft"&&r.lines.some(l=>l.employee===e.id));
+   return `<tr><td><input type="checkbox" class="pr_emp" value="${e.id}" ${done?"disabled":"checked"}></td>
+   <td>${esc(e.name)}</td><td>${esc(e.job||"")}</td><td>${esc(deptName(e.department))}</td>
+   <td class="num">${fmt((+e.basic||+e.salary||0)+(+e.housing||0)+(+e.transport||0)+(+e.otherAllowance||0))}</td>
+   <td>${done?'<span class="badge ok">في مسير مرحّل</span>':inDraft?'<span class="badge warn">في مسودة — سيُنقل</span>':'<span class="badge">جديد</span>'}</td></tr>`;}))}
+ <div class="foot"><button class="btn" onclick="doCreatePayroll('${month}')">إنشاء المسير للمحددين</button>
+ <button class="btn sec" onclick="closeModal()">إلغاء</button></div>`,true);}
+function doCreatePayroll(month){
+ const ids=[...document.querySelectorAll(".pr_emp:checked")].map(c=>c.value);
+ if(!ids.length){alert("اختر موظفًا واحدًا على الأقل");return;}
+ const postedIds=new Set();
+ for(const r of S.payrollRuns)if(r.month===month&&r.state!=="draft")
+  for(const l of r.lines)postedIds.add(l.employee);
+ const chosen=ids.filter(id=>!postedIds.has(id));
+ if(!chosen.length){alert("المحددون موجودون بالفعل في مسير مرحّل لهذا الشهر");return;}
+ /* move chosen employees out of other drafts of same month to avoid duplicates */
+ for(const r of S.payrollRuns)if(r.month===month&&r.state==="draft")
+  r.lines=r.lines.filter(l=>!chosen.includes(l.employee));
+ S.payrollRuns=S.payrollRuns.filter(r=>!(r.month===month&&r.state==="draft"&&!r.lines.length));
+ const lines=chosen.map(id=>payrollLine(S,empOf(id),month));
  S.payrollRuns.push({id:uid(),month,date:today(),state:"draft",lines});
- save();render();}
+ save();closeModal();render();
+ alert("تم إنشاء مسير رواتب "+month+" لعدد "+lines.length+" موظف");}
 function delPayroll(id){const r=S.payrollRuns.find(x=>x.id===id);if(r)singleDelete("payrollRuns",id,"مسير رواتب "+r.month,r.state!=="draft");}
 function viewPayroll(id){
  const r=S.payrollRuns.find(x=>x.id===id),t=payrollTotals(r.lines);
@@ -3501,9 +3793,13 @@ function viewPayroll(id){
   <td class="num">${fmt(l.gosiEmp)}</td><td class="num"><b>${fmt(l.net)}</b></td>
   <td><button class="btn sec sm" onclick="printPayslip('${r.id}','${l.employee}')">قسيمة</button></td></tr>`))}
  <div class="tot" style="margin-top:12px">الصافي ${fmt(t.net)} ر.س · تكلفة الشركة ${fmt(t.employerCost)} ر.س</div>
- <div class="foot"><button class="btn sec" onclick="exportPayroll('${r.id}')">تصدير CSV</button>
- <button class="btn sec" onclick="exportWPS('${r.id}','csv')">ملف حماية الأجور WPS</button>
- <button class="btn sec" onclick="closeModal()">إغلاق</button></div>`,true);}
+ ${detailFoot(`${r.state==="draft"?`<button class="btn" onclick="postPayroll('${r.id}');viewPayroll('${r.id}')">ترحيل قيد</button>`:""}
+  ${r.state==="posted"?`<button class="btn" onclick="payPayroll('${r.id}');viewPayroll('${r.id}')">دفع الرواتب</button>`:""}
+  <button class="btn sec" onclick="exportPayroll('${r.id}')">تصدير CSV</button>
+  <button class="btn sec" onclick="exportWPS('${r.id}','csv')">ملف WPS CSV</button>
+  <button class="btn sec" onclick="exportWPS('${r.id}','txt')">ملف WPS TXT</button>
+  <button class="btn danger" onclick="delPayroll('${r.id}');if(!S.payrollRuns.find(x=>x.id==='${r.id}'))closeModal()">حذف</button>`)}`,true);
+ applyPermUI();}
 function exportPayroll(id){const r=S.payrollRuns.find(x=>x.id===id);
  csvExport("مسير رواتب "+r.month,["الموظف","أساسي","بدلات","إضافي","خصم غياب","خصم سلف","تأمينات موظف","تأمينات شركة","إجمالي","صافي"],
   r.lines.map(l=>[empOf(l.employee).name,l.basic,l.allowances,l.overtimePay,l.absenceDeduction,l.loanDeduction,l.gosiEmp,l.gosiEmployer,l.gross,l.net]));}
@@ -3519,6 +3815,7 @@ function payPayroll(id){
  const r=S.payrollRuns.find(x=>x.id===id),t=payrollTotals(r.lines);
  const method=prompt("الدفع من: اكتب bank للبنك أو cash للصندوق","bank");if(!method)return;
  const acc=method.trim()==="cash"?da("cash"):da("bank"),date=today();if(lockGuard(date))return;
+ if(!confirmOverdraft(acc,t.net,acc===da("bank")?"البنك":"الصندوق"))return;
  S.journals.push({id:uid(),date,ref:"PAY-SAL-"+r.month,journal:acc===da("bank")?"بنك":"صندوق",state:"posted",
   partner:"",desc:"دفع رواتب "+r.month,
   lines:[{account:"a15",debit:t.net,credit:0},{account:acc,debit:0,credit:t.net}]});
@@ -3545,11 +3842,11 @@ function hrLoans(){
  $("#hrBody").innerHTML=`<div class="panel"><div class="bar"><h3 style="margin:0">السلف والقروض</h3><div class="sp"></div>
  ${bulkBar("employeeLoans")}
  <button class="btn sm" onclick="editLoan()">+ سلفة / قرض</button></div>
- ${tbl([chkHead("employeeLoans"),"الموظف","النوع","المبلغ","القسط الشهري","من شهر","المتبقي",""],
-  S.employeeLoans.map(l=>`<tr><td>${delChk("employeeLoans",l.id)}</td><td>${esc(empOf(l.employee).name)}</td><td>${esc(l.kind)}</td>
+ ${tbl([chkHead("employeeLoans"),"الموظف","النوع","المبلغ","القسط الشهري","من شهر","المتبقي","الحالة"],
+  S.employeeLoans.map(l=>`<tr${rowOpen(`viewLoan('${l.id}')`)}><td>${delChk("employeeLoans",l.id)}</td><td>${esc(empOf(l.employee).name)}</td><td>${esc(l.kind)}</td>
   <td class="num">${fmt(l.amount)}</td><td class="num">${fmt(l.installment)}</td><td>${l.startMonth}</td>
   <td class="num">${fmt(loanRemaining(S,l))}</td>
-  <td><button class="btn danger sm" onclick="delLoan('${l.id}')">حذف</button></td></tr>`))}</div>`;
+  <td>${loanRemaining(S,l)>0.005?'<span class="badge warn">جارية</span>':'<span class="badge ok">مسددة</span>'}</td></tr>`))}</div>`;
 }
 function editLoan(){
  openModal(`<h3>سلفة / قرض موظف</h3><div class="grid2">
@@ -3629,16 +3926,12 @@ async function loadCompanies(){
  try{const r=await fetch("/api/companies");if(!r.ok)throw 0;
   COMPANIES=await r.json();}catch(e){box.innerHTML='<div class="empty">تعذر تحميل المنشآت</div>';return;}
  box.innerHTML=`
-  ${tbl(["المنشأة","الكود","مدير المنشأة","الاشتراك","الحالة","إجراءات"],
-   COMPANIES.companies.map(c=>`<tr><td>${esc(c.name)}${c.id===COMPANIES.current?' <span class="badge ok">الحالية</span>':""}</td>
+  ${tbl(["المنشأة","الكود","مدير المنشأة","الاشتراك","الحالة"],
+   COMPANIES.companies.map(c=>`<tr${rowOpen(`viewCompany('${esc(c.id)}')`)}><td>${esc(c.name)}${c.id===COMPANIES.current?' <span class="badge ok">الحالية</span>':""}</td>
     <td dir="ltr">${esc(c.code)}</td>
     <td dir="ltr">${esc(c.adminUsername||"—")}</td>
     <td>${c.subscriptionEnd?"حتى "+esc(c.subscriptionEnd):"—"}${c.subscriptionNote?`<div style="color:#7a8794;font-size:12px">${esc(c.subscriptionNote)}</div>`:""}</td>
-    <td>${c.active?'<span class="badge ok">نشطة</span>':'<span class="badge warn">موقوفة</span>'}</td>
-    <td><button class="btn sec sm" onclick="switchCompany('${esc(c.id)}')">فتح</button>
-     <button class="btn sec sm" onclick="editCompany('${esc(c.id)}')">تعديل</button>
-     ${c.id!=="default"?`<button class="btn sec sm" onclick="companyAction('${c.active?"disable":"enable"}','${esc(c.id)}')">${c.active?"إيقاف":"تفعيل"}</button>
-     <button class="btn danger sm" onclick="delCompany('${esc(c.id)}','${esc(c.name)}')">حذف</button>`:""}</td></tr>`))}
+    <td>${c.active?'<span class="badge ok">نشطة</span>':'<span class="badge warn">موقوفة</span>'}</td></tr>`))}
   <div id="coEditBox"></div>
   <h3 style="margin-top:16px">منشأة جديدة</h3>
   <div class="grid2">
@@ -3669,7 +3962,7 @@ async function createCompany(){
   adminPassword:$("#co_admin_pw").value,seedMode:$("#co_seed").value,
   subscriptionStart:$("#co_sub_start").value,subscriptionEnd:$("#co_sub_end").value,
   subscriptionNote:$("#co_sub_note").value.trim()}))
-  alert("تم إنشاء المنشأة. افتحها من زر «فتح» أو سجل دخول مديرها بكودها.");}
+  alert("تم إنشاء المنشأة. اضغط عليها في القائمة لفتحها، أو سجل دخول مديرها بكودها.");}
 async function companyAction(action,cid){await companyApi({action,companyId:cid});}
 async function delCompany(cid,name){
  if(confirm("حذف منشأة «"+name+"» وكل بياناتها ومستخدميها نهائيًا؟")
@@ -3769,15 +4062,10 @@ async function loadUsers(){
  catch(e){$("#usersBox").innerHTML='<div class="empty">تعذر تحميل المستخدمين</div>';return;}
  const roles=USERS_META.roles;
  $("#usersBox").innerHTML=`
-  ${tbl(["اسم المستخدم","الاسم","الدور","الحالة","إجراءات"],
-   USERS_META.users.map(u=>`<tr><td>${esc(u.username)}</td><td>${esc(u.name)}</td>
+  ${tbl(["اسم المستخدم","الاسم","الدور","الحالة"],
+   USERS_META.users.map(u=>`<tr${rowOpen(`viewUser('${esc(u.username)}')`)}><td>${esc(u.username)}</td><td>${esc(u.name)}</td>
     <td>${esc(roles[u.role]||u.role)} ${u.customized?'<span class="badge warn">مخصّصة</span>':'<span class="badge ok">افتراضية</span>'}</td>
-    <td>${u.active?'<span class="badge ok">نشط</span>':'<span class="badge warn">موقوف</span>'}</td>
-    <td><button class="btn sec sm" onclick="editUser('${esc(u.username)}')">تعديل/صلاحيات</button>
-     <button class="btn sec sm" onclick="userAction('${u.active?"disable":"enable"}','${esc(u.username)}')">${u.active?"إيقاف":"تفعيل"}</button>
-     <button class="btn sec sm" onclick="resetUserPw('${esc(u.username)}')">كلمة مرور</button>
-     <button class="btn sec sm" onclick="resetRoleDefaults('${esc(u.username)}')">افتراضي الدور</button>
-     <button class="btn danger sm" onclick="delUser('${esc(u.username)}')">حذف</button></td></tr>`))}
+    <td>${u.active?'<span class="badge ok">نشط</span>':'<span class="badge warn">موقوف</span>'}</td></tr>`))}
   <div class="bar" style="margin-top:12px">
    <button class="btn sec" onclick="resetRoleDefaults()">إعادة تطبيق صلاحيات الأدوار الافتراضية</button>
   </div>
@@ -3791,7 +4079,7 @@ async function loadUsers(){
     ${Object.entries(roles).map(([k,v])=>`<option value="${k}">${v}</option>`).join("")}</select></div>
   </div>
   <button class="btn" onclick="createUser()">إنشاء مستخدم</button>
-  <div style="color:#7a8794;font-size:13px;margin-top:10px">حساب مدير النظام الرئيسي لا يظهر هنا. الصلاحيات الافتراضية حسب الدور، ويمكن تخصيصها من «تعديل/صلاحيات».</div>`;
+  <div style="color:#7a8794;font-size:13px;margin-top:10px">حساب مدير النظام الرئيسي لا يظهر هنا. الصلاحيات الافتراضية حسب الدور، ويمكن تخصيصها بالضغط على المستخدم.</div>`;
 }
 async function userApi(body){
  const r=await fetch("/api/users",{method:"POST",headers:{"Content-Type":"application/json"},
@@ -4044,8 +4332,32 @@ function ensureAdv(){if(!S)return;for(const c of ADV_COLLS)if(!Array.isArray(S[c
  if(!S.sequences.length)S.sequences=[["INV","فواتير العملاء"],["BILL","فواتير الموردين"],["SO","أوامر البيع"],["PO","أوامر الشراء"],["PAY","الدفعات"],["WH","عمليات المخزون"]].map(([p,n])=>({id:"seq"+p,prefix:p,name:n,next:1,padding:4}));}
 function advSave(){ensureAdv();save();render();}
 function advDel(coll,id){if(!confirm("حذف هذا السجل؟"))return;S[coll]=S[coll].filter(x=>x.id!==id);auditDel("حذف متقدم",coll,id,0,0,"",null);advSave();}
-function advTable(coll,heads,rowFn){const rows=S[coll].map(r=>rowFn(r)+`<td><button class="btn danger sm" onclick="advDel('${coll}','${r.id}')">حذف</button></td></tr>`);
- return tbl([...heads,""],rows);}
+const ADV_ACTIONS={};
+const ADV_TITLES={activities:"نشاط / ملاحظة",attachmentsMeta:"مرفق",bankStatements:"سطر كشف بنك",recurringEntries:"قيد متكرر",
+ assets:"أصل ثابت",budgets:"موازنة",currencies:"عملة",pricelistRules:"قاعدة قائمة أسعار",landedCosts:"تكلفة إضافية",
+ approvals:"طلب اعتماد",recurringInvoices:"فاتورة متكررة",sequences:"تسلسل ترقيم",fiscalClosings:"إقفال سنة مالية",
+ emailTemplates:"قالب رسالة",portalTokens:"رابط بوابة عميل",crmLeads:"فرصة بيع",vendorQuotes:"عرض مورد",
+ qualityChecks:"فحص جودة",expenseClaims:"مطالبة مصروف",reservations:"حجز مخزون",stockRoutes:"قاعدة مسار"};
+function advTable(coll,heads,rowFn){
+ const rows=S[coll].map(r=>{
+  let html=rowFn(r),actions="";
+  const m=html.match(/<td>((?:(?!<\/td>)[\s\S])*?<button(?:(?!<\/td>)[\s\S])*)<\/td>\s*$/);
+  if(m){actions=m[1].replace(/onclick="([^"]*)"/g,(all,code)=>`onclick="${code};viewAdv('${coll}','${r.id}')"`);
+   html=html.slice(0,m.index);}
+  ADV_ACTIONS[coll+":"+r.id]=actions+
+   `<button class="btn danger" onclick="advDel('${coll}','${r.id}');if(!S['${coll}'].find(x=>x.id==='${r.id}'))closeModal()">حذف</button>`;
+  html=html.replace(/^<tr/,`<tr${rowOpen(`viewAdv('${coll}','${r.id}')`)}`);
+  return html+"</tr>";});
+ const h=heads[heads.length-1]===""?heads.slice(0,-1):heads;
+ return tbl(h,rows);}
+function viewAdv(coll,id){
+ const r=(S[coll]||[]).find(x=>x.id===id);if(!r)return;
+ const pairs=Object.entries(r).filter(([k,v])=>k!=="id"&&k!=="token"&&v!==""&&v!==undefined&&v!==null)
+  .map(([k,v])=>[k,esc(typeof v==="object"?JSON.stringify(v):String(v))]);
+ openModal(`<h3>${ADV_TITLES[coll]||"سجل"}</h3>${kvTable(pairs)}
+ ${detailFoot(ADV_ACTIONS[coll+":"+id]||"")}`,true);
+ applyPermUI();
+}
 function fld(id,label,type,val){return `<div class="f"><label>${label}</label><input id="${id}" type="${type||"text"}" value="${esc(val??"")}"></div>`;}
 function selFld(id,label,opts){return `<div class="f"><label>${label}</label><select id="${id}">${opts}</select></div>`;}
 const gv=id=>{const e=document.getElementById(id);return e?e.value.trim():"";};
@@ -4102,8 +4414,8 @@ function advFiscalClose(){const y=prompt("سنة الإقفال (مثال 2026)"
  S.lockDate=y+"-12-31";advSave();alert("تم إنشاء قيد الإقفال مسودة — راجعه ورحّله من القيود اليومية");}
 /* sequences */
 function advSeqRepair(){ensureAdv();const all=[...S.sales,...S.purch,...S.payments,...S.stockOps];let report=[];
- for(const s of S.sequences){let mx=0;for(const d of all){const m=String(d.no||"").match(new RegExp("^"+s.prefix+"-(\\d+)$"));if(m)mx=Math.max(mx,+m[1]);}
-  s.next=mx+1;report.push(s.prefix+" التالي "+s.next);}
+ syncSequences();
+ for(const s of S.sequences)report.push(s.prefix+" التالي "+s.next);
  const nos=all.map(d=>d.no).filter(Boolean);const dup=[...new Set(nos.filter((x,i)=>nos.indexOf(x)!==i))];
  advSave();alert(report.join("\n")+(dup.length?"\nأرقام مكررة موجودة: "+dup.join(", "):"\nلا توجد أرقام مكررة"));}
 /* sales: CRM, pricelist rules, recurring invoices, portal, templates */
@@ -4119,7 +4431,7 @@ function rulePrice(itemId,qty){const i=itemOf(itemId);let p=+i.price||0;
 function advRecInv(){advModal("فاتورة متكررة / اشتراك",selFld("ri_cust","العميل",S.customers.map(c=>`<option value="${c.id}">${esc(c.name)}</option>`).join(""))+selFld("ri_item","الصنف/الخدمة",S.items.map(i=>`<option value="${i.id}">${esc(i.name)}</option>`).join(""))+fld("ri_qty","الكمية","number","1")+fld("ri_price","السعر","number")+selFld("ri_freq","التكرار",["شهري","ربع سنوي","سنوي"].map(x=>`<option>${x}</option>`).join(""))+fld("ri_next","التاريخ القادم","date",today()),"advRecInvSave()");}
 function advRecInvSave(){S.recurringInvoices.push({id:uid(),customer:gv("ri_cust"),item:gv("ri_item"),qty:gn("ri_qty"),price:gn("ri_price"),freq:gv("ri_freq"),next:gv("ri_next"),lastRun:""});closeModal();advSave();}
 function advRunRecInv(id){const r=S.recurringInvoices.find(x=>x.id===id);if(!r)return;const i=itemOf(r.item);
- const no=(gs().invoicePrefix||"INV")+"-"+String(S.sales.filter(x=>x.kind==="فاتورة").length+1).padStart(4,"0");
+ const no=nextPrefixedNo(gs().invoicePrefix||"INV",S.sales);
  S.sales.push({id:uid(),no,kind:"فاتورة",party:r.customer,date:r.next,dueDate:addDays(r.next,30),posted:false,state:"draft",discount:0,vat:taxRate(),lines:[{item:r.item,qty:r.qty,price:r.price||i.price,cost:i.cost||0,discount:0,tax:taxRate(),unitKind:"base"}]});
  r.lastRun=r.next;const d=new Date(r.next+"T00:00:00");d.setMonth(d.getMonth()+(r.freq==="شهري"?1:r.freq==="ربع سنوي"?3:12));r.next=d.toISOString().slice(0,10);advSave();alert("تم إنشاء فاتورة مسودة "+no);}
 function advPortal(){const inv=S.sales.filter(d=>d.kind==="فاتورة");if(!inv.length){alert("لا توجد فواتير");return;}
@@ -4146,7 +4458,7 @@ function advReserveSave(){S.reservations.push({id:uid(),item:gv("rs_item"),qty:g
 function advRoute(){advModal("قاعدة مسار مخزون",fld("rt_name","الاسم")+selFld("rt_from","من موقع",S.locations.map(l=>`<option value="${l.id}">${esc(l.name)}</option>`).join(""))+selFld("rt_to","إلى موقع",S.locations.map(l=>`<option value="${l.id}">${esc(l.name)}</option>`).join(""))+fld("rt_trigger","المحفز (استلام/تسليم)") ,"advRouteSave()");}
 function advRouteSave(){S.stockRoutes.push({id:uid(),name:gv("rt_name"),fromLoc:gv("rt_from"),toLoc:gv("rt_to"),trigger:gv("rt_trigger")});closeModal();advSave();}
 function advRouteRun(id){const r=S.stockRoutes.find(x=>x.id===id);if(!r)return;
- S.stockOps.push({id:uid(),no:"WH/"+String(S.stockOps.length+1).padStart(4,"0"),type:"transfer",date:today(),state:"draft",fromLoc:r.fromLoc,toLoc:r.toLoc,ref:"مسار: "+r.name,lines:[]});
+ S.stockOps.push({id:uid(),no:nextOpNo(),type:"transfer",date:today(),state:"draft",fromLoc:r.fromLoc,toLoc:r.toLoc,ref:"مسار: "+r.name,lines:[]});
  advSave();alert("تم إنشاء تحويل داخلي مسودة — أكمل سطوره من العمليات");}
 function advQuality(){advModal("فحص جودة",selFld("q_item","الصنف",S.items.map(i=>`<option value="${i.id}">${esc(i.name)}</option>`).join(""))+fld("q_ref","مرجع الاستلام")+selFld("q_result","النتيجة",["ناجح","فاشل","قيد الفحص"].map(x=>`<option>${x}</option>`).join(""))+fld("q_note","ملاحظة"),"advQualitySave()");}
 function advQualitySave(){S.qualityChecks.unshift({id:uid(),item:gv("q_item"),ref:gv("q_ref"),result:gv("q_result"),note:gv("q_note"),date:today(),user:actorName()});closeModal();advSave();}
@@ -4167,75 +4479,123 @@ function advExpenseSave(){S.expenseClaims.unshift({id:uid(),employee:gv("ex_emp"
 function advExpenseApprove(id){const e=S.expenseClaims.find(x=>x.id===id);if(!e||e.state!=="بانتظار الاعتماد")return;
  e.state="معتمد";S.journals.push({id:uid(),date:today(),ref:"EXP-"+empOf(e.employee).name,desc:"مصروف موظف: "+e.desc,journal:"عام",state:"draft",partner:empOf(e.employee).name,lines:[{account:e.account,debit:e.amount,credit:0},{account:da("cash"),debit:0,credit:e.amount}]});advSave();}
 /* panels */
-function advPanelAcc(){return `<div class="panel"><h3>أدوات متقدمة — المحاسبة</h3>
- <div class="bar"><button class="btn sec sm" onclick="advBankImport()">استيراد كشف بنك</button>
- <button class="btn sec sm" onclick="advBankAutoMatch();alert('تمت التسوية التلقائية')">تسوية تلقائية</button>
- <button class="btn sec sm" onclick="advRecurring()">+ قيد متكرر</button>
- <button class="btn sec sm" onclick="advAsset()">+ أصل ثابت</button>
- <button class="btn sec sm" onclick="advBudget()">+ موازنة</button>
- <button class="btn sec sm" onclick="advCurrency()">+ عملة</button>
- <button class="btn sec sm" onclick="advFiscalClose()">إقفال سنة مالية</button>
- <button class="btn sec sm" onclick="advSeqRepair()">فحص التسلسلات</button></div>
- <h4>كشف البنك والتسوية</h4>${advTable("bankStatements",["التاريخ","البيان","المبلغ","المرجع","الحالة","سوّي مع"],b=>`<tr><td>${b.date}</td><td>${esc(b.desc)}</td><td class="num">${fmt(b.amount)}</td><td>${esc(b.ref)}</td><td>${esc(b.state)}</td><td>${esc(b.matched||"—")}</td>`)}
- <h4>القيود المتكررة والمؤجلة</h4>${advTable("recurringEntries",["الاسم","التكرار","القادم","المبلغ",""],r=>`<tr><td>${esc(r.name)}</td><td>${r.freq}</td><td>${r.next}</td><td class="num">${fmt(r.amount)}</td><td><button class="btn sec sm" onclick="advRunRecurring('${r.id}')">تشغيل الآن</button></td>`)}
- <h4>الأصول الثابتة والإهلاك</h4>${advTable("assets",["الأصل","التكلفة","المهلك","القيمة الدفترية",""],a=>`<tr><td>${esc(a.name)}</td><td class="num">${fmt(a.cost)}</td><td class="num">${fmt(a.depreciated)}</td><td class="num">${fmt(a.cost-a.depreciated)}</td><td><button class="btn sec sm" onclick="advDepreciate('${a.id}')">إهلاك شهر</button></td>`)}
- <h4>الموازنات مقابل الفعلي</h4>${advTable("budgets",["الموازنة","الفترة","الحساب","المخطط","الفعلي","الفرق"],b=>`<tr><td>${esc(b.name)}</td><td>${b.period}</td><td>${esc(accName(b.account))}</td><td class="num">${fmt(b.amount)}</td><td class="num">${fmt(budgetActual(b))}</td><td class="num">${fmt(b.amount-budgetActual(b))}</td>`)}
- <h4>العملات وأسعار الصرف</h4>${advTable("currencies",["الكود","الاسم","السعر مقابل الريال"],c=>`<tr><td>${esc(c.code)}</td><td>${esc(c.name)}</td><td class="num">${c.rate}</td>`)}
- <h4>التسلسلات</h4>${advTable("sequences",["البادئة","المستند","التالي"],s=>`<tr><td>${esc(s.prefix)}</td><td>${esc(s.name)}</td><td class="num">${s.next}</td>`)}
- </div>`;}
-function advPanelSales(){return `<div class="panel"><h3>أدوات متقدمة — المبيعات</h3>
- <div class="bar"><button class="btn sec sm" onclick="advLead()">+ فرصة CRM</button>
- <button class="btn sec sm" onclick="advPriceRule()">+ قاعدة أسعار</button>
- <button class="btn sec sm" onclick="advRecInv()">+ فاتورة متكررة</button>
- <button class="btn sec sm" onclick="advPortal()">رابط بوابة عميل</button>
- <button class="btn sec sm" onclick="advTemplate()">+ قالب رسالة</button>
- <button class="btn sec sm" onclick="advSendTemplate()">إرسال بقالب</button></div>
- <h4>فرص CRM</h4>${advTable("crmLeads",["العميل المحتمل","الجوال","القيمة","المرحلة","الخطوة التالية",""],l=>`<tr><td>${esc(l.name)}</td><td>${esc(l.phone)}</td><td class="num">${fmt(l.value)}</td><td>${esc(l.stage)}</td><td>${esc(l.next)}</td><td><button class="btn sec sm" onclick="advLeadStage('${l.id}')">المرحلة التالية</button></td>`)}
- <h4>قواعد قوائم الأسعار</h4>${advTable("pricelistRules",["القاعدة","الصنف","من كمية","النوع","القيمة"],r=>`<tr><td>${esc(r.name)}</td><td>${esc(itemOf(r.item).name)}</td><td class="num">${r.minQty}</td><td>${r.type}</td><td class="num">${r.value}</td>`)}
- <h4>الفواتير المتكررة والاشتراكات</h4>${advTable("recurringInvoices",["العميل","الصنف","الكمية","السعر","التكرار","القادم",""],r=>`<tr><td>${esc(customerOf(r.customer).name)}</td><td>${esc(itemOf(r.item).name)}</td><td class="num">${r.qty}</td><td class="num">${fmt(r.price)}</td><td>${r.freq}</td><td>${r.next}</td><td><button class="btn sec sm" onclick="advRunRecInv('${r.id}')">إنشاء الآن</button></td>`)}
- <h4>روابط بوابة العملاء</h4>${advTable("portalTokens",["الفاتورة","ينتهي","أُنشئ"],p=>`<tr><td>${esc((S.sales.find(d=>d.id===p.docId)||{}).no||"—")}</td><td>${p.expires}</td><td>${p.at}</td>`)}
- </div>`;}
-function advPanelInv(){const avail=i=>stockOf(S,i.id)-S.reservations.filter(r=>r.item===i.id&&r.state==="محجوز").reduce((t,r)=>t+ +r.qty,0);
- return `<div class="panel"><h3>أدوات متقدمة — المخزون</h3>
- <div class="bar"><button class="btn sec sm" onclick="advVariant()">+ متغير منتج</button>
- <button class="btn sec sm" onclick="advReserve()">حجز مخزون</button>
- <button class="btn sec sm" onclick="advRoute()">+ قاعدة مسار</button>
- <button class="btn sec sm" onclick="advQuality()">فحص جودة</button>
- <button class="btn sec sm" onclick="advLanded()">تكلفة إضافية</button></div>
- <h4>المتاح بعد الحجز</h4>${tbl(["الصنف","الرصيد","المحجوز","المتاح"],S.items.map(i=>`<tr><td>${esc(i.name)}</td><td class="num">${stockOf(S,i.id)}</td><td class="num">${stockOf(S,i.id)-avail(i)}</td><td class="num">${avail(i)}</td></tr>`))}
- <h4>الحجوزات</h4>${advTable("reservations",["الصنف","الكمية","لأمر/عميل","حتى","الحالة"],r=>`<tr><td>${esc(itemOf(r.item).name)}</td><td class="num">${r.qty}</td><td>${esc(r.ref)}</td><td>${r.until}</td><td>${r.state}</td>`)}
- <h4>قواعد المسارات</h4>${advTable("stockRoutes",["المسار","من","إلى","المحفز",""],r=>`<tr><td>${esc(r.name)}</td><td>${esc(locName(r.fromLoc))}</td><td>${esc(locName(r.toLoc))}</td><td>${esc(r.trigger)}</td><td><button class="btn sec sm" onclick="advRouteRun('${r.id}')">تنفيذ</button></td>`)}
- <h4>فحوص الجودة</h4>${advTable("qualityChecks",["التاريخ","الصنف","المرجع","النتيجة","ملاحظة"],q=>`<tr><td>${q.date}</td><td>${esc(itemOf(q.item).name)}</td><td>${esc(q.ref)}</td><td>${q.result}</td><td>${esc(q.note)}</td>`)}
- <h4>التكاليف الإضافية</h4>${advTable("landedCosts",["التاريخ","المرجع","الوصف","المبلغ","للوحدة"],l=>`<tr><td>${l.date}</td><td>${esc(l.ref)}</td><td>${esc(l.desc)}</td><td class="num">${fmt(l.amount)}</td><td class="num">${fmt(l.perUnit)}</td>`)}
- </div>`;}
-function advPanelPurch(){const best={};for(const q of S.vendorQuotes){if(!best[q.req]||q.price<best[q.req].price)best[q.req]=q;}
- return `<div class="panel"><h3>أدوات متقدمة — المشتريات</h3>
- <div class="bar"><button class="btn sec sm" onclick="advVendorQuote()">+ عرض مورد</button>
- <button class="btn sec sm" onclick="advApproval()">طلب اعتماد</button>
- <button class="btn sec sm" onclick="advLanded()">تكلفة إضافية</button></div>
- <h4>مقارنة عروض الموردين</h4>${advTable("vendorQuotes",["الطلب/الصنف","المورد","السعر","التوريد","صالح حتى","الأفضل"],q=>`<tr><td>${esc(q.req)}</td><td>${esc(vendorOf(q.vendor).name)}</td><td class="num">${fmt(q.price)}</td><td class="num">${q.lead} يوم</td><td>${q.valid}</td><td>${best[q.req]===q?'<span class="badge ok">الأقل سعرًا</span>':""}</td>`)}
- <h4>الاعتمادات</h4>${advTable("approvals",["المرجع","العنوان","المبلغ","المعتمد","الحالة",""],a=>`<tr><td>${esc(a.ref)}</td><td>${esc(a.title)}</td><td class="num">${fmt(a.amount)}</td><td>${esc(a.approver)}</td><td>${esc(a.state)}</td><td><button class="btn sec sm" onclick="advApprove('${a.id}',true)">اعتماد</button> <button class="btn sec sm" onclick="advApprove('${a.id}',false)">رفض</button></td>`)}
- </div>`;}
-function advPanelHr(){return `<div class="panel"><h3>أدوات متقدمة — الموارد البشرية</h3>
- <div class="bar"><button class="btn sec sm" onclick="advExpense()">مطالبة مصروف</button>
- <button class="btn sec sm" onclick="advApproval()">طلب اعتماد</button></div>
- <h4>مطالبات مصروفات الموظفين</h4>${advTable("expenseClaims",["التاريخ","الموظف","الوصف","المبلغ","الحالة",""],e=>`<tr><td>${e.date}</td><td>${esc(empOf(e.employee).name)}</td><td>${esc(e.desc)}</td><td class="num">${fmt(e.amount)}</td><td>${e.state}</td><td><button class="btn sec sm" onclick="advExpenseApprove('${e.id}')">اعتماد</button></td>`)}
- </div>`;}
-function advPanelCommon(){const open=S.activities.filter(a=>a.state==="مفتوح");
- return `<div class="panel"><h3>الأنشطة والمرفقات</h3>
- <div class="bar"><button class="btn sec sm" onclick="advActivity()">+ نشاط/ملاحظة</button>
- <button class="btn sec sm" onclick="advAttach()">+ مرفق</button>
- <span class="badge ${open.length?"warn":"ok"}">أنشطة مفتوحة: ${open.length}</span></div>
- ${advTable("activities",["المرجع","العنوان","النوع","الاستحقاق","الحالة","المستخدم",""],a=>`<tr><td>${esc(a.ref)}</td><td>${esc(a.title)}<div style="color:#7a8794;font-size:12px">${esc(a.note||"")}</div></td><td>${a.type}</td><td>${a.due}</td><td>${a.state}</td><td>${esc(a.user)}</td><td><button class="btn sec sm" onclick="advActDone('${a.id}')">${a.state==="مفتوح"?"إنجاز":"إعادة فتح"}</button></td>`)}
- <h4>المرفقات</h4>${advTable("attachmentsMeta",["المرجع","الملف","الرابط","ملاحظة"],a=>`<tr><td>${esc(a.ref)}</td><td>${esc(a.name)}</td><td>${a.url?`<a href="${esc(a.url)}" target="_blank" rel="noopener">فتح</a>`:"—"}</td><td>${esc(a.size)}</td>`)}
- </div>`;}
+/* advanced tools: secondary grouped sub-tabs inside each module, daily work first */
+let advGroup={};
+function advCommonGroups(){return[
+ ["activities","الأنشطة والملاحظات","متابعات وملاحظات على السجلات",()=>{
+  const open=S.activities.filter(a=>a.state==="مفتوح");
+  return `<div class="bar"><button class="btn sec sm" onclick="advActivity()">+ نشاط/ملاحظة</button>
+   <span class="badge ${open.length?"warn":"ok"}">أنشطة مفتوحة: ${open.length}</span></div>
+   ${advTable("activities",["المرجع","العنوان","النوع","الاستحقاق","الحالة","المستخدم",""],a=>`<tr><td>${esc(a.ref)}</td><td>${esc(a.title)}<div style="color:#7a8794;font-size:12px">${esc(a.note||"")}</div></td><td>${a.type}</td><td>${a.due}</td><td>${a.state}</td><td>${esc(a.user)}</td><td><button class="btn sec sm" onclick="advActDone('${a.id}')">${a.state==="مفتوح"?"إنجاز":"إعادة فتح"}</button></td>`)}`;}],
+ ["attachments","المرفقات","روابط ملفات مرتبطة بالسجلات",()=>`
+  <div class="bar"><button class="btn sec sm" onclick="advAttach()">+ مرفق</button></div>
+  ${advTable("attachmentsMeta",["المرجع","الملف","الرابط","ملاحظة"],a=>`<tr><td>${esc(a.ref)}</td><td>${esc(a.name)}</td><td>${a.url?`<a href="${esc(a.url)}" target="_blank" rel="noopener">فتح</a>`:"—"}</td><td>${esc(a.size)}</td>`)}`]
+];}
+function advGroups(mod){
+ ensureAdv();
+ const G={
+ acc:[
+  ["bank","التسوية البنكية","استيراد كشف البنك ومطابقته",()=>`
+   <div class="bar"><button class="btn sec sm" onclick="advBankImport()">استيراد كشف بنك</button>
+   <button class="btn sec sm" onclick="advBankAutoMatch();alert('تمت التسوية التلقائية')">تسوية تلقائية</button></div>
+   ${advTable("bankStatements",["التاريخ","البيان","المبلغ","المرجع","الحالة","سوّي مع"],b=>`<tr><td>${b.date}</td><td>${esc(b.desc)}</td><td class="num">${fmt(b.amount)}</td><td>${esc(b.ref)}</td><td>${esc(b.state)}</td><td>${esc(b.matched||"—")}</td>`)}`],
+  ["recurring","القيود المتكررة والمؤجلة","إيجارات ومصروفات دورية",()=>`
+   <div class="bar"><button class="btn sec sm" onclick="advRecurring()">+ قيد متكرر</button></div>
+   ${advTable("recurringEntries",["الاسم","التكرار","القادم","المبلغ",""],r=>`<tr><td>${esc(r.name)}</td><td>${r.freq}</td><td>${r.next}</td><td class="num">${fmt(r.amount)}</td><td><button class="btn sec sm" onclick="advRunRecurring('${r.id}')">تشغيل الآن</button></td>`)}`],
+  ["assets","الأصول الثابتة والإهلاك","سجل الأصول والإهلاك الشهري",()=>`
+   <div class="bar"><button class="btn sec sm" onclick="advAsset()">+ أصل ثابت</button></div>
+   ${advTable("assets",["الأصل","التكلفة","المهلك","القيمة الدفترية",""],a=>`<tr><td>${esc(a.name)}</td><td class="num">${fmt(a.cost)}</td><td class="num">${fmt(a.depreciated)}</td><td class="num">${fmt(a.cost-a.depreciated)}</td><td><button class="btn sec sm" onclick="advDepreciate('${a.id}')">إهلاك شهر</button></td>`)}`],
+  ["budgets","الموازنات","المخطط مقابل الفعلي",()=>`
+   <div class="bar"><button class="btn sec sm" onclick="advBudget()">+ موازنة</button></div>
+   ${advTable("budgets",["الموازنة","الفترة","الحساب","المخطط","الفعلي","الفرق"],b=>`<tr><td>${esc(b.name)}</td><td>${b.period}</td><td>${esc(accName(b.account))}</td><td class="num">${fmt(b.amount)}</td><td class="num">${fmt(budgetActual(b))}</td><td class="num">${fmt(b.amount-budgetActual(b))}</td>`)}`],
+  ["currencies","العملات وأسعار الصرف","عملات التعامل وأسعارها",()=>`
+   <div class="bar"><button class="btn sec sm" onclick="advCurrency()">+ عملة</button></div>
+   ${advTable("currencies",["الكود","الاسم","السعر مقابل الريال"],c=>`<tr><td>${esc(c.code)}</td><td>${esc(c.name)}</td><td class="num">${c.rate}</td>`)}`],
+  ["closing","الإقفال والتسلسلات","إقفال السنة وفحص الترقيم",()=>{syncSequences();return `
+   <div class="bar"><button class="btn sec sm" onclick="advFiscalClose()">إقفال سنة مالية</button>
+   <button class="btn sec sm" onclick="advSeqRepair()">فحص التسلسلات</button></div>
+   <h4>تسلسلات الترقيم</h4>
+   ${advTable("sequences",["البادئة","المستند","التالي"],x=>`<tr><td>${esc(x.prefix)}</td><td>${esc(x.name)}</td><td class="num">${x.next}</td>`)}
+   <h4>إقفالات السنوات</h4>
+   ${advTable("fiscalClosings",["السنة","إيرادات","مصروفات","صافي"],f=>`<tr><td>${esc(f.year)}</td><td class="num">${fmt(f.revenue)}</td><td class="num">${fmt(f.expenses)}</td><td class="num">${fmt(f.profit)}</td>`)}`;}] 
+ ],
+ sales:[
+  ["crm","فرص البيع CRM","متابعة العملاء المحتملين",()=>`
+   <div class="bar"><button class="btn sec sm" onclick="advLead()">+ فرصة بيع</button></div>
+   ${advTable("crmLeads",["العميل المحتمل","الجوال","القيمة","المرحلة","الخطوة التالية",""],l=>`<tr><td>${esc(l.name)}</td><td>${esc(l.phone)}</td><td class="num">${fmt(l.value)}</td><td>${esc(l.stage)}</td><td>${esc(l.next)}</td><td><button class="btn sec sm" onclick="advLeadStage('${l.id}')">المرحلة التالية</button></td>`)}`],
+  ["pricelist","قواعد قوائم الأسعار","خصومات وأسعار حسب الكمية",()=>`
+   <div class="bar"><button class="btn sec sm" onclick="advPriceRule()">+ قاعدة أسعار</button></div>
+   ${advTable("pricelistRules",["القاعدة","الصنف","من كمية","النوع","القيمة"],r=>`<tr><td>${esc(r.name)}</td><td>${esc(itemOf(r.item).name)}</td><td class="num">${r.minQty}</td><td>${r.type}</td><td class="num">${r.value}</td>`)}`],
+  ["recurringInv","الفواتير المتكررة والاشتراكات","فوترة دورية للعملاء",()=>`
+   <div class="bar"><button class="btn sec sm" onclick="advRecInv()">+ فاتورة متكررة</button></div>
+   ${advTable("recurringInvoices",["العميل","الصنف","الكمية","السعر","التكرار","القادم",""],r=>`<tr><td>${esc(customerOf(r.customer).name)}</td><td>${esc(itemOf(r.item).name)}</td><td class="num">${r.qty}</td><td class="num">${fmt(r.price)}</td><td>${r.freq}</td><td>${r.next}</td><td><button class="btn sec sm" onclick="advRunRecInv('${r.id}')">إنشاء الآن</button></td>`)}`],
+  ["portal","بوابة العميل","رابط قراءة فقط لفاتورة",()=>`
+   <div class="bar"><button class="btn sec sm" onclick="advPortal()">رابط بوابة عميل</button></div>
+   ${advTable("portalTokens",["الفاتورة","ينتهي","أُنشئ"],x=>`<tr><td>${esc((S.sales.find(d=>d.id===x.docId)||{}).no||"—")}</td><td>${x.expires}</td><td>${x.at}</td>`)}`],
+  ["templates","قوالب الرسائل","رسائل جاهزة للعملاء",()=>`
+   <div class="bar"><button class="btn sec sm" onclick="advTemplate()">+ قالب رسالة</button>
+   <button class="btn sec sm" onclick="advSendTemplate()">إرسال بقالب</button></div>
+   ${advTable("emailTemplates",["القالب","الموضوع"],t=>`<tr><td>${esc(t.name)}</td><td>${esc(t.subject)}</td>`)}`]
+ ],
+ inv:[
+  ["variants","متغيرات المنتجات","أحجام وألوان كأصناف مستقلة",()=>`
+   <div class="bar"><button class="btn sec sm" onclick="advVariant()">+ متغير منتج</button></div>
+   ${tbl(["المتغير","المنتج الأساسي","سعر البيع","الرصيد","الحالة"],
+    S.items.filter(i=>i.parentItem).map(i=>`<tr${rowOpen(`viewProduct('${i.id}')`)}><td>${esc(i.name)}</td>
+     <td>${esc(itemOf(i.parentItem).name)}</td><td class="num">${fmt(i.price)}</td>
+     <td class="num">${stockOf(S,i.id)}</td>
+     <td>${stockOf(S,i.id)<=(+i.minQty||+i.alert||0)?'<span class="badge warn">منخفض</span>':'<span class="badge ok">متوفر</span>'}</td></tr>`))}`],
+  ["reservations","حجز المخزون","المتاح بعد الحجز",()=>{
+   const avail=i=>stockOf(S,i.id)-S.reservations.filter(r=>r.item===i.id&&r.state==="محجوز").reduce((t,r)=>t+ +r.qty,0);
+   return `<div class="bar"><button class="btn sec sm" onclick="advReserve()">حجز مخزون</button></div>
+   <h4>المتاح بعد الحجز</h4>
+   ${tbl(["الصنف","الرصيد","المحجوز","المتاح"],S.items.map(i=>`<tr${rowOpen(`viewProduct('${i.id}')`)}><td>${esc(i.name)}</td><td class="num">${stockOf(S,i.id)}</td><td class="num">${stockOf(S,i.id)-avail(i)}</td><td class="num">${avail(i)}</td></tr>`))}
+   <h4>الحجوزات</h4>
+   ${advTable("reservations",["الصنف","الكمية","لأمر/عميل","حتى","الحالة"],r=>`<tr><td>${esc(itemOf(r.item).name)}</td><td class="num">${r.qty}</td><td>${esc(r.ref)}</td><td>${r.until}</td><td>${r.state}</td>`)}`;}],
+  ["routes","قواعد المسارات","تحويلات بين المواقع",()=>`
+   <div class="bar"><button class="btn sec sm" onclick="advRoute()">+ قاعدة مسار</button></div>
+   ${advTable("stockRoutes",["المسار","من","إلى","المحفز",""],r=>`<tr><td>${esc(r.name)}</td><td>${esc(locName(r.fromLoc))}</td><td>${esc(locName(r.toLoc))}</td><td>${esc(r.trigger)}</td><td><button class="btn sec sm" onclick="advRouteRun('${r.id}')">تنفيذ</button></td>`)}`],
+  ["quality","فحوص الجودة","فحص الاستلامات",()=>`
+   <div class="bar"><button class="btn sec sm" onclick="advQuality()">فحص جودة</button></div>
+   ${advTable("qualityChecks",["التاريخ","الصنف","المرجع","النتيجة","ملاحظة"],q=>`<tr><td>${q.date}</td><td>${esc(itemOf(q.item).name)}</td><td>${esc(q.ref)}</td><td>${q.result}</td><td>${esc(q.note)}</td>`)}`],
+  ["landed","التكاليف الإضافية","شحن وجمارك على الاستلام",()=>`
+   <div class="bar"><button class="btn sec sm" onclick="advLanded()">تكلفة إضافية</button></div>
+   ${advTable("landedCosts",["التاريخ","المرجع","الوصف","المبلغ","للوحدة"],l=>`<tr><td>${l.date}</td><td>${esc(l.ref)}</td><td>${esc(l.desc)}</td><td class="num">${fmt(l.amount)}</td><td class="num">${fmt(l.perUnit)}</td>`)}`]
+ ],
+ purch:[
+  ["quotes","مقارنة عروض الموردين","أفضل سعر لكل طلب",()=>{
+   const best={};for(const q of S.vendorQuotes){if(!best[q.req]||q.price<best[q.req].price)best[q.req]=q;}
+   return `<div class="bar"><button class="btn sec sm" onclick="advVendorQuote()">+ عرض مورد</button></div>
+   ${advTable("vendorQuotes",["الطلب/الصنف","المورد","السعر","التوريد","صالح حتى","الأفضل"],q=>`<tr><td>${esc(q.req)}</td><td>${esc(vendorOf(q.vendor).name)}</td><td class="num">${fmt(q.price)}</td><td class="num">${q.lead} يوم</td><td>${q.valid}</td><td>${best[q.req]===q?'<span class="badge ok">الأقل سعرًا</span>':""}</td>`)}`;}],
+  ["approvals","الاعتمادات","طلبات اعتماد المشتريات",()=>`
+   <div class="bar"><button class="btn sec sm" onclick="advApproval()">طلب اعتماد</button></div>
+   ${advTable("approvals",["المرجع","العنوان","المبلغ","المعتمد","الحالة",""],a=>`<tr><td>${esc(a.ref)}</td><td>${esc(a.title)}</td><td class="num">${fmt(a.amount)}</td><td>${esc(a.approver)}</td><td>${esc(a.state)}</td><td><button class="btn sec sm" onclick="advApprove('${a.id}',true)">اعتماد</button> <button class="btn sec sm" onclick="advApprove('${a.id}',false)">رفض</button></td>`)}`],
+  ["landed","التكاليف الإضافية","شحن وجمارك على الاستلام",()=>`
+   <div class="bar"><button class="btn sec sm" onclick="advLanded()">تكلفة إضافية</button></div>
+   ${advTable("landedCosts",["التاريخ","المرجع","الوصف","المبلغ","للوحدة"],l=>`<tr><td>${l.date}</td><td>${esc(l.ref)}</td><td>${esc(l.desc)}</td><td class="num">${fmt(l.amount)}</td><td class="num">${fmt(l.perUnit)}</td>`)}`]
+ ],
+ hr:[
+  ["expenses","مطالبات مصروفات الموظفين","اعتماد وترحيل المصروفات",()=>`
+   <div class="bar"><button class="btn sec sm" onclick="advExpense()">مطالبة مصروف</button></div>
+   ${advTable("expenseClaims",["التاريخ","الموظف","الوصف","المبلغ","الحالة",""],e=>`<tr><td>${e.date}</td><td>${esc(empOf(e.employee).name)}</td><td>${esc(e.desc)}</td><td class="num">${fmt(e.amount)}</td><td>${e.state}</td><td><button class="btn sec sm" onclick="advExpenseApprove('${e.id}')">اعتماد</button></td>`)}`],
+  ["approvals","الاعتمادات","طلبات اعتماد الموارد البشرية",()=>`
+   <div class="bar"><button class="btn sec sm" onclick="advApproval()">طلب اعتماد</button></div>
+   ${advTable("approvals",["المرجع","العنوان","المبلغ","المعتمد","الحالة",""],a=>`<tr><td>${esc(a.ref)}</td><td>${esc(a.title)}</td><td class="num">${fmt(a.amount)}</td><td>${esc(a.approver)}</td><td>${esc(a.state)}</td><td><button class="btn sec sm" onclick="advApprove('${a.id}',true)">اعتماد</button> <button class="btn sec sm" onclick="advApprove('${a.id}',false)">رفض</button></td>`)}`]
+ ]};
+ return [...(G[mod]||[]),...advCommonGroups()];
+}
+function advView(mod,boxId){
+ const groups=advGroups(mod);
+ if(!groups.some(g=>g[0]===advGroup[mod]))advGroup[mod]=groups[0][0];
+ const cur=groups.find(g=>g[0]===advGroup[mod]);
+ document.getElementById(boxId).innerHTML=`
+ <div class="advgrid">${groups.map(([k,t,d])=>
+  `<button class="advcard ${k===cur[0]?"on":""}" onclick="advGroup['${mod}']='${k}';render()">${t}<small>${d}</small></button>`).join("")}</div>
+ <div class="panel"><h3>${cur[1]}</h3>${cur[3]()}</div>`;
+ applyPermUI();
+}
 const _origRender=render;
-render=function(){_origRender();if(!S)return;ensureAdv();
- const panels={acc:advPanelAcc,sales:advPanelSales,inv:advPanelInv,purch:advPanelPurch,hr:advPanelHr};
- const main=document.getElementById("main");if(!main)return;
- if(panels[view])main.insertAdjacentHTML("beforeend",panels[view]());
- if(["acc","sales","inv","purch","hr","dash"].includes(view))main.insertAdjacentHTML("beforeend",advPanelCommon());
- applyPermUI();};
+render=function(){_origRender();if(S)ensureAdv();};
 
 
 /* ===== POS + Manufacturing + WPS ===== */
@@ -4324,9 +4684,9 @@ function posSell(){const sess=openPosSession();
  <div class="panel"><h3>السلة</h3><div id="posCartBox"></div>
   <div class="bar"><label>خصم إجمالي % <input id="pos_disc" type="number" step="any" value="${posDiscount}" onchange="posDiscount=parseFloat(this.value)||0;render()"></label>
   <span class="tot">قبل الضريبة ${fmt(t.net)} · ضريبة ${fmt(t.vat)} · الإجمالي ${fmt(t.total)} ${cur()}</span></div>
-  <div class="bar"><label>نقدي <input id="pos_cash" type="number" step="any" value="${t.total}"></label>
-  <label>شبكة/بطاقة <input id="pos_card" type="number" step="any" value="0"></label>
-  <label>المستلم <input id="pos_tendered" type="number" step="any" value="${t.total}"></label>
+  <div class="bar"><label>نقدي <input id="pos_cash" type="number" step="any" value="${t.total}" onchange="document.getElementById('pos_tendered').value=this.value"></label>
+  <label>شبكة/بطاقة <input id="pos_card" type="number" step="any" value="0" onchange="document.getElementById('pos_tendered').value=document.getElementById('pos_cash').value"></label>
+  <label>المستلم نقدًا <input id="pos_tendered" type="number" step="any" value="${t.total}"></label>
   <button class="btn sec" onclick="posSplit()">تقسيم الدفع</button>
   <button class="btn" onclick="posCheckout()">إتمام البيع وطباعة الإيصال</button>
   <button class="btn danger sm" onclick="posCart=[];render()">إفراغ السلة</button></div></div>`;
@@ -4359,7 +4719,7 @@ function posQty(k,d){posCart[k].qty=Math.max(0,(+posCart[k].qty||0)+d);if(!posCa
 function posSetQty(k,v){posCart[k].qty=Math.max(0,parseFloat(v)||0);if(!posCart[k].qty)posCart.splice(k,1);render();}
 function posSplit(){const t=posTotals(posCart,posDiscount);
  const cash=Math.min(t.total,Math.max(0,parseFloat($("#pos_cash").value)||0));
- $("#pos_card").value=Math.round((t.total-cash)*100)/100;$("#pos_tendered").value=t.total;}
+ $("#pos_card").value=Math.round((t.total-cash)*100)/100;$("#pos_tendered").value=cash;}
 function posOpenSession(){ensureNewModules();
  if(openPosSession()){alert("توجد جلسة مفتوحة بالفعل");return;}
  S.posSessions.push({id:uid(),no:nextNo("POS", "posSessions"),date:today(),openedAt:new Date().toISOString(),
@@ -4394,7 +4754,8 @@ function posCheckout(){const sess=openPosSession();if(!sess){alert("افتح ج�
  const t=posTotals(posCart,posDiscount);
  let cash=Math.round((parseFloat($("#pos_cash").value)||0)*100)/100;
  let card=Math.round((parseFloat($("#pos_card").value)||0)*100)/100;
- const tendered=parseFloat($("#pos_tendered").value)||0;
+ let tendered=parseFloat($("#pos_tendered").value)||0;
+ if(card>0&&Math.abs(tendered-t.total)<0.01&&cash<t.total-0.01)tendered=cash;
  if(Math.abs(cash+card-t.total)>0.01){alert("مجموع النقدي والشبكة يجب أن يساوي الإجمالي "+fmt(t.total));return;}
  if(tendered<cash){alert("المبلغ المستلم أقل من النقدي المطلوب");return;}
  const loc=ms("pos").defaultLocation||defaultLocId();
@@ -4439,14 +4800,12 @@ function posPrintReceipt(o){const w=window.open("","_blank");if(!w)return;const 
 function posOrdersView(){const sess=openPosSession();
  $("#posBody").innerHTML=`<div class="panel"><div class="bar"><h3 style="margin:0">طلبات نقطة البيع</h3><div class="sp"></div>
  ${bulkBar("posOrders")}<button class="btn sec sm" onclick="exportPosOrders()">تصدير CSV</button></div>
- ${tbl([chkHead("posOrders"),"الرقم","التاريخ","النوع","الجلسة","الإجمالي","نقدي","شبكة","المستخدم",""],
-  S.posOrders.slice().reverse().map(o=>`<tr><td>${delChk("posOrders",o.id)}</td><td>${esc(o.no)}</td><td>${o.date}</td>
+ ${tbl([chkHead("posOrders"),"الرقم","التاريخ","النوع","الجلسة","الإجمالي","نقدي","شبكة","المستخدم","الحالة"],
+  S.posOrders.slice().reverse().map(o=>`<tr${rowOpen(`viewPosOrder('${o.id}')`)}><td>${delChk("posOrders",o.id)}</td><td>${esc(o.no)}</td><td>${o.date}</td>
   <td>${o.kind==="return"?'<span class="badge warn">مرتجع</span>':'<span class="badge ok">بيع</span>'}</td>
   <td>${esc((S.posSessions.find(s=>s.id===o.sessionId)||{}).no||"—")}</td>
   <td class="num">${fmt(o.total)}</td><td class="num">${fmt(o.cash)}</td><td class="num">${fmt(o.card)}</td><td>${esc(o.user||"")}</td>
-  <td><button class="btn sec sm" onclick="posPrintReceipt(S.posOrders.find(x=>x.id==='${o.id}'))">إيصال</button>
-  ${o.kind==="sale"&&sess?`<button class="btn sec sm" onclick="posReturn('${o.id}')">مرتجع</button>`:""}
-  <button class="btn danger sm" onclick="singleDelete('posOrders','${o.id}','طلب نقطة بيع ${esc(o.no)}',true)">حذف</button></td></tr>`))}</div>`;}
+  <td><span class="badge ok">منتهي</span></td></tr>`))}</div>`;}
 function exportPosOrders(){csvExport("طلبات نقطة البيع",["الرقم","التاريخ","النوع","الإجمالي","ضريبة","نقدي","شبكة","المستخدم"],
  S.posOrders.map(o=>[o.no,o.date,o.kind,o.total,o.vat,o.cash,o.card,o.user]));}
 function posReturnedQty(orderId,itemId){return S.posOrders.filter(o=>o.kind==="return"&&o.originalId===orderId)
@@ -4489,15 +4848,13 @@ function posDoReturn(id){const o=S.posOrders.find(x=>x.id===id),sess=openPosSess
  save();closeModal();posPrintReceipt(ret);render();}
 function posSessionsView(){$("#posBody").innerHTML=`<div class="panel"><div class="bar"><h3 style="margin:0">جلسات نقطة البيع</h3><div class="sp"></div>
  ${bulkBar("posSessions")}</div>
- ${tbl([chkHead("posSessions"),"الجلسة","التاريخ","المستخدم","افتتاح","صافي مبيعات","متوقع","معدود","فرق","الحالة",""],
+ ${tbl([chkHead("posSessions"),"الجلسة","التاريخ","المستخدم","افتتاح","صافي مبيعات","متوقع","معدود","فرق","الحالة"],
   S.posSessions.slice().reverse().map(s=>{const t=posSessionTotals(s);
-  return `<tr><td>${delChk("posSessions",s.id)}</td><td>${esc(s.no)}</td><td>${s.date}</td><td>${esc(s.user||"")}</td>
+  return `<tr${rowOpen(`viewPosSession('${s.id}')`)}><td>${delChk("posSessions",s.id)}</td><td>${esc(s.no)}</td><td>${s.date}</td><td>${esc(s.user||"")}</td>
   <td class="num">${fmt(s.openingCash)}</td><td class="num">${fmt(t.net)}</td><td class="num">${fmt(t.expectedCash)}</td>
   <td class="num">${s.countedCash===undefined?"—":fmt(s.countedCash)}</td>
   <td class="num">${s.variance===undefined?"—":fmt(s.variance)}</td>
-  <td>${s.state==="open"?'<span class="badge ok">مفتوحة</span>':'<span class="badge">مغلقة</span>'}</td>
-  <td><button class="btn sec sm" onclick="posPrintZ(S.posSessions.find(x=>x.id==='${s.id}'))">تقرير Z</button>
-  <button class="btn danger sm" onclick="singleDelete('posSessions','${s.id}','جلسة ${esc(s.no)}',true)">حذف</button></td></tr>`;}))}</div>`;}
+  <td>${s.state==="open"?'<span class="badge ok">مفتوحة</span>':'<span class="badge">مغلقة</span>'}</td></tr>`;}))}</div>`;}
 function posReports(){const byProduct={},byDay={};
  for(const o of S.posOrders){const sign=o.kind==="return"?-1:1;
   byDay[o.date]=(byDay[o.date]||0)+sign*o.total;
@@ -4544,18 +4901,12 @@ function mfgOrders(){const wip=accountBalance(S,da("wip")||"a20").bal;
  <div class="card"><div class="t">أوامر منتهية</div><div class="v num">${S.manufacturingOrders.filter(m=>m.state==="done").length}</div></div></div>
  <div class="panel"><div class="bar"><h3 style="margin:0">أوامر التصنيع</h3><div class="sp"></div>
  ${bulkBar("manufacturingOrders")}<button class="btn sm" onclick="editMO()">+ أمر تصنيع</button></div>
- ${tbl([chkHead("manufacturingOrders"),"الرقم","المنتج","الكمية","المنتج فعليًا","مركز العمل","تكلفة الإنتاج","الحالة",""],
+ ${tbl([chkHead("manufacturingOrders"),"الرقم","المنتج","الكمية","المنتج فعليًا","مركز العمل","تكلفة الإنتاج","الحالة"],
   S.manufacturingOrders.slice().reverse().map(m=>{const c=manufacturingCost(m);
-  return `<tr><td>${delChk("manufacturingOrders",m.id)}</td><td>${esc(m.no)}</td><td>${esc(itemOf(m.product).name)}</td>
+  return `<tr${rowOpen(`viewMO('${m.id}')`)}><td>${delChk("manufacturingOrders",m.id)}</td><td>${esc(m.no)}</td><td>${esc(itemOf(m.product).name)}</td>
   <td class="num">${m.qty}</td><td class="num">${m.qtyProduced||0}</td><td>${esc(wcOf(m.workCenter).name)}</td>
   <td class="num">${m.state==="done"?fmt(c.total):"—"}</td>
-  <td>${{draft:'<span class="badge warn">مسودة</span>',confirmed:'<span class="badge">مؤكد</span>',done:'<span class="badge ok">منتهي</span>',cancelled:'<span class="badge">ملغي</span>'}[m.state]||m.state}</td>
-  <td><button class="btn sec sm" onclick="viewMO('${m.id}')">عرض</button>
-  ${m.state==="draft"?`<button class="btn sec sm" onclick="editMO('${m.id}')">تعديل</button>
-   <button class="btn sm" onclick="confirmMO('${m.id}')">تأكيد</button>`:""}
-  ${m.state==="confirmed"?`<button class="btn sm" onclick="produceMO('${m.id}')">إنتاج</button>`:""}
-  ${["draft","confirmed"].includes(m.state)?`<button class="btn danger sm" onclick="cancelMO('${m.id}')">إلغاء</button>`:""}
-  <button class="btn danger sm" onclick="singleDelete('manufacturingOrders','${m.id}','أمر تصنيع ${esc(m.no)}',true)">حذف</button></td></tr>`;}))}</div>`;}
+  <td>${{draft:'<span class="badge warn">مسودة</span>',confirmed:'<span class="badge">مؤكد</span>',done:'<span class="badge ok">منتهي</span>',cancelled:'<span class="badge">ملغي</span>'}[m.state]||m.state}</td></tr>`;}))}</div>`;}
 function editMO(id){const m=id?S.manufacturingOrders.find(x=>x.id===id):
  {product:(S.boms[0]||{}).product||(S.items[0]||{}).id,bom:(S.boms[0]||{}).id,qty:1,
   workCenter:(S.workCenters[0]||{}).id,laborHours:0,date:today(),dueDate:today()};
@@ -4600,7 +4951,12 @@ function viewMO(id){const m=S.manufacturingOrders.find(x=>x.id===id),c=manufactu
  <h4>المكونات</h4>${tbl(["المكون","الكمية","تكلفة الوحدة","الإجمالي"],(m.components||[]).map(l=>
   `<tr><td>${esc(itemOf(l.item).name)}</td><td class="num">${l.qty}</td><td class="num">${fmt(l.cost)}</td><td class="num">${fmt(l.qty*l.cost)}</td></tr>`))}
  <div class="tot" style="margin-top:12px">مكونات ${fmt(c.components)} · عمل ${fmt(c.labor)} · إجمالي ${fmt(c.total)} · تكلفة الوحدة ${fmt(c.unit)}</div>
- <div class="foot"><button class="btn sec" onclick="closeModal()">إغلاق</button></div>`,true);}
+ ${detailFoot(`${m.state==="draft"?`<button class="btn sec" onclick="editMO('${m.id}')">تعديل</button>
+   <button class="btn" onclick="confirmMO('${m.id}');viewMO('${m.id}')">تأكيد</button>`:""}
+  ${m.state==="confirmed"?`<button class="btn" onclick="produceMO('${m.id}')">إنتاج</button>`:""}
+  ${["draft","confirmed"].includes(m.state)?`<button class="btn danger" onclick="cancelMO('${m.id}');viewMO('${m.id}')">إلغاء الأمر</button>`:""}
+  <button class="btn danger" onclick="singleDelete('manufacturingOrders','${m.id}','أمر تصنيع ${esc(m.no)}',true);if(!S.manufacturingOrders.find(x=>x.id==='${m.id}'))closeModal()">حذف</button>`)}`,true);
+ applyPermUI();}
 function confirmMO(id){const m=S.manufacturingOrders.find(x=>x.id===id);
  for(const l of m.components||[]){if(stockOf(S,l.item)<l.qty&&
    !confirm("مخزون "+itemOf(l.item).name+" غير كافٍ ("+stockOf(S,l.item)+" من "+l.qty+"). تأكيد رغم ذلك؟"))return;}
@@ -4629,9 +4985,10 @@ function doProduceMO(id){const m=S.manufacturingOrders.find(x=>x.id===id);if(loc
  const c=manufacturingCost(m);
  const consumeOp={id:uid(),no:nextOpNo(),type:"delivery",date:today(),state:"done",fromLoc:loc,toLoc:"production",
   ref:m.no,lines:comps.map(l=>({item:l.item,qty:l.qty,unitKind:"base",cost:l.cost,lot:"",expiry:""}))};
+ S.stockOps.push(consumeOp);
  const produceOp={id:uid(),no:nextOpNo(),type:"receipt",date:today(),state:"done",fromLoc:"production",toLoc:loc,
   ref:m.no,lines:[{item:m.product,qty:produced,unitKind:"base",cost:c.unit,lot:"",expiry:""}]};
- S.stockOps.push(consumeOp,produceOp);m.consumeOpId=consumeOp.id;m.produceOpId=produceOp.id;
+ S.stockOps.push(produceOp);m.consumeOpId=consumeOp.id;m.produceOpId=produceOp.id;
  for(const l of comps)S.movements.push({id:uid(),opId:consumeOp.id,date:today(),item:l.item,
   warehouse:(S.locations.find(x=>x.id===loc)||{}).warehouse||"w1",type:"منصرف",qty:l.qty,cost:l.cost,lot:"",expiry:"",
   fromLoc:loc,toLoc:"production",state:"done",opType:"delivery",ref:consumeOp.no,note:"استهلاك تصنيع "+m.no});
@@ -4647,16 +5004,16 @@ function doProduceMO(id){const m=S.manufacturingOrders.find(x=>x.id===id);if(loc
  const j={id:uid(),date:today(),ref:m.no,journal:"عام",state:"posted",partner:"",
   desc:"إنتاج "+m.no+" — "+itemOf(m.product).name,lines:jl};
  S.journals.push(j);m.journalId=j.id;m.state="done";m.doneAt=new Date().toISOString();
- const prod=itemOf(m.product);if(prod.id)prod.cost=c.unit;
+ const prod=itemOf(m.product);
+ if(prod.id){const row=valuation(S,S.invSettings&&S.invSettings.valuation).rows.find(r=>r.item===m.product);
+  prod.cost=row&&row.qty>0.0001?row.unitCost:c.unit;}
  save();closeModal();render();alert("تم الإنتاج: "+produced+" وحدة بتكلفة إجمالية "+fmt(c.total)+" وتكلفة وحدة "+fmt(c.unit));}
 function mfgBoms(){$("#mfgBody").innerHTML=`<div class="panel"><div class="bar"><h3 style="margin:0">قوائم المواد BOM</h3><div class="sp"></div>
  ${bulkBar("boms")}<button class="btn sm" onclick="editBom()">+ قائمة مواد</button></div>
- ${tbl([chkHead("boms"),"الاسم","المنتج النهائي","كمية الإنتاج","مكونات","تكلفة تقديرية",""],
+ ${tbl([chkHead("boms"),"الاسم","المنتج النهائي","كمية الإنتاج","مكونات","تكلفة تقديرية"],
   S.boms.map(b=>{const cost=b.lines.reduce((t,l)=>t+l.qty*inventoryUnitCost(S,l.item,l.qty,S.invSettings.valuation),0);
-  return `<tr><td>${delChk("boms",b.id)}</td><td>${esc(b.name)}</td><td>${esc(itemOf(b.product).name)}</td>
-  <td class="num">${b.qty}</td><td class="num">${b.lines.length}</td><td class="num">${fmt(cost)}</td>
-  <td><button class="btn sec sm" onclick="editBom('${b.id}')">تعديل</button>
-  <button class="btn danger sm" onclick="singleDelete('boms','${b.id}','قائمة مواد ${esc(b.name)}')">حذف</button></td></tr>`;}))}</div>`;}
+  return `<tr${rowOpen(`viewBom('${b.id}')`)}><td>${delChk("boms",b.id)}</td><td>${esc(b.name)}</td><td>${esc(itemOf(b.product).name)}</td>
+  <td class="num">${b.qty}</td><td class="num">${b.lines.length}</td><td class="num">${fmt(cost)}</td></tr>`;}))}</div>`;}
 function editBom(id){const b=id?S.boms.find(x=>x.id===id):{name:"",product:(S.items[0]||{}).id,qty:1,lines:[]};
  bomLines=JSON.parse(JSON.stringify(b.lines||[]));
  openModal(`<h3>${id?"تعديل":"إنشاء"} قائمة مواد</h3><div class="grid2">
@@ -4667,6 +5024,7 @@ function editBom(id){const b=id?S.boms.find(x=>x.id===id):{name:"",product:(S.it
  <div id="bomLinesBox"></div>
  <button class="btn sec sm" onclick="bomLines.push({item:S.items[0].id,qty:1});drawBomLines()">+ مكون</button>
  <div class="foot"><button class="btn" onclick="saveBom('${id||""}')">حفظ</button>
+ ${id?`<button class="btn danger" onclick="singleDelete('boms','${id}','قائمة مواد');if(!S.boms.find(x=>x.id==='${id}'))closeModal()">حذف</button>`:""}
  <button class="btn sec" onclick="closeModal()">إلغاء</button></div>`,true);drawBomLines();}
 function drawBomLines(){$("#bomLinesBox").innerHTML=tbl(["المكون","الكمية","الوحدة",""],
  bomLines.map((l,k)=>`<tr><td><select onchange="bomLines[${k}].item=this.value;drawBomLines()">
@@ -4683,11 +5041,9 @@ function saveBom(id){const name=$("#bom_name").value.trim();
  if(!id)S.boms.push(b);save();closeModal();render();}
 function mfgCenters(){$("#mfgBody").innerHTML=`<div class="panel"><div class="bar"><h3 style="margin:0">مراكز العمل</h3><div class="sp"></div>
  ${bulkBar("workCenters")}<button class="btn sm" onclick="editWorkCenter()">+ مركز عمل</button></div>
- ${tbl([chkHead("workCenters"),"الكود","الاسم","تكلفة الساعة","طاقة يومية (ساعة)",""],
-  S.workCenters.map(w=>`<tr><td>${delChk("workCenters",w.id)}</td><td>${esc(w.code||"")}</td><td>${esc(w.name)}</td>
-  <td class="num">${fmt(w.costPerHour)}</td><td class="num">${w.capacity||0}</td>
-  <td><button class="btn sec sm" onclick="editWorkCenter('${w.id}')">تعديل</button>
-  <button class="btn danger sm" onclick="singleDelete('workCenters','${w.id}','مركز عمل ${esc(w.name)}')">حذف</button></td></tr>`))}</div>`;}
+ ${tbl([chkHead("workCenters"),"الكود","الاسم","تكلفة الساعة","طاقة يومية (ساعة)"],
+  S.workCenters.map(w=>`<tr${rowOpen(`viewWorkCenter('${w.id}')`)}><td>${delChk("workCenters",w.id)}</td><td>${esc(w.code||"")}</td><td>${esc(w.name)}</td>
+  <td class="num">${fmt(w.costPerHour)}</td><td class="num">${w.capacity||0}</td></tr>`))}</div>`;}
 function editWorkCenter(id){const w=id?S.workCenters.find(x=>x.id===id):{name:"",code:"",costPerHour:50,capacity:8};
  openModal(`<h3>${id?"تعديل":"إنشاء"} مركز عمل</h3><div class="grid2">
  <div class="f"><label>الاسم</label><input id="wc_name" value="${esc(w.name)}"></div>
@@ -4695,6 +5051,7 @@ function editWorkCenter(id){const w=id?S.workCenters.find(x=>x.id===id):{name:""
  <div class="f"><label>تكلفة الساعة</label><input id="wc_rate" type="number" step="any" value="${w.costPerHour||0}"></div>
  <div class="f"><label>طاقة يومية (ساعة)</label><input id="wc_cap" type="number" step="any" value="${w.capacity||0}"></div></div>
  <div class="foot"><button class="btn" onclick="saveWorkCenter('${id||""}')">حفظ</button>
+ ${id?`<button class="btn danger" onclick="singleDelete('workCenters','${id}','مركز عمل');if(!S.workCenters.find(x=>x.id==='${id}'))closeModal()">حذف</button>`:""}
  <button class="btn sec" onclick="closeModal()">إلغاء</button></div>`);}
 function saveWorkCenter(id){const w=id?S.workCenters.find(x=>x.id===id):{id:uid()};
  w.name=$("#wc_name").value.trim();w.code=$("#wc_code").value.trim();
