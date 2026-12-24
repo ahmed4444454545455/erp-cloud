@@ -48,7 +48,7 @@ input:focus,select:focus{outline:2px solid #0e7c6633;border-color:#0e7c66}
 .badge{display:inline-block;padding:2px 10px;border-radius:20px;font-size:12px;background:#eef2f5;color:#5b6a77}
 .badge.ok{background:#e6f2ef;color:#0e7c66}
 .badge.warn{background:#fdf0e3;color:#a35b06}
-.modal{position:fixed;inset:0;background:#1c273366;display:none;align-items:flex-start;justify-content:center;z-index:20;overflow:auto;padding:26px 12px}
+.modal{position:fixed;inset:0;background:#1c273366;display:none;align-items:flex-start;justify-content:center;z-index:1000;overflow:auto;padding:26px 12px}
 .modal.open{display:flex}
 .box{background:#fff;border-radius:18px;padding:21px;width:100%;max-width:640px;min-width:0;overflow:hidden}
 .box.wide{max-width:880px}
@@ -92,7 +92,7 @@ th .sort-arrow{font-size:10px;color:#0e7c66}
   <input type="file" id="imp" accept=".json" style="display:none" onchange="importBackup(this)">
 </header>
 <div class="layout"><nav id="nav"></nav><main id="main"></main></div>
-<div id="login" style="position:fixed;inset:0;background:#f6f7f9;z-index:50;display:none;align-items:center;justify-content:center;padding:16px">
+<div id="login" style="position:fixed;inset:0;background:#f6f7f9;z-index:1100;display:none;align-items:center;justify-content:center;padding:16px">
  <div style="background:#fff;border:1px solid #e3e8ee;border-radius:18px;padding:28px;width:100%;max-width:380px">
   <h2 style="margin:0 0 6px;text-align:center">نظام إدارة الأعمال</h2>
   <div class="f"><label>كود المنشأة</label><input id="lc" placeholder="مثال: main" dir="ltr" style="text-align:left" autocomplete="organization"></div>
@@ -189,6 +189,7 @@ function seed(){const d=today();return{
  hrSettings:{gosiEmpRate:9.75,gosiEmployerRate:11.75,workStart:"08:00",standardHours:8,overtimeMultiplier:1.5,workDaysPerMonth:30},
  leaveTypes:[{id:"lt1",name:"إجازة سنوية",daysPerYear:21,paid:true},{id:"lt2",name:"إجازة مرضية",daysPerYear:30,paid:true},{id:"lt3",name:"إجازة بدون راتب",daysPerYear:0,paid:false}],
  attendance:[],leaveRequests:[],employeeLoans:[],payrollRuns:[],
+ employeeContracts:[{id:"ec1",no:"CTR-0001",employee:"e1",type:"غير محدد المدة",start:d,end:"",basic:5000,housing:0,transport:0,otherAllowance:0,probationMonths:3,renewal:"يدوي",alertDays:60,status:"ساري",notes:""}],
  posSessions:[],posOrders:[],boms:[],workCenters:[{id:"wc1",name:"مركز الإنتاج الرئيسي",code:"WC01",costPerHour:50,capacity:8}],manufacturingOrders:[],
  employees:[{id:"e1",name:"موظف تجريبي",job:"محاسب",department:"dep1",manager:"",salary:5000,basic:5000,housing:0,transport:0,otherAllowance:0,phone:"",hire:d,contractStart:d,contractEnd:"",nationality:"",iqamaNo:"",iqamaExpiry:"",passportNo:"",passportExpiry:"",healthExpiry:"",gosiApplicable:true,active:true,iban:"",bankName:""}]
 };}
@@ -735,7 +736,7 @@ function resetState(state,mode,seedFn){
  else if(mode==="factoryEmpty"){out=seedFn();
   out.journals=[];out.payments=[];out.sales=[];out.purch=[];out.purchaseAgreements=[];
   out.stockOps=[];out.movements=[];out.items=[];out.customers=[];out.suppliers=[];
-  out.employees=[];out.attendance=[];out.leaveRequests=[];out.employeeLoans=[];out.payrollRuns=[];
+  out.employees=[];out.attendance=[];out.leaveRequests=[];out.employeeLoans=[];out.payrollRuns=[];out.employeeContracts=[];
   out.posSessions=[];out.posOrders=[];out.boms=[];out.workCenters=[];out.manufacturingOrders=[];
   out.company={name:"اسم المنشأة",vat:"",phone:""};}
  else{out=JSON.parse(JSON.stringify(state));
@@ -905,6 +906,10 @@ function migrate(){
  if(!S.leaveRequests)S.leaveRequests=[];
  if(!S.employeeLoans)S.employeeLoans=[];
  if(!S.payrollRuns)S.payrollRuns=[];
+ if(!S.employeeContracts){S.employeeContracts=S.employees.map((e,i)=>({id:uid(),no:"CTR-"+String(i+1).padStart(4,"0"),
+  employee:e.id,type:e.contractEnd?"محدد المدة":"غير محدد المدة",start:e.contractStart||e.hire||today(),end:e.contractEnd||"",
+  basic:+e.basic||+e.salary||0,housing:+e.housing||0,transport:+e.transport||0,otherAllowance:+e.otherAllowance||0,
+  probationMonths:3,renewal:"يدوي",alertDays:60,status:"ساري",notes:""}));}
  if(!S.journalSettings)S.journalSettings={allowDeletePosted:false};
  S.moduleSettings=mergeSettings(defaultModuleSettings(),S.moduleSettings||{});
  if(S.invSettings&&S.invSettings.valuation)S.moduleSettings.inv.valuation=S.invSettings.valuation;
@@ -1213,13 +1218,17 @@ function viewAgreement(id){
 }
 function viewEmployee(id){
  const e=S.employees.find(x=>x.id===id);if(!e)return;
+ const contracts=(S.employeeContracts||[]).filter(c=>c.employee===id);
  openModal(`<h3>${esc(e.name)} ${e.active===false?'<span class="badge warn">غير نشط</span>':'<span class="badge ok">نشط</span>'}</h3>
  ${kvTable([["الوظيفة",esc(e.job||"—")],["القسم",esc(deptName(e.department))],
   ["المدير",esc(e.manager?empOf(e.manager).name:"—")],["الجوال",esc(e.phone||"—")],
   ["الأساسي",fmt(+e.basic||+e.salary||0)],["البدلات",fmt((+e.housing||0)+(+e.transport||0)+(+e.otherAllowance||0))],
   ["التعيين",e.hire||"—"],["انتهاء الإقامة",e.iqamaExpiry||"—"],["انتهاء الجواز",e.passportExpiry||"—"],
   ["انتهاء الصحية",e.healthExpiry||"—"],["البنك",esc(e.bankName||"—")]])}
- ${detailFoot(`<button class="btn sec" onclick="editEmployee('${e.id}')">تعديل</button>
+ <h3 style="margin:16px 0 8px">عقود العمل</h3>
+ ${contracts.length?tbl(["العقد","النوع","من","إلى","الإجمالي الشهري","الحالة"],contracts.map(c=>`<tr${rowOpen(`viewContract('${c.id}')`)}><td>${esc(c.no)}</td><td>${esc(c.type)}</td><td>${c.start||"—"}</td><td>${c.end||"—"}</td><td class="num">${fmt(contractTotal(c))}</td><td>${contractBadge(c)}</td></tr>`)):'<div class="empty">لا توجد عقود</div>'}
+ ${detailFoot(`<button class="btn sec" onclick="editContract('','${e.id}')">+ عقد عمل</button>
+  <button class="btn sec" onclick="editEmployee('${e.id}')">تعديل</button>
   <button class="btn danger" onclick="delEmployee('${e.id}');if(!S.employees.find(x=>x.id==='${e.id}'))closeModal()">حذف</button>`)}`,true);
  applyPermUI();
 }
@@ -1490,6 +1499,7 @@ function deleteMasterCore(scope,r,reason){
   if(S.attendance.some(a=>a.employee===id))links.push("حضور");
   if(S.leaveRequests.some(a=>a.employee===id))links.push("إجازات");
   if(S.employeeLoans.some(a=>a.employee===id))links.push("سلف");
+  if((S.employeeContracts||[]).some(a=>a.employee===id))links.push("عقود عمل");
   if(S.employees.some(e=>e.manager===id))links.push("مدير لموظفين آخرين");
  }else if(scope==="accounts"){
   if(/^a\d+$/.test(id))links.push("حساب نظام أساسي");
@@ -1542,6 +1552,9 @@ function deleteHrCore(scope,r,reason){
    !(j.ref&&j.ref.startsWith("LOAN-")&&j.desc.includes(empOf(r.employee).name)&&
      Math.abs(journalTotals(j).debit-(+r.amount||0))<0.005));
   S.employeeLoans=S.employeeLoans.filter(x=>x.id!==r.id);return delOk();}
+ if(scope==="employeeContracts"){
+  auditDel("حذف عقد عمل",r.no||"",empOf(r.employee).name+" "+(r.start||"")+" — "+(r.end||""),0,0,reason,r);
+  S.employeeContracts=S.employeeContracts.filter(x=>x.id!==r.id);return delOk();}
  if(scope==="payrollRuns"){
   if(r.state!=="draft"&&locked(r.date))return delNo("الفترة مقفلة حتى "+S.lockDate);
   const t=payrollTotals(r.lines);
@@ -1555,7 +1568,7 @@ const DEL_LABELS={journals:"قيد يومية",payments:"دفعة",sales:"مست
  purchaseAgreements:"اتفاقية شراء",stockOps:"عملية مخزون",items:"منتج",customers:"عميل",
  suppliers:"مورد",employees:"موظف",accounts:"حساب",analytic:"حساب تحليلي",warehouses:"مستودع",
  locations:"موقع",departments:"قسم",leaveTypes:"نوع إجازة",attendance:"حضور",
- leaveRequests:"طلب إجازة",employeeLoans:"سلفة/قرض",payrollRuns:"مسير رواتب",bankJournals:"حركة بنك/صندوق",
+ leaveRequests:"طلب إجازة",employeeLoans:"سلفة/قرض",employeeContracts:"عقد عمل",payrollRuns:"مسير رواتب",bankJournals:"حركة بنك/صندوق",
  posSessions:"جلسة نقطة بيع",posOrders:"طلب نقطة بيع",boms:"قائمة مواد",workCenters:"مركز عمل",manufacturingOrders:"أمر تصنيع"};
 function delScopeItems(scope){
  if(scope==="salesInv")return S.sales.filter(d=>d.kind==="فاتورة"||d.kind==="إشعار دائن");
@@ -1573,7 +1586,7 @@ function deleteCore(scope,id,reason){
  if(["sales","salesInv","salesOrd"].includes(scope))return deleteDocCore("sales",r,reason);
  if(["purch","purchBill","purchOrd"].includes(scope))return deleteDocCore("purch",r,reason);
  if(scope==="stockOps")return deleteOpCore(r,reason);
- if(["attendance","leaveRequests","employeeLoans","payrollRuns"].includes(scope))return deleteHrCore(scope,r,reason);
+ if(["attendance","leaveRequests","employeeLoans","employeeContracts","payrollRuns"].includes(scope))return deleteHrCore(scope,r,reason);
  return deleteMasterCore(scope,r,reason);
 }
 function singleDelete(scope,id,label,needReason){
@@ -1641,7 +1654,7 @@ function exportEnt(key){
  const e=ENT[key];
  csvExport(e.title,e.cols.map(c=>c[1]),S[key].map(r=>e.cols.map(c=>r[c[0]])));
 }
-function openModal(html,wide){$("#box").className="box"+(wide?" wide":"");$("#box").innerHTML=html;$("#modal").classList.add("open");}
+function openModal(html,wide){document.querySelectorAll(".dd.open").forEach(d=>d.classList.remove("open"));$("#box").className="box"+(wide?" wide":"");$("#box").innerHTML=html;$("#modal").classList.add("open");}
 function closeModal(){$("#modal").classList.remove("open");}
 $("#modal").addEventListener("click",e=>{if(e.target.id==="modal")closeModal();});
 function editEnt(key,id){
@@ -2088,7 +2101,7 @@ const REPORT_MENUS={
  inv:[["valuation","تقييم المخزون"],["location","المخزون حسب الموقع"],
   ["moves","حركات المخزون"],["low","أصناف منخفضة"],
   ["expiry","قرب انتهاء الصلاحية"],["aging","تقادم المخزون"]],
- hr:[["headcount","الموظفون حسب القسم"],["payroll","ملخص مسيرات الرواتب"],
+ hr:[["headcount","الموظفون حسب القسم"],["contracts","عقود العمل"],["payroll","ملخص مسيرات الرواتب"],
   ["attendance","ملخص الحضور"],["leave","طلبات الإجازة"],
   ["expiry","انتهاء المستندات"],["endService","مكافأة نهاية الخدمة"]],
  pos:[["day","المبيعات اليومية"],["product","المبيعات حسب المنتج"],
@@ -2156,8 +2169,8 @@ const MODULE_GROUPS={
   ["التقارير","reports"],["الأدوات المتقدمة","advanced"],
   ["إعدادات المشتريات",[["settings","إعدادات المشتريات"]]]],
  hr:[["نظرة عامة",[["dash","نظرة عامة"]]],
-  ["الموظفون والحضور",[["employees","الموظفون"],["attendance","الحضور"],["leave","الإجازات"]]],
-  ["الرواتب والسلف",[["payroll","الرواتب"],["loans","السلف والقروض"]]],
+  ["الموظفون",[["employees","الموظفون"],["contracts","عقود العمل"],["attendance","الحضور"],["leave","الإجازات"],
+   ["payroll","الرواتب"],["loans","السلف والقروض"]]],
   ["التقارير","reports"],["الأدوات المتقدمة","advanced"],
   ["إعدادات الموارد البشرية",[["settings","إعدادات الموارد البشرية"]]]],
  pos:[["البيع",[["sell","البيع"]]],
@@ -4043,19 +4056,20 @@ function initHrMonth(){if(hrMonthInit||!S)return;hrMonthInit=true;
  if(months.length)hrMonth=months[months.length-1];}
 const empOf=id=>S.employees.find(e=>e.id===id)||{name:"—"};
 const deptName=id=>(S.departments.find(d=>d.id===id)||{}).name||"—";
-const HR_TABS=[["dash","نظرة عامة"],["employees","الموظفون"],["attendance","الحضور"],["leave","الإجازات"],["payroll","الرواتب"],["loans","السلف والقروض"],["reports","التقارير"],["advanced","الأدوات المتقدمة"]];
+const HR_TABS=[["dash","نظرة عامة"],["employees","الموظفون"],["contracts","عقود العمل"],["attendance","الحضور"],["leave","الإجازات"],["payroll","الرواتب"],["loans","السلف والقروض"],["reports","التقارير"],["advanced","الأدوات المتقدمة"]];
 function vHr(){initHrMonth();
  const tabs=isAdminUser()?[...HR_TABS,["settings","إعدادات الموارد البشرية"]]:HR_TABS;
  $("#main").innerHTML=`<h2>الموارد البشرية</h2>
  ${tabBar("hr",tabs,hrTab)}
  <div id="hrBody"></div>`;
- ({dash:hrDash,employees:hrEmployees,attendance:hrAttendance,leave:hrLeave,payroll:hrPayroll,loans:hrLoans,reports:hrReports,advanced:()=>advView("hr","hrBody"),settings:hrSettingsView}[hrTab]||hrDash)();
+ ({dash:hrDash,employees:hrEmployees,contracts:hrContracts,attendance:hrAttendance,leave:hrLeave,payroll:hrPayroll,loans:hrLoans,reports:hrReports,advanced:()=>advView("hr","hrBody"),settings:hrSettingsView}[hrTab]||hrDash)();
 }
 function hrDash(){
  const active=S.employees.filter(e=>e.active!==false);
  const alerts=docExpiryAlerts(S,today(),+ms("hr").docExpiryAlertDays||60);
  const pending=S.leaveRequests.filter(r=>r.state==="draft").length;
  const lastRun=S.payrollRuns.slice().sort((a,b)=>a.month<b.month?-1:1).pop();
+ const cAlerts=contractAlerts();
  const payrollTotal=active.reduce((t,e)=>t+(+e.basic||+e.salary||0)+(+e.housing||0)+(+e.transport||0)+(+e.otherAllowance||0),0);
  $("#hrBody").innerHTML=`<div class="cards">
   <div class="card"><div class="t">الموظفون النشطون</div><div class="v num">${active.length}</div></div>
@@ -4063,11 +4077,14 @@ function hrDash(){
   <div class="card"><div class="t">إجمالي الرواتب والبدلات</div><div class="v num">${fmt(payrollTotal)} <small>${cur()}</small></div></div>
   <div class="card"><div class="t">طلبات إجازة بانتظار الاعتماد</div><div class="v num">${pending}</div></div>
   <div class="card"><div class="t">تنبيهات انتهاء مستندات (60 يوم)</div><div class="v num">${alerts.length}</div></div>
+  <div class="card"><div class="t">تنبيهات عقود العمل</div><div class="v num">${cAlerts.length}</div></div>
   <div class="card"><div class="t">آخر مسير رواتب</div><div class="v">${lastRun?esc(lastRun.month):"—"}</div></div></div>
  <div class="panel"><h3>الموظفون حسب القسم</h3>
  ${tbl(["القسم","العدد"],headcountByDept(S).map(r=>`<tr><td>${esc(deptName(r.department))}</td><td class="num">${r.count}</td></tr>`))}</div>
  <div class="panel"><h3>تنبيهات انتهاء الإقامة والجواز والشهادة الصحية</h3>
- ${alerts.length?tbl(["الموظف","المستند","تاريخ الانتهاء","المتبقي"],alerts.map(a=>`<tr><td>${esc(a.name)}</td><td>${a.doc}</td><td>${a.date}</td><td>${a.daysLeft<0?'<span class="badge warn">منتهي منذ '+(-a.daysLeft)+' يوم</span>':a.daysLeft+" يوم"}</td></tr>`)):'<div class="empty">لا توجد تنبيهات</div>'}</div>`;
+ ${alerts.length?tbl(["الموظف","المستند","تاريخ الانتهاء","المتبقي"],alerts.map(a=>`<tr><td>${esc(a.name)}</td><td>${a.doc}</td><td>${a.date}</td><td>${a.daysLeft<0?'<span class="badge warn">منتهي منذ '+(-a.daysLeft)+' يوم</span>':a.daysLeft+" يوم"}</td></tr>`)):'<div class="empty">لا توجد تنبيهات</div>'}</div>
+ <div class="panel"><h3>تنبيهات عقود العمل وفترة التجربة</h3>
+ ${cAlerts.length?tbl(["العقد","الموظف","التنبيه","التاريخ","المتبقي"],cAlerts.map(a=>`<tr${rowOpen(`viewContract('${a.id}')`)}><td>${esc(a.no)}</td><td>${esc(empOf(a.employee).name)}</td><td>${a.kind}</td><td>${a.date}</td><td>${a.daysLeft<0?'<span class="badge warn">منتهي منذ '+(-a.daysLeft)+' يوم</span>':a.daysLeft+" يوم"}</td></tr>`)):'<div class="empty">لا توجد تنبيهات</div>'}</div>`;
 }
 function hrEmployees(){
  $("#hrBody").innerHTML=`<div class="panel"><div class="bar"><h3 style="margin:0">الموظفون</h3><div class="sp"></div>
@@ -4361,6 +4378,146 @@ function saveLoan(){
  loan.journalId=lj.id;S.journals.push(lj);
  save();closeModal();render();}
 function delLoan(id){const l=S.employeeLoans.find(x=>x.id===id);if(l)singleDelete("employeeLoans",id,"سلفة "+empOf(l.employee).name,true);}
+
+/* ---------- employee contracts ---------- */
+function contractTotal(c){return (+c.basic||0)+(+c.housing||0)+(+c.transport||0)+(+c.otherAllowance||0);}
+function addMonths(dateStr,months){if(!dateStr)return"";const d=new Date(dateStr+"T00:00:00");
+ d.setMonth(d.getMonth()+(+months||0));return d.toISOString().slice(0,10);}
+function contractProbationEnd(c){return +c.probationMonths>0?addDays(addMonths(c.start,+c.probationMonths),-1):"";}
+function contractStatus(c){
+ if(c.status==="ملغي")return"ملغي";
+ if(c.status==="مجدد")return"مجدد";
+ if(c.status==="منتهي")return"منتهي";
+ if(c.status==="مسودة")return"مسودة";
+ if(c.start&&c.start>today())return"لم يبدأ";
+ if(c.end&&c.end<today())return"منتهي";
+ if(c.end&&dateDiffDays(today(),c.end)<=(+c.alertDays||60))return"قارب الانتهاء";
+ return"ساري";}
+function contractBadge(c){const st=contractStatus(c);
+ return st==="ساري"?'<span class="badge ok">ساري</span>':st==="قارب الانتهاء"?'<span class="badge warn">قارب الانتهاء</span>':
+  st==="منتهي"?'<span class="badge warn">منتهي</span>':st==="ملغي"?'<span class="badge warn">ملغي</span>':
+  `<span class="badge">${st}</span>`;}
+function contractAlerts(){
+ const rows=[];
+ for(const c of (S.employeeContracts||[])){
+  if(["ملغي","مجدد","مسودة"].includes(c.status))continue;
+  if(c.end){const left=dateDiffDays(today(),c.end);
+   if(left<=(+c.alertDays||60))rows.push({id:c.id,no:c.no,employee:c.employee,kind:"انتهاء العقد",date:c.end,daysLeft:left});}
+  const pe=contractProbationEnd(c);
+  if(pe){const left=dateDiffDays(today(),pe);
+   if(left>=0&&left<=30)rows.push({id:c.id,no:c.no,employee:c.employee,kind:"انتهاء فترة التجربة",date:pe,daysLeft:left});}}
+ return rows.sort((a,b)=>a.daysLeft-b.daysLeft);}
+function hrContracts(){
+ const rows=(S.employeeContracts||[]).slice().sort((a,b)=>(a.end||"9999")<(b.end||"9999")?-1:1);
+ const alerts=contractAlerts();
+ $("#hrBody").innerHTML=`<div class="panel"><div class="bar"><h3 style="margin:0">عقود العمل</h3><div class="sp"></div>
+ ${bulkBar("employeeContracts")}
+ <button class="btn sec sm" onclick="exportContracts()">تصدير Excel</button>
+ <button class="btn sm" onclick="editContract()">+ عقد عمل</button></div>
+ ${alerts.length?`<div class="badge warn" style="margin-bottom:10px">تنبيهات: ${alerts.length}</div>`:""}
+ ${tbl([chkHead("employeeContracts"),"العقد","الموظف","النوع","من","إلى","الإجمالي الشهري","التجربة حتى","التجديد","الحالة"],
+  rows.map(c=>`<tr${rowOpen(`viewContract('${c.id}')`)}><td>${delChk("employeeContracts",c.id)}</td><td>${esc(c.no)}</td>
+  <td>${esc(empOf(c.employee).name)}</td><td>${esc(c.type)}</td><td>${c.start||"—"}</td><td>${c.end||"—"}</td>
+  <td class="num">${fmt(contractTotal(c))}</td><td>${contractProbationEnd(c)||"—"}</td>
+  <td>${esc(c.renewal||"يدوي")}</td><td>${contractBadge(c)}</td></tr>`))}</div>`;
+}
+function exportContracts(){csvExport("عقود العمل",
+ ["العقد","الموظف","الوظيفة","القسم","النوع","من","إلى","الأساسي","بدل سكن","بدل نقل","بدلات أخرى","الإجمالي الشهري","فترة التجربة (شهر)","التجربة حتى","التجديد","التنبيه قبل (يوم)","الحالة","ملاحظات"],
+ (S.employeeContracts||[]).map(c=>{const e=empOf(c.employee);return[c.no,e.name,e.job||"",deptName(e.department),c.type,c.start,c.end,
+  +c.basic||0,+c.housing||0,+c.transport||0,+c.otherAllowance||0,contractTotal(c),+c.probationMonths||0,
+  contractProbationEnd(c),c.renewal,+c.alertDays||60,contractStatus(c),c.notes||""];}));}
+function editContract(id,empId,renewFrom){
+ const old=id?(S.employeeContracts||[]).find(x=>x.id===id):null;
+ const src=renewFrom?(S.employeeContracts||[]).find(x=>x.id===renewFrom):null;
+ const emp=S.employees.find(e=>e.id===(empId||(src&&src.employee)))||S.employees[0]||{};
+ const start=src?(src.end&&src.end>=today()?addDays(src.end,1):today()):(emp.contractStart||emp.hire||today());
+ const c=old||(src?{...src,id:"",no:nextPrefixedNo("CTR",S.employeeContracts||[]),start,
+   end:src.end?addMonths(start,Math.max(1,Math.round(dateDiffDays(src.start,src.end)/30))):"",
+   probationMonths:0,status:"ساري",renewedFrom:src.id,notes:""}
+  :{no:nextPrefixedNo("CTR",S.employeeContracts||[]),employee:emp.id||"",type:"محدد المدة",start,
+   end:emp.contractEnd||addMonths(start,12),basic:+emp.basic||+emp.salary||0,housing:+emp.housing||0,
+   transport:+emp.transport||0,otherAllowance:+emp.otherAllowance||0,probationMonths:3,
+   renewal:"يدوي",alertDays:60,status:"ساري",notes:""});
+ const F=(k,label,type)=>`<div class="f"><label>${label}</label><input id="ct_${k}" type="${type||"text"}" value="${esc(c[k]??"")}"></div>`;
+ const sel=(k,label,opts)=>`<div class="f"><label>${label}</label><select id="ct_${k}">${opts.map(o=>`<option ${c[k]===o?"selected":""}>${o}</option>`).join("")}</select></div>`;
+ openModal(`<h3>${old?"تعديل":src?"تجديد":"إضافة"} عقد عمل</h3><div class="grid2">
+ <div class="f"><label>الموظف</label><select id="ct_employee">${S.employees.map(e=>`<option value="${e.id}" ${c.employee===e.id?"selected":""}>${esc(e.name)}</option>`).join("")}</select></div>
+ ${F("no","رقم العقد")}${sel("type","نوع العقد",["محدد المدة","غير محدد المدة","موسمي","تدريب","دوام جزئي"])}
+ ${F("start","تاريخ البداية","date")}${F("end","تاريخ النهاية","date")}
+ ${F("basic","الراتب الأساسي","number")}${F("housing","بدل سكن","number")}
+ ${F("transport","بدل نقل","number")}${F("otherAllowance","بدلات أخرى","number")}
+ ${F("probationMonths","فترة التجربة (شهر)","number")}${sel("renewal","التجديد",["يدوي","تلقائي","لا يجدد"])}
+ ${F("alertDays","التنبيه قبل الانتهاء (يوم)","number")}${sel("status","الحالة",["ساري","مسودة","منتهي","ملغي"])}
+ <div class="f"><label>ملاحظات</label><input id="ct_notes" value="${esc(c.notes||"")}"></div>
+ </div><div class="foot"><button class="btn" onclick="saveContract('${old?old.id:""}','${src?src.id:""}')">حفظ</button>
+ <button class="btn sec" onclick="closeModal()">إلغاء</button></div>`,true);
+}
+function saveContract(id,renewFrom){
+ if(!S.employeeContracts)S.employeeContracts=[];
+ const c=id?S.employeeContracts.find(x=>x.id===id):{id:uid(),renewedFrom:renewFrom||""};
+ c.employee=$("#ct_employee").value;c.no=$("#ct_no").value.trim();
+ c.type=$("#ct_type").value;c.start=$("#ct_start").value;c.end=$("#ct_end").value;
+ for(const k of ["basic","housing","transport","otherAllowance","probationMonths","alertDays"])
+  c[k]=parseFloat($("#ct_"+k).value)||0;
+ c.renewal=$("#ct_renewal").value;c.status=$("#ct_status").value;c.notes=$("#ct_notes").value.trim();
+ if(!c.employee){alert("اختر الموظف");return;}
+ if(!c.start){alert("تاريخ بداية العقد مطلوب");return;}
+ if(c.end&&c.end<c.start){alert("تاريخ نهاية العقد قبل البداية");return;}
+ if(c.type!=="غير محدد المدة"&&!c.end){alert("تاريخ نهاية العقد مطلوب لهذا النوع");return;}
+ const overlap=S.employeeContracts.some(x=>x.id!==c.id&&x.employee===c.employee&&x.status==="ساري"&&c.status==="ساري"
+  &&(!x.end||x.end>=c.start)&&(!c.end||c.end>=x.start));
+ if(overlap&&!confirm("يوجد عقد ساري آخر متداخل لهذا الموظف. الحفظ رغم ذلك؟"))return;
+ if(!id)S.employeeContracts.push(c);
+ if(renewFrom){const old=S.employeeContracts.find(x=>x.id===renewFrom);if(old)old.status="مجدد";}
+ if(c.status==="ساري"){const e=S.employees.find(x=>x.id===c.employee);
+  if(e){e.contractStart=c.start;e.contractEnd=c.end;e.basic=c.basic;e.salary=c.basic;
+   e.housing=c.housing;e.transport=c.transport;e.otherAllowance=c.otherAllowance;}}
+ save();closeModal();hrTab="contracts";render();}
+function viewContract(id){
+ const c=(S.employeeContracts||[]).find(x=>x.id===id);if(!c)return;
+ const e=empOf(c.employee);
+ openModal(`<h3>عقد عمل ${esc(c.no)} ${contractBadge(c)}</h3>
+ ${kvTable([["الموظف",esc(e.name)],["الوظيفة",esc(e.job||"—")],["القسم",esc(deptName(e.department))],
+  ["نوع العقد",esc(c.type)],["من",c.start||"—"],["إلى",c.end||"—"],
+  ["الراتب الأساسي",fmt(c.basic)+" "+cur()],["بدل سكن",fmt(c.housing)+" "+cur()],
+  ["بدل نقل",fmt(c.transport)+" "+cur()],["بدلات أخرى",fmt(c.otherAllowance)+" "+cur()],
+  ["الإجمالي الشهري",fmt(contractTotal(c))+" "+cur()],
+  ["فترة التجربة",(c.probationMonths||0)+" شهر — حتى "+(contractProbationEnd(c)||"—")],
+  ["التجديد",esc(c.renewal||"يدوي")],["التنبيه قبل الانتهاء",(c.alertDays||60)+" يوم"],
+  ["ملاحظات",esc(c.notes||"—")]])}
+ ${detailFoot(`<button class="btn sec" onclick="viewEmployee('${c.employee}')">الموظف</button>
+  <button class="btn sec" onclick="editContract('${c.id}')">تعديل</button>
+  <button class="btn sec" onclick="editContract('','','${c.id}')">تجديد</button>
+  <button class="btn sec" onclick="printContract('${c.id}')">طباعة</button>
+  <button class="btn danger" onclick="singleDelete('employeeContracts','${c.id}','عقد عمل ${esc(c.no)}');if(!S.employeeContracts.find(x=>x.id==='${c.id}'))closeModal()">حذف</button>`)}`,true);
+ applyPermUI();}
+function printContract(id){
+ const c=(S.employeeContracts||[]).find(x=>x.id===id);if(!c)return;
+ const e=empOf(c.employee),w=window.open("","_blank");
+ w.document.write(`<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>عقد عمل ${esc(c.no)}</title>
+ <style>body{font-family:Tajawal,system-ui,sans-serif;padding:38px;color:#1c2733}h1{margin-bottom:4px}
+ table{width:100%;border-collapse:collapse;margin-top:18px}th,td{border:1px solid #d5dde4;padding:10px;text-align:right}
+ th{background:#f0f4f7;width:34%}.sign{display:flex;justify-content:space-between;margin-top:64px}</style></head><body>
+ <h1>${esc(S.company.name)}</h1><div>عقد عمل — ${esc(c.no)}</div>
+ <table>
+ <tr><th>الموظف</th><td>${esc(e.name)}</td></tr>
+ <tr><th>الوظيفة</th><td>${esc(e.job||"—")}</td></tr>
+ <tr><th>القسم</th><td>${esc(deptName(e.department))}</td></tr>
+ <tr><th>نوع العقد</th><td>${esc(c.type)}</td></tr>
+ <tr><th>مدة العقد</th><td>${c.start||"—"} — ${c.end||"غير محدد"}</td></tr>
+ <tr><th>فترة التجربة</th><td>${c.probationMonths||0} شهر — حتى ${contractProbationEnd(c)||"—"}</td></tr>
+ <tr><th>الراتب الأساسي</th><td>${fmt(c.basic)} ${cur()}</td></tr>
+ <tr><th>بدل سكن</th><td>${fmt(c.housing)} ${cur()}</td></tr>
+ <tr><th>بدل نقل</th><td>${fmt(c.transport)} ${cur()}</td></tr>
+ <tr><th>بدلات أخرى</th><td>${fmt(c.otherAllowance)} ${cur()}</td></tr>
+ <tr><th>الإجمالي الشهري</th><td><b>${fmt(contractTotal(c))} ${cur()}</b></td></tr>
+ <tr><th>التجديد</th><td>${esc(c.renewal||"يدوي")}</td></tr>
+ ${c.notes?`<tr><th>ملاحظات</th><td>${esc(c.notes)}</td></tr>`:""}
+ </table>
+ <div class="sign"><div>عن المنشأة<br><br>الاسم:<br><br>التوقيع:</div>
+ <div>الموظف<br><br>الاسم: ${esc(e.name)}<br><br>التوقيع:</div></div>
+ <script>window.onload=()=>window.print()<\/script></body></html>`);
+ w.document.close();}
 function hrReports(){
  const alerts=docExpiryAlerts(S,today(),Math.max(+ms("hr").docExpiryAlertDays||60,90));
  const extra=repSel.hr==="attendance"?`<div class="panel"><div class="bar"><h3 style="margin:0">شهر الحضور</h3>
@@ -4369,6 +4526,10 @@ function hrReports(){
   headcount:{t:"الموظفون حسب القسم",
    head:["القسم","العدد"],
    rows:headcountByDept(S).map(r=>[deptName(r.department),r.count])},
+  contracts:{t:"عقود العمل",
+   head:["العقد","الموظف","النوع","من","إلى","الإجمالي الشهري","التجربة حتى","التجديد","الحالة"],
+   rows:(S.employeeContracts||[]).map(c=>[c.no,empOf(c.employee).name,c.type,c.start,c.end||"—",
+    contractTotal(c),contractProbationEnd(c)||"—",c.renewal,contractStatus(c)])},
   payroll:{t:"ملخص مسيرات الرواتب",
    head:["الشهر","إجمالي","تأمينات موظف","تأمينات شركة","صافي","تكلفة الشركة","الحالة"],
    rows:S.payrollRuns.map(r=>{const t=payrollTotals(r.lines);
@@ -4640,7 +4801,7 @@ function editUser(username){
   </tbody></table></div>
   <div class="foot"><button class="btn" onclick="saveUserPerms('${esc(u.username)}')">حفظ</button>
    <button class="btn sec" onclick="closeModal()">إلغاء</button></div>`;
- $("#modal").classList.add("open");
+ document.querySelectorAll(".dd.open").forEach(d=>d.classList.remove("open"));$("#modal").classList.add("open");
 }
 function editUserRole(username){
  const role=$("#eu_role").value,rp=USERS_META.rolePerms[role]||{};

@@ -439,6 +439,7 @@ COLLECTION_MODULE = {
     "boms": "mfg", "workCenters": "mfg", "manufacturingOrders": "mfg",
     "employees": "hr", "departments": "hr", "attendance": "hr",
     "leaveRequests": "hr", "leaveTypes": "hr", "employeeLoans": "hr",
+    "employeeContracts": "hr",
     "payrollRuns": "hr",
 }
 SETTINGS_KEYS = ["company", "generalSettings", "journalSettings",
