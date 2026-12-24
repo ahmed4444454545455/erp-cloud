@@ -78,6 +78,8 @@ tr.clickable{cursor:pointer}tr.clickable:hover td{background:#f0f7f4}
 .dd-menu button{display:block;width:100%;text-align:right;background:none;border:0;padding:9px 12px;border-radius:8px;cursor:pointer;font-size:14px;color:#33414f;white-space:nowrap}
 .dd-menu button:hover{background:#f0f7f4}
 .dd-menu button.on{background:#e6f2ef;color:#0e7c66;font-weight:700}
+.module-bar .btn.on{background:#0e7c66;color:#fff;border:1px solid #0e7c66;font-weight:700}
+.record-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:0 0 14px;padding-bottom:12px;border-bottom:1px solid #edf0f3}
 @media(max-width:760px){main{padding:13px}.grid2{grid-template-columns:1fr}.apps{grid-template-columns:repeat(auto-fill,minmax(100px,1fr))}}
 
 .list-tools{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 11px}
@@ -1168,11 +1170,12 @@ function applyPermUI(){
  const m=view;
  const hide=(el)=>{el.style.display="none";};
  document.querySelectorAll("#main button, #box button").forEach(b=>{
+  if(b.closest(".module-bar"))return; /* menu items (الاستلام/التسليم…) stay visible */
   const t=(b.textContent||"").trim(), oc=b.getAttribute("onclick")||"";
   if(/حذف|del[A-Z(]|delete|bulkDelete/.test(t+" "+oc)&&!can(m,"delete"))hide(b);
-  else if(/ترحيل|اعتماد|تأكيد الأمر|تأكيد|استلام|تسليم|صرف الرواتب|إنشاء فاتورة|فاتورة من|دفعة مقدمة|إشعار دائن|مرتجع/.test(t)&&!can(m,"post"))hide(b);
-  else if(/جديد|جديدة|إضافة|إنشاء|طلب عرض|عرض سعر|أمر شراء|أمر بيع/.test(t)&&!/حذف/.test(t)&&!can(m,"create"))hide(b);
-  else if(/^(تعديل|حفظ)/.test(t)&&!can(m,"edit"))hide(b);
+  else if(/ترحيل|اعتماد|تأكيد الأمر|تأكيد|استلام|تسليم|صرف الرواتب|دفع الرواتب|تسجيل دفعة|إنشاء فاتورة|فاتورة من|دفعة مقدمة|إشعار دائن|مرتجع|قيد عكسي|^إرسال$/.test(t)&&!can(m,"post"))hide(b);
+  else if(/جديد|جديدة|إضافة|إنشاء|نسخ السجل|طلب عرض|عرض سعر|أمر شراء|أمر بيع/.test(t)&&!/حذف/.test(t)&&!can(m,"create"))hide(b);
+  else if(/^(تعديل|حفظ|أرشفة|استعادة من الأرشيف)/.test(t)&&!can(m,"edit"))hide(b);
  });
  if(!can(m,"delete"))document.querySelectorAll("#main input[type=checkbox]").forEach(c=>c.style.display="none");
 }
@@ -2470,7 +2473,9 @@ function tabBar(mod,tabs,cur){
   .map(([label,items])=>{
    if(items==="reports"||items==="advanced")
     return allowed.has(items==="reports"?(mod==="sales"||mod==="purch"?"analysis":"reports"):"advanced")?[label,items]:null;
-   const vis=items.filter(([k])=>allowed.has(k.split(":")[0]));
+   const vis=items.filter(([k])=>k.startsWith("adv:")?allowed.has("advanced")
+    :k.startsWith("reports:")?(allowed.has("reports")||allowed.has("analysis"))
+    :allowed.has(k));
    return vis.length?[label,vis]:null;}).filter(Boolean);
  return `<div class="bar module-bar">${groups.map(([label,items])=>{
   if(items==="reports"||items==="advanced"){
@@ -2478,17 +2483,17 @@ function tabBar(mod,tabs,cur){
    const opts=items==="reports"?(REPORT_MENUS[mod]||[]):advGroups(mod).map(g=>[g[0],g[1]]);
    const sel=items==="reports"?(mod==="acc"?repKind:repSel[mod]):advGroup[mod];
    const active=cur===tabKey;
-   return `<span class="dd"><button class="btn ${active?"":"sec"} sm" aria-haspopup="true" onclick="toggleDD(this)">${label} ▾</button>
+   return `<span class="dd"><button class="btn ${active?"on":"sec"} sm" ${active?'aria-current="page"':""} aria-haspopup="true" onclick="toggleDD(this)">${label} ▾</button>
     <span class="dd-menu"><span class="dd-head">${label}</span>${opts.map(([k,t])=>
      `<button class="${active&&sel===k?"on":""}" onclick="pickMenu('${mod}','${items}','${k}')">${t}</button>`).join("")}</span></span>`;}
   if(items.length===1){
    const[k]=items[0];
-   return `<button class="btn ${cur===k?"":"sec"} sm" onclick="pickGroup('${mod}','${k}')">${label}</button>`;}
+   return `<button class="btn ${cur===k?"on":"sec"} sm" ${cur===k?'aria-current="page"':""} onclick="pickGroup('${mod}','${k}')">${label}</button>`;}
   const itemOn=([k,,sub])=>k.startsWith("adv:")?cur==="advanced"&&advGroup[mod]===k.slice(4)
    :k.startsWith("reports:")?cur==="reports"&&(mod==="acc"?repKind:repSel[mod])===k.slice(8)
    :cur===k&&subActive(mod,k,sub);
   const activeItem=items.find(itemOn);
-  return `<span class="dd"><button class="btn ${activeItem?"":"sec"} sm" aria-haspopup="true" onclick="toggleDD(this)">${label} ▾</button>
+  return `<span class="dd"><button class="btn ${activeItem?"on":"sec"} sm" ${activeItem?'aria-current="page"':""} aria-haspopup="true" onclick="toggleDD(this)">${label} ▾</button>
    <span class="dd-menu"><span class="dd-head">${label}</span>${items.map(([k,t,sub])=>
     `<button class="${itemOn([k,t,sub])?"on":""}" onclick="${k.startsWith("adv:")?`pickMenu('${mod}','advanced','${k.slice(4)}')`
      :k.startsWith("reports:")?`pickMenu('${mod}','reports','${k.slice(8)}')`
@@ -5269,7 +5274,7 @@ function vSet(){
   ...(isAdmin?[["danger","تصفير النظام"]]:[])];
  if(!setTabs.some(([k])=>k===setTab))setTab="general";
  $("#main").innerHTML=`<h2>الإعدادات</h2>
- <div class="bar module-bar"><span class="dd"><button class="btn sm" aria-haspopup="true" onclick="toggleDD(this)">الإعدادات ▾</button>
+ <div class="bar module-bar"><span class="dd"><button class="btn on sm" aria-haspopup="true" onclick="toggleDD(this)">الإعدادات ▾</button>
  <span class="dd-menu"><span class="dd-head">الإعدادات</span>${setTabs.map(([k,t])=>`<button class="${setTab===k?"on":""}" onclick="setTab='${k}';render()">${t}</button>`).join("")}</span></span></div>
  <div class="panel" data-set="general"><h3>الإعدادات العامة</h3>
  <div class="grid2">
@@ -5685,7 +5690,8 @@ function viewAdv(coll,id){
  const pairs=Object.entries(r).filter(([k,v])=>k!=="id"&&k!=="token"&&v!==""&&v!==undefined&&v!==null)
   .map(([k,v])=>[k,esc(typeof v==="object"?JSON.stringify(v):String(v))]);
  openModal(`<h3>${ADV_TITLES[coll]||"سجل"}</h3>${kvTable(pairs)}
- ${detailFoot(ADV_ACTIONS[coll+":"+id]||"")}`,true);
+ ${detailFoot(ADV_ACTIONS[coll+":"+id]||
+  `<button class="btn danger" onclick="advDel('${coll}','${id}');if(!S['${coll}'].find(x=>x.id==='${id}'))closeModal()">حذف</button>`)}`,true);
  applyPermUI();
 }
 const ADV_REQUIRED=new Set(["a_ref","a_title","at_ref","at_name","r_name","r_next","r_amt","as_name","as_date","as_cost","as_life","b_name","b_period","b_amt","cu_code","cu_name","cu_rate","l_name","pr_name","pr_val","ri_qty","ri_price","ri_next","et_name","et_subject","et_body","v_attr","rs_qty","rs_until","rt_name","rt_trigger","q_ref","lc_ref","lc_desc","lc_amt","lc_qty","vq_req","vq_price","vq_lead","vq_valid","ap_ref","ap_title","ap_amt","ap_to","ex_desc","ex_amt"]);
@@ -6764,6 +6770,7 @@ const GF_VIEW_COLL={viewDoc:null,viewPO:"purch",viewSO:"sales",viewPayment:"paym
  viewAnalytic:"analytic",viewProduct:"items",viewLocation:"locations",viewVendor:"suppliers",viewCustomer:"customers",
  viewAgreement:"purchaseAgreements",viewEmployee:"employees",viewDepartment:"departments",viewAttendance:"attendance",
  viewLeave:"leaveRequests",viewLeaveType:"leaveTypes",viewLoan:"employeeLoans",viewPosOrder:"posOrders",
+ viewContract:"employeeContracts",viewPayroll:"payrollRuns",
  viewPosSession:"posSessions",viewBom:"boms",viewWorkCenter:"workCenters",viewMO:"manufacturingOrders",
  viewOp:"stockOps",viewJournal:"journals",viewCategory:"productCategories",viewUom:"uoms"};
 let _gfCtx=null;
@@ -6795,7 +6802,9 @@ function gfArchive(coll,id){const r=gfRecord(coll,id);if(!r)return;
  r.archived=!r.archived;r.archivedAt=r.archived?nowStamp():"";
  auditEvent(r.archived?"أرشفة سجل":"استعادة سجل",gfRef(r),coll,"");save();closeModal();render();
  toast(r.archived?"تمت أرشفة السجل — يظهر عند تفعيل «إظهار المؤرشف»":"تمت استعادة السجل");}
+const GF_NO_DUP=new Set(["payments","posOrders","posSessions","payrollRuns"]);
 function gfDuplicate(coll,id){ensureFunctional();const r=gfRecord(coll,id);if(!r)return;
+ if(GF_NO_DUP.has(coll)){toast("هذا السجل لا يُنسخ — أنشئ سجلًا جديدًا من القائمة",true);return;}
  const c=JSON.parse(JSON.stringify(r));c.id=uid();c.archived=false;
  for(const k of ["posted","postedAt","stockOpId","returnOpId","journalId","consumeOpId","produceOpId",
   "sourcePoId","sourceSoId","agreementId","deductedIn","qtyProduced","doneAt"])delete c[k];
@@ -6810,22 +6819,88 @@ function gfDuplicate(coll,id){ensureFunctional();const r=gfRecord(coll,id);if(!r
  if(coll==="journals"){c.state="draft";c.date=today();c.ref=(c.ref||"")+"-نسخة";}
  if(coll==="stockOps"){c.state="draft";delete c.poId;delete c.soId;c.date=today();}
  if(coll==="manufacturingOrders"){c.state="draft";c.date=today();}
+ if(["leaveRequests","approvals","expenseClaims"].includes(coll))c.state="draft";
+ if(coll==="employeeContracts"){c.status="مسودة";c.no=nextPrefixedNo("CTR",S.employeeContracts||[]);}
+ if(coll==="bankStatements"){c.state="غير مسوّى";c.matched="";}
+ if(coll==="assets"){c.depreciated=0;c.disposed=false;delete c.disposalDate;delete c.disposalProceeds;}
+ if(coll==="activities")c.state="مفتوح";
  S[coll].push(c);auditEvent("نسخ سجل",gfRef(c),coll,"نسخة من "+gfRef(r));
  save();closeModal();render();toast("تم إنشاء نسخة: "+gfRef(c));}
+/* Same options inside the record as outside in its list: the record screen
+   always carries new / print / export / duplicate / archive + discussion on
+   top of its own actions (print, pay, post, edit, delete…) in the footer,
+   however the record was opened — list, dashboard, another record, or a
+   refresh after posting. Permissions still hide what the user may not do. */
+function gfRecordPairs(coll,r){
+ const skip=new Set(["id","archived","archivedAt","journalId","stockOpId","token"]);
+ const pairs=[];
+ for(const[k,v]of Object.entries(r)){
+  if(skip.has(k)||v===""||v===undefined||v===null)continue;
+  if(k==="lines"&&Array.isArray(v)){
+   pairs.push(["السطور",v.map(l=>{const it=l.item?itemOf(l.item).name:"";
+    return [it,l.qty!==undefined?"× "+l.qty:"",l.price!==undefined?"@ "+fmt(l.price):""]
+     .filter(Boolean).join(" ");}).join(" · ")]);continue;}
+  if(typeof v==="object")continue;
+  pairs.push([k,typeof v==="boolean"?(v?"نعم":"لا"):String(v)]);}
+ return pairs;}
+function gfPrintRecord(coll,id){const r=gfRecord(coll,id);if(!r)return;
+ printReport(gfRef(r),["البند","القيمة"],gfRecordPairs(coll,r).map(cells=>({cells})));}
+function gfExportRecord(coll,id){const r=gfRecord(coll,id);if(!r)return;
+ csvExport(gfRef(r),["البند","القيمة"],gfRecordPairs(coll,r));}
+function gfNewCall(coll,r){
+ const M={items:"editProduct()",customers:"editCustomer()",suppliers:"editVendor()",
+  employees:"editEmployee()",employeeContracts:"editContract()",accounts:"editAccount()",
+  analytic:"editAnalytic()",locations:"editLocation()",warehouses:"editEnt('warehouses')",
+  departments:"editDepartment()",attendance:"editAttendance()",leaveRequests:"editLeave()",
+  leaveTypes:"editLeaveType()",employeeLoans:"editLoan()",boms:"editBom()",
+  workCenters:"editWorkCenter()",manufacturingOrders:"editMO()",journals:"editJournal()",
+  purchaseAgreements:"newAgreement()",productCategories:"editCategory()",uoms:"editUom()"};
+ if(M[coll])return M[coll];
+ if(coll==="sales")return (r.kind==="عرض سعر"||r.kind==="أمر بيع")?"editSO()":"editDoc('sales')";
+ if(coll==="purch")return (r.kind==="طلب عرض سعر"||r.kind==="أمر شراء")?"editPO()":"editDoc('purch')";
+ if(coll==="stockOps")return `editOp('${r.type||"receipt"}')`;
+ if(coll==="payments")return `editPayment('${r.partyKind==="customer"?"sales":"purch"}')`;
+ if(coll==="payrollRuns")return "closeModal();view='hr';hrTab='payroll';render()";
+ if(coll==="posOrders"||coll==="posSessions")return "closeModal();view='pos';posTab='sell';render()";
+ if(GF_DEFS[coll])return `gfEdit('${coll}')`;
+ return "";}
 const _gfOpenModal=openModal;
 openModal=function(html,wide){_gfOpenModal(html,wide);
  if(!_gfCtx)return;const{coll,id}=_gfCtx;_gfCtx=null;
  const r=gfRecord(coll,id);if(!r)return;
  const box=document.getElementById("box");if(!box||box.querySelector("#gfChatter"))return;
  const foot=box.querySelector(".foot");
- const bar=document.createElement("div");bar.className="bar";bar.style.marginTop="12px";
- bar.innerHTML=`<button class="btn sec sm" onclick="gfDuplicate('${coll}','${id}')">نسخ السجل</button>
+ const hasPrint=[...box.querySelectorAll("button")]
+  .some(b=>/طباعة|إيصال|تقرير Z/.test(b.textContent||""));
+ const newCall=gfNewCall(coll,r);
+ const bar=document.createElement("div");bar.className="record-actions";
+ bar.innerHTML=`
+ ${newCall?`<button class="btn sec sm" onclick="${newCall}">+ جديد</button>`:""}
+ ${hasPrint?"":`<button class="btn sec sm" onclick="gfPrintRecord('${coll}','${id}')">طباعة</button>`}
+ <button class="btn sec sm" onclick="gfExportRecord('${coll}','${id}')">تصدير Excel</button>
+ ${GF_NO_DUP.has(coll)?"":`<button class="btn sec sm" onclick="gfDuplicate('${coll}','${id}')">نسخ السجل</button>`}
  <button class="btn sec sm" onclick="gfArchive('${coll}','${id}')">${r.archived?"استعادة من الأرشيف":"أرشفة"}</button>
  ${coll==="purch"&&r.kind!=="فاتورة"?`<button class="btn sec sm" onclick="gfRequestPurchaseApproval('${id}')">طلب اعتماد شراء</button>`:""}
  ${coll==="sales"&&(r.kind==="عرض سعر"||r.kind==="أمر بيع")?`<button class="btn sec sm" onclick="gfPrintQuotation('${id}')">طباعة بقالب العرض</button>`:""}`;
  const ch=document.createElement("div");ch.innerHTML=gfChatterHtml(coll,id);
- if(foot){box.insertBefore(bar,foot);box.insertBefore(ch.firstChild,foot);}
- else{box.appendChild(bar);box.appendChild(ch.firstChild);}};
+ const recBar=box.querySelector(".record-bar");
+ if(recBar)recBar.after(bar);else box.prepend(bar);
+ if(foot)box.insertBefore(ch.firstChild,foot);else box.appendChild(ch.firstChild);
+ applyPermUI();};
+/* set the record context from the view call itself, not only from a list-row
+   click, so the options above survive refreshes and nested opening */
+for(const[fn,coll]of Object.entries(GF_VIEW_COLL)){
+ if(!coll||typeof window[fn]!=="function")continue;
+ const orig=window[fn];
+ window[fn]=function(id){_gfCtx={coll,id};return orig(id);};}
+const _gfViewDoc=viewDoc;
+viewDoc=function(kind,id){_gfCtx={coll:kind,id};return _gfViewDoc(kind,id);};
+const _gfViewAdv=viewAdv;
+viewAdv=function(coll,id){_gfCtx={coll,id};return _gfViewAdv(coll,id);};
+const _gfGfView=gfView;
+gfView=function(coll,id){_gfCtx={coll,id};return _gfGfView(coll,id);};
+const _gfEditEnt=editEnt;
+editEnt=function(key,id){if(id)_gfCtx={coll:key,id};return _gfEditEnt(key,id);};
 /* saved filters + group by + archived toggle on every list */
 function gfRowRecord(tr){const oc=tr.getAttribute("onclick")||"";
  let m=/viewDoc\('(\w+)','([^']+)'\)/.exec(oc);if(m)return gfRecord(m[1],m[2]);
