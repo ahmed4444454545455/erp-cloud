@@ -62,7 +62,7 @@ input:focus,select:focus{outline:2px solid #0e7c6633;border-color:#0e7c66}
 </head>
 <body>
 <header>
-  <h1 id="coName">نظام ERP</h1><span class="ver">سحابي 7.0 — مستخدمون وصلاحيات وإعدادات عامة</span>
+  <h1 id="coName">نظام ERP</h1><span class="ver">سحابي 7.1 — فصل مهام الصلاحيات</span>
   <div class="sp"></div>
   <span id="meInfo" class="badge"></span>
   <button class="btn sec sm" onclick="changePassword()">تغيير كلمة المرور</button>
@@ -820,6 +820,20 @@ function render(){
  const mi=$("#meInfo");if(mi&&ME)mi.textContent=actorName()+" · "+(ME.roleName||ME.role);
  renderNav();
  ({dash:vDash,acc:vAcc,inv:vInv,sales:vSales,purch:vPurch,hr:vHr,rep:vRep,set:vSet}[view]||vDash)();
+ applyPermUI();
+}
+function applyPermUI(){
+ if(!ME||ME.super)return;
+ const m=view;
+ const hide=(el)=>{el.style.display="none";};
+ document.querySelectorAll("#main button, #box button").forEach(b=>{
+  const t=(b.textContent||"").trim(), oc=b.getAttribute("onclick")||"";
+  if(/حذف|del[A-Z(]|delete|bulkDelete/.test(t+" "+oc)&&!can(m,"delete"))hide(b);
+  else if(/ترحيل|اعتماد|تأكيد الأمر|تأكيد|استلام|تسليم|صرف الرواتب|إنشاء فاتورة|فاتورة من|دفعة مقدمة|إشعار دائن|مرتجع/.test(t)&&!can(m,"post"))hide(b);
+  else if(/جديد|جديدة|إضافة|إنشاء|طلب عرض|عرض سعر|أمر شراء|أمر بيع/.test(t)&&!/حذف/.test(t)&&!can(m,"create"))hide(b);
+  else if(/^(تعديل|حفظ)/.test(t)&&!can(m,"edit"))hide(b);
+ });
+ if(!can(m,"delete"))document.querySelectorAll("#main input[type=checkbox]").forEach(c=>c.style.display="none");
 }
 function tbl(head,rows){
  if(!rows.length)return `<div class="empty">لا توجد بيانات</div>`;
@@ -3532,12 +3546,17 @@ async function loadUsers(){
  $("#usersBox").innerHTML=`
   ${tbl(["اسم المستخدم","الاسم","الدور","الحالة","إجراءات"],
    USERS_META.users.map(u=>`<tr><td>${esc(u.username)}</td><td>${esc(u.name)}</td>
-    <td>${esc(roles[u.role]||u.role)}</td>
+    <td>${esc(roles[u.role]||u.role)} ${u.customized?'<span class="badge warn">مخصّصة</span>':'<span class="badge ok">افتراضية</span>'}</td>
     <td>${u.active?'<span class="badge ok">نشط</span>':'<span class="badge warn">موقوف</span>'}</td>
     <td><button class="btn sec sm" onclick="editUser('${esc(u.username)}')">تعديل/صلاحيات</button>
      <button class="btn sec sm" onclick="userAction('${u.active?"disable":"enable"}','${esc(u.username)}')">${u.active?"إيقاف":"تفعيل"}</button>
      <button class="btn sec sm" onclick="resetUserPw('${esc(u.username)}')">كلمة مرور</button>
+     <button class="btn sec sm" onclick="resetRoleDefaults('${esc(u.username)}')">افتراضي الدور</button>
      <button class="btn danger sm" onclick="delUser('${esc(u.username)}')">حذف</button></td></tr>`))}
+  <div class="bar" style="margin-top:12px">
+   <button class="btn sec" onclick="resetRoleDefaults()">إعادة تطبيق صلاحيات الأدوار الافتراضية</button>
+  </div>
+  <div style="color:#7a8794;font-size:13px">فصل مهام: كل دور يعمل في وحدته فقط، وباقي الوحدات عرض فقط. إعادة التطبيق تشمل المستخدمين غير المخصّصين، والصلاحيات المخصّصة يدويًا محفوظة كما هي.</div>
   <h3 style="margin-top:16px">مستخدم جديد</h3>
   <div class="grid2">
    <div class="f"><label>اسم المستخدم (إنجليزي)</label><input id="u_username" autocomplete="off"></div>
@@ -3562,6 +3581,12 @@ async function createUser(){
   alert("تم إنشاء المستخدم");
 }
 async function userAction(action,username){await userApi({action,username});}
+async function resetRoleDefaults(username){
+ const msg=username?("إعادة صلاحيات "+username+" لافتراضي دوره؟ ستلغى أي تخصيصات له.")
+  :"إعادة تطبيق صلاحيات الأدوار الافتراضية على كل المستخدمين غير المخصّصين؟ الصلاحيات المخصّصة يدويًا ستبقى كما هي.";
+ if(confirm(msg)&&await userApi({action:"resetDefaults",username:username||""}))
+  alert("تم تطبيق صلاحيات الأدوار الافتراضية");
+}
 async function delUser(username){
  if(confirm("حذف المستخدم "+username+" نهائيًا؟"))await userApi({action:"delete",username});
 }

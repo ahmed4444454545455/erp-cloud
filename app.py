@@ -71,8 +71,22 @@ def _p(**kw):
     base.update(kw)
     return base
 V, C, E, D, P = "view", "create", "edit", "delete", "post"
+# Segregation of duties (v7.1): each role acts only in its own module;
+# other modules are view-only where needed. No role except admin deletes
+# by default, and posting never leaks into another module.
 ROLE_PERMS = {
     "admin": {m: list(ACTIONS) for m in MODULES},
+    "accountant": _p(dash=[V], acc=[V, C, E, P], inv=[V], sales=[V],
+                     purch=[V], hr=[V], rep=[V]),
+    "sales": _p(dash=[V], sales=[V, C, E, P], inv=[V], acc=[V], rep=[V]),
+    "purchases": _p(dash=[V], purch=[V, C, E, P], inv=[V], acc=[V], rep=[V]),
+    "inventory": _p(dash=[V], inv=[V, C, E, P], sales=[V], purch=[V], rep=[V]),
+    "hr": _p(dash=[V], hr=[V, C, E, P], acc=[V], rep=[V]),
+    "viewer": _p(dash=[V], acc=[V], inv=[V], sales=[V], purch=[V], hr=[V], rep=[V]),
+}
+# Pre-7.1 defaults, only to detect untouched (non-customized) stored perms
+# so corrected defaults apply to them automatically; customized preserved.
+OLD_ROLE_PERMS = {
     "accountant": _p(dash=[V], acc=[V, C, E, D, P], inv=[V], sales=[V, P],
                      purch=[V, P], hr=[V], rep=[V]),
     "sales": _p(dash=[V], sales=[V, C, E, P], inv=[V], acc=[V], rep=[V]),
@@ -80,7 +94,28 @@ ROLE_PERMS = {
     "inventory": _p(dash=[V], inv=[V, C, E, D, P], sales=[V], purch=[V], rep=[V]),
     "hr": _p(dash=[V], hr=[V, C, E, D, P], acc=[V], rep=[V]),
     "viewer": _p(dash=[V], acc=[V], inv=[V], sales=[V], purch=[V], hr=[V], rep=[V]),
+    "admin": {m: list(ACTIONS) for m in MODULES},
 }
+def _norm_perms(perms):
+    if not isinstance(perms, dict):
+        return {}
+    return {m: [a for a in ACTIONS if a in (perms.get(m) or [])]
+            for m in MODULES}
+def _perms_equal(a, b):
+    return _norm_perms(a) == _norm_perms(b)
+def is_customized(user_rec):
+    stored = user_rec.get("perms") or {}
+    if not stored:
+        return False
+    if user_rec.get("permsCustom"):
+        return True
+    role = user_rec.get("role", "viewer")
+    # untouched copy of old (or current) defaults = not customized
+    if _perms_equal(stored, OLD_ROLE_PERMS.get(role, {})):
+        return False
+    if _perms_equal(stored, ROLE_PERMS.get(role, {})):
+        return False
+    return True
 ROLE_NAMES = {"admin": "مدير النظام", "accountant": "محاسب", "sales": "مبيعات",
               "purchases": "مشتريات", "inventory": "مخزون", "hr": "موارد بشرية",
               "viewer": "مشاهدة فقط"}
@@ -108,9 +143,10 @@ def perms_of(user_rec):
         return {m: list(ACTIONS) for m in MODULES}
     perms = {m: list(v) for m, v in ROLE_PERMS.get(user_rec.get("role", "viewer"),
                                                     ROLE_PERMS["viewer"]).items()}
-    for m, acts in (user_rec.get("perms") or {}).items():
-        if m in MODULES:
-            perms[m] = [a for a in acts if a in ACTIONS]
+    if is_customized(user_rec):
+        for m, acts in (user_rec.get("perms") or {}).items():
+            if m in MODULES:
+                perms[m] = [a for a in acts if a in ACTIONS]
     return perms
 
 def find_user(username):
@@ -122,6 +158,7 @@ def find_user(username):
 def public_user(u):
     return {"username": u["username"], "name": u.get("name", u["username"]),
             "role": u.get("role", "viewer"), "active": u.get("active", True),
+            "customized": is_customized(u),
             "perms": u.get("perms") or {}}
 
 
@@ -271,7 +308,21 @@ def guard_save(user_rec, old, new):
             return "لا تملك صلاحية تعديل الإعدادات"
     if len(new.get("auditLog") or []) < len(old.get("auditLog") or []):
         return "لا يمكن حذف سجل التدقيق"
-    any_post = any(can(m, "post") for m in ("acc", "sales", "purch", "inv", "hr"))
+    # Legitimate side effects only from posting in the owning workflow:
+    # sales/purchases posting creates journals, payments and stock ops;
+    # HR payroll posting creates journals. Accounting posting alone must
+    # NOT create stock operations (accountant cannot receive in warehouse).
+    def _coll_changed(coll):
+        o = {r.get("id"): r for r in (old.get(coll) or []) if isinstance(r, dict)}
+        n = {r.get("id"): r for r in (new.get(coll) or []) if isinstance(r, dict)}
+        return o != n
+    side_allowed = set()
+    if (can("sales", "post") and _coll_changed("sales")) or \
+       (can("purch", "post") and _coll_changed("purch")):
+        side_allowed |= {"journals", "payments", "stockOps", "movements"}
+    if can("hr", "post") and (_coll_changed("payrollRuns") or
+                              _coll_changed("employeeLoans")):
+        side_allowed |= {"journals", "payments"}
     for coll, module in COLLECTION_MODULE.items():
         old_list = old.get(coll) or []
         new_list = new.get(coll) or []
@@ -281,13 +332,21 @@ def guard_save(user_rec, old, new):
         removed = [r for i, r in old_by.items() if i not in new_by]
         changed = [r for i, r in new_by.items()
                    if i in old_by and r != old_by[i]]
-        side = coll in SIDE_EFFECT and any_post
+        side = coll in side_allowed
         if added and not (can(module, "create") or side):
             return f"لا تملك صلاحية إنشاء في وحدة {module}"
         if removed and not (can(module, "delete") or side):
             return f"لا تملك صلاحية حذف في وحدة {module}"
-        if changed and not (can(module, "edit") or can(module, "post") or side):
-            return f"لا تملك صلاحية تعديل في وحدة {module}"
+        if changed and not (can(module, "edit") or side):
+            # post-only users may flip state/posted flags, nothing else
+            def _state_only(r):
+                o = old_by.get(r.get("id"), {})
+                keys = set(o) | set(r)
+                return all(o.get(k) == r.get(k) for k in keys
+                           if k not in ("state", "posted", "postedAt",
+                                        "reversedBy", "reversalOf"))
+            if not (can(module, "post") and all(_state_only(r) for r in changed)):
+                return f"لا تملك صلاحية تعديل في وحدة {module}"
         for r in added + changed:
             was = _is_posted(old_by.get(r.get("id"), {}))
             if _is_posted(r) and not was and not (can(module, "post") or side):
@@ -434,7 +493,19 @@ class H(BaseHTTPRequestHandler):
                               "name": str(d.get("name", "")).strip() or username,
                               "role": role, "active": True,
                               "perms": d.get("perms") or {},
+                              "permsCustom": bool(d.get("perms")) and not _perms_equal(
+                                  d.get("perms"), ROLE_PERMS.get(role, {})),
                               "salt": salt, "hash": hash_pw(pw, salt)})
+            elif action == "resetDefaults":
+                # Reapply corrected role defaults to non-customized users
+                # (or one named user, clearing customization); customized
+                # users are preserved in the bulk form.
+                for x in users:
+                    if username and x["username"] != username:
+                        continue
+                    if username or not is_customized(x):
+                        x["perms"] = {}
+                        x["permsCustom"] = False
             elif action in ("update", "disable", "enable", "reset", "delete"):
                 target = next((x for x in users if x["username"] == username), None)
                 if not target:
@@ -457,7 +528,13 @@ class H(BaseHTTPRequestHandler):
                     if d.get("role") in ROLE_PERMS:
                         target["role"] = d["role"]
                     if isinstance(d.get("perms"), dict):
-                        target["perms"] = d["perms"]
+                        if _perms_equal(d["perms"],
+                                        ROLE_PERMS.get(target["role"], {})):
+                            target["perms"] = {}
+                            target["permsCustom"] = False
+                        else:
+                            target["perms"] = d["perms"]
+                            target["permsCustom"] = True
                     if "active" in d:
                         target["active"] = bool(d["active"])
             else:
