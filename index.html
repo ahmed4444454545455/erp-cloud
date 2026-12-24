@@ -161,8 +161,9 @@ function seed(){const d=today();return{
  employees:[{id:"e1",name:"موظف تجريبي",job:"محاسب",department:"dep1",manager:"",salary:5000,basic:5000,housing:0,transport:0,otherAllowance:0,phone:"",hire:d,contractStart:d,contractEnd:"",nationality:"",iqamaNo:"",iqamaExpiry:"",passportNo:"",passportExpiry:"",healthExpiry:"",gosiApplicable:true,active:true}]
 };}
 let S=null,view="dash",saveTimer=null,ME=null,permWarned=false;
-const MODULE_NAMES={dash:"الرئيسية",acc:"المحاسبة",inv:"المخزون",sales:"المبيعات",purch:"المشتريات",hr:"الموارد البشرية",rep:"التقارير",set:"الإعدادات"};
+const MODULE_NAMES={dash:"الرئيسية",acc:"المحاسبة",inv:"المخزون",sales:"المبيعات",purch:"المشتريات",hr:"الموارد البشرية",set:"الإعدادات"};
 const ACTION_NAMES={view:"عرض",create:"إنشاء",edit:"تعديل",delete:"حذف",post:"ترحيل/اعتماد"};
+function isAdminUser(){return !!(ME&&(ME.super||ME.role==="admin"));}
 function can(module,action){if(!ME)return true;if(ME.super)return true;
  return ((ME.perms||{})[module]||[]).includes(action||"view");}
 function actorName(){return ME?(ME.name||ME.user):"admin";}
@@ -846,9 +847,8 @@ const ICONS={
  sales:'<path d="M4 5h16l-1.5 9h-13zM8 20a1.6 1.6 0 100-3.2A1.6 1.6 0 008 20zM17 20a1.6 1.6 0 100-3.2A1.6 1.6 0 0017 20z"/>',
  purch:'<path d="M3 7h13v10H3zM16 10h3l2 3v4h-5M7 20a1.8 1.8 0 100-3.6A1.8 1.8 0 007 20zM17 20a1.8 1.8 0 100-3.6A1.8 1.8 0 0017 20z"/>',
  hr:'<path d="M9 11a3.5 3.5 0 100-7 3.5 3.5 0 000 7zM3 20c0-3.3 2.7-5 6-5s6 1.7 6 5M16 5a3.5 3.5 0 010 6.6M21 20c0-2.8-1.9-4.4-4.5-4.9"/>',
- rep:'<path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/>',
  set:'<path d="M12 15a3 3 0 100-6 3 3 0 000 6zM12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/>'};
-const NAV=[["dash","الرئيسية"],["acc","المحاسبة"],["inv","المخزون"],["sales","المبيعات"],["purch","المشتريات"],["hr","الموارد البشرية"],["rep","التقارير"],["set","الإعدادات"]];
+const NAV=[["dash","الرئيسية"],["acc","المحاسبة"],["inv","المخزون"],["sales","المبيعات"],["purch","المشتريات"],["hr","الموارد البشرية"],["set","الإعدادات"]];
 function renderNav(){
  $("#nav").innerHTML=NAV.filter(([k])=>can(k,"view"))
   .map(([k,t])=>`<button class="${view===k?"on":""}" onclick="go('${k}')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${ICONS[k]}</svg><span>${t}</span></button>`).join("");
@@ -865,7 +865,7 @@ function render(){
    ${ME.companies.map(c=>`<option value="${esc(c.id)}" ${ME.company&&c.id===ME.company.id?"selected":""}>${esc(c.name)} (${esc(c.code)})${c.active?"":" — موقوفة"}</option>`).join("")}</select></label>`;
  else if(csb)csb.innerHTML="";
  renderNav();
- ({dash:vDash,acc:vAcc,inv:vInv,sales:vSales,purch:vPurch,hr:vHr,rep:vRep,set:vSet}[view]||vDash)();
+ ({dash:vDash,acc:vAcc,inv:vInv,sales:vSales,purch:vPurch,hr:vHr,set:vSet}[view]||vDash)();
  applyPermUI();
 }
 function applyPermUI(){
@@ -1195,12 +1195,13 @@ const accBadge=st=>`<span class="badge ${st==="مدفوعة"||st==="مرحّل"?
 function vAcc(){
  const tabs=[["dash","لوحة المحاسبة"],["invoices","فواتير العملاء"],["bills","فواتير الموردين"],
   ["payments","الدفعات"],["entries","القيود اليومية"],["bank","البنك والصندوق"],
-  ["chart","دليل الحسابات"],["tax","الضريبة"],["reports","التقارير المالية"]];
+  ["chart","دليل الحسابات"],["tax","الضريبة"],["reports","التقارير"]];
+ if(isAdminUser())tabs.push(["settings","إعدادات المحاسبة"]);
  $("#main").innerHTML=`<h2>المحاسبة</h2>
  <div class="bar">${tabs.map(([k,t])=>`<button class="btn ${accTab===k?"":"sec"} sm" onclick="accTab='${k}';render()">${t}</button>`).join("")}</div>
  <div id="accBody"></div>`;
  ({dash:accDash,invoices:()=>accDocs("sales"),bills:()=>accDocs("purch"),payments:accPayments,
-   entries:accEntries,bank:accBank,chart:accChart,tax:accTax,reports:accReports}[accTab]||accDash)();
+   entries:accEntries,bank:accBank,chart:accChart,tax:accTax,reports:accReports,settings:()=>{$("#accBody").innerHTML=moduleSettingsPanel("acc");}}[accTab]||accDash)();
 }
 function journalCard(title,journal,docsKind){
  let bal="",review=0,extra="";
@@ -1727,11 +1728,12 @@ const opBadge=st=>`<span class="badge ${st==="done"?"ok":st==="confirmed"?"warn"
 function vInv(){
  const tabs=[["dash","لوحة المخزون"],["products","المنتجات"],["ops","العمليات"],["count","الجرد"],
   ["reorder","إعادة الطلب"],["locations","المستودعات والمواقع"],["reports","التقارير"]];
+ if(isAdminUser())tabs.push(["settings","إعدادات المخزون"]);
  $ ("#main").innerHTML=`<h2>المخزون</h2>
  <div class="bar">${tabs.map(([k,t])=>`<button class="btn ${invTab===k?"":"sec"} sm" onclick="invTab='${k}';render()">${t}</button>`).join("")}</div>
  <div id="invBody"></div>`;
  ({dash:invDash,products:invProducts,ops:invOps,count:invCount,reorder:invReorder,
-   locations:invLocations,reports:invReports}[invTab]||invDash)();
+   locations:invLocations,reports:invReports,settings:()=>{$("#invBody").innerHTML=moduleSettingsPanel("inv");}}[invTab]||invDash)();
 }
 function invDash(){
  const val=valuation(S,S.invSettings.valuation);
@@ -1753,13 +1755,7 @@ function invDash(){
   <div class="card"><div class="t">إتلاف</div><div class="v num">${S.stockOps.filter(o=>o.type==="scrap").length}</div>
    <button class="btn sec sm" onclick="editOp('scrap')">+ إتلاف</button></div>
  </div>
- <div class="panel"><h3>إعدادات المخزون</h3><div class="grid2">
-  <div class="f"><label>طريقة التقييم</label><select onchange="S.invSettings.valuation=this.value;S.moduleSettings.inv.valuation=this.value;reconcileInventory();save();render()">
-   <option value="average" ${S.invSettings.valuation==="average"?"selected":""}>متوسط التكلفة</option>
-   <option value="fifo" ${S.invSettings.valuation==="fifo"?"selected":""}>FIFO — الوارد أولًا يصرف أولًا</option></select></div>
-  <div class="f"><label>قيد محاسبي تلقائي لعمليات المخزون اليدوية</label>
-   <div style="padding:10px 0"><span class="badge ok">يعمل دائمًا</span></div></div>
- </div><div style="color:#7a8794;font-size:13px">فواتير المبيعات والمشتريات ترحّل قيودها بنفسها، فلا يتكرر القيد معها.</div></div>
+
  <div class="panel"><h3>أصناف تحت حد إعادة الطلب</h3>
  ${low.length?tbl(["الصنف","الرصيد","الحد الأدنى","الحد الأقصى"],low.map(i=>
   `<tr><td>${esc(i.name)}</td><td class="num">${stockOf(S,i.id)} ${esc(i.unit)}</td>
@@ -2201,11 +2197,12 @@ function poRemainingTotals(d){
  return{toReceive:Math.round(toReceive*1000)/1000,toBill:Math.round(toBill*1000)/1000};}
 function vPurch(){
  const tabs=[["dash","لوحة المشتريات"],["orders","طلبات وأوامر الشراء"],["vendors","الموردون وقوائم الأسعار"],
-  ["agreements","اتفاقيات الشراء"],["analysis","التحليل والأداء"]];
+  ["agreements","اتفاقيات الشراء"],["analysis","التقارير"]];
+ if(isAdminUser())tabs.push(["settings","إعدادات المشتريات"]);
  $("#main").innerHTML=`<h2>المشتريات</h2>
  <div class="bar">${tabs.map(([k,t])=>`<button class="btn ${purchTab===k?"":"sec"} sm" onclick="purchTab='${k}';render()">${t}</button>`).join("")}</div>
  <div id="purchBody"></div>`;
- ({dash:purchDash,orders:purchOrders,vendors:purchVendors,agreements:purchAgreements,analysis:purchAnalysis}[purchTab]||purchDash)();
+ ({dash:purchDash,orders:purchOrders,vendors:purchVendors,agreements:purchAgreements,analysis:purchAnalysis,settings:()=>{$("#purchBody").innerHTML=moduleSettingsPanel("purch");}}[purchTab]||purchDash)();
 }
 function purchDash(){
  const rfqs=S.purch.filter(d=>d.kind==="طلب عرض سعر"&&["draft","sent"].includes(d.state));
@@ -2566,12 +2563,12 @@ function refreshSOState(d){
  const r=soRemainingTotals(d);
  if(r.toDeliver<=0.0001&&soRemainingTotals({...d,invoicePolicy:"ordered"}).toInvoice<=0.0001)d.state="done";}
 function vSales(){
- const tabs=[["dash","لوحة المبيعات"],["orders","عروض وأوامر البيع"],["customers","العملاء وقوائم الأسعار"],
-  ["analysis","التحليل والهامش"]];
+ const tabs=[["dash","لوحة المبيعات"],["orders","عروض وأوامر البيع"],["customers","العملاء وقوائم الأسعار"],["analysis","التقارير"]];
+ if(isAdminUser())tabs.push(["settings","إعدادات المبيعات"]);
  $("#main").innerHTML=`<h2>المبيعات</h2>
  <div class="bar">${tabs.map(([k,t])=>`<button class="btn ${salesTab===k?"":"sec"} sm" onclick="salesTab='${k}';render()">${t}</button>`).join("")}</div>
  <div id="salesBody"></div>`;
- ({dash:salesDash,orders:salesOrders,customers:salesCustomers,analysis:salesAnalysisView}[salesTab]||salesDash)();
+ ({dash:salesDash,orders:salesOrders,customers:salesCustomers,analysis:salesAnalysisView,settings:()=>{$("#salesBody").innerHTML=moduleSettingsPanel("sales");}}[salesTab]||salesDash)();
 }
 function salesDash(){
  const quotes=S.sales.filter(d=>d.kind==="عرض سعر"&&["draft","sent"].includes(d.state));
@@ -3183,10 +3180,11 @@ function printDoc(kind,id){
 let hrTab="dash",hrMonth=new Date().toISOString().slice(0,7);
 const empOf=id=>S.employees.find(e=>e.id===id)||{name:"—"};
 const deptName=id=>(S.departments.find(d=>d.id===id)||{}).name||"—";
-const HR_TABS=[["dash","نظرة عامة"],["employees","الموظفون"],["attendance","الحضور"],["leave","الإجازات"],["payroll","الرواتب"],["loans","السلف والقروض"],["reports","التقارير"],["settings","إعدادات الرواتب"]];
+const HR_TABS=[["dash","نظرة عامة"],["employees","الموظفون"],["attendance","الحضور"],["leave","الإجازات"],["payroll","الرواتب"],["loans","السلف والقروض"],["reports","التقارير"]];
 function vHr(){
+ const tabs=isAdminUser()?[...HR_TABS,["settings","إعدادات الموارد البشرية"]]:HR_TABS;
  $("#main").innerHTML=`<h2>الموارد البشرية</h2>
- <div class="bar">${HR_TABS.map(([k,t])=>`<button class="btn ${hrTab===k?"":"sec"} sm" onclick="hrTab='${k}';render()">${t}</button>`).join("")}</div>
+ <div class="bar">${tabs.map(([k,t])=>`<button class="btn ${hrTab===k?"":"sec"} sm" onclick="hrTab='${k}';render()">${t}</button>`).join("")}</div>
  <div id="hrBody"></div>`;
  ({dash:hrDash,employees:hrEmployees,attendance:hrAttendance,leave:hrLeave,payroll:hrPayroll,loans:hrLoans,reports:hrReports,settings:hrSettingsView}[hrTab]||hrDash)();
 }
@@ -3485,19 +3483,15 @@ function exportHeadcount(){csvExport("الموظفون حسب القسم",["ال
  headcountByDept(S).map(r=>[deptName(r.department),r.count]));}
 function exportPayrollSummary(){csvExport("ملخص الرواتب",["الشهر","إجمالي","تأمينات موظف","تأمينات شركة","صافي","تكلفة الشركة","الحالة"],
  S.payrollRuns.map(r=>{const t=payrollTotals(r.lines);return[r.month,t.gross,t.gosiEmp,t.gosiEmployer,t.net,t.employerCost,r.state];}));}
-function hrSettingsView(){
+function hrSettingsView(){const _hrPanel=moduleSettingsPanel("hr");
  const c=S.hrSettings;
- $("#hrBody").innerHTML=`<div class="panel"><h3>إعدادات الرواتب والتأمينات</h3><div class="grid2">
+ $("#hrBody").innerHTML=_hrPanel+`<div class="panel"><h3>إعدادات الرواتب والتأمينات</h3><div class="grid2">
  <div class="f"><label>تأمينات — حصة الموظف %</label><input id="hs_emp" type="number" step="0.01" value="${c.gosiEmpRate}"></div>
  <div class="f"><label>تأمينات — حصة الشركة %</label><input id="hs_er" type="number" step="0.01" value="${c.gosiEmployerRate}"></div>
  <div class="f"><label>بداية الدوام</label><input id="hs_start" type="time" value="${c.workStart}"></div>
  <div class="f"><label>ساعات الدوام اليومية</label><input id="hs_hours" type="number" step="0.5" value="${c.standardHours}"></div>
  <div class="f"><label>معامل العمل الإضافي</label><input id="hs_ot" type="number" step="0.1" value="${c.overtimeMultiplier}"></div>
- <div class="f"><label>أيام الشهر لحساب اليومية</label><input id="hs_days" type="number" value="${c.workDaysPerMonth}"></div>
- <div class="f"><label>نهاية الدوام</label><input id="hs_end" type="time" value="${ms("hr").workEnd||"16:00"}"></div>
- <div class="f"><label>سماح التأخير (دقيقة)</label><input id="hs_grace" type="number" value="${+ms("hr").lateGraceMinutes||0}"></div>
- <div class="f"><label>تنبيه انتهاء المستندات قبل (يوم)</label><input id="hs_docexp" type="number" value="${+ms("hr").docExpiryAlertDays||60}"></div>
- <div class="f"><label>عطلة نهاية الأسبوع</label><input id="hs_weekend" value="${esc(ms("hr").weekend||"")}"></div></div>
+ <div class="f"><label>أيام الشهر لحساب اليومية</label><input id="hs_days" type="number" value="${c.workDaysPerMonth}"></div></div>
  <div style="color:#7a8794;font-size:13px;margin-bottom:12px">أنواع الإجازات وأيامها تُدار من تبويب الإجازات، وتنعكس فورًا على الأرصدة والرواتب.</div>
  <div style="color:#a35b06;font-size:13px;margin-bottom:12px">النسب الافتراضية 9.75% موظف و11.75% شركة للسعودي الخاضع، وقاعدة الاشتراك هنا الأساسي + بدل السكن. تحقق من النسب والحدود الحالية في التأمينات الاجتماعية قبل الاعتماد، فهي تختلف بالجنسية ونوع الاشتراك.</div>
  <button class="btn" onclick="saveHrSettings()">حفظ</button></div>`;
@@ -3506,53 +3500,9 @@ function saveHrSettings(){
  S.hrSettings={gosiEmpRate:parseFloat($("#hs_emp").value)||0,gosiEmployerRate:parseFloat($("#hs_er").value)||0,
   workStart:$("#hs_start").value||"08:00",standardHours:parseFloat($("#hs_hours").value)||8,
   overtimeMultiplier:parseFloat($("#hs_ot").value)||1.5,workDaysPerMonth:parseFloat($("#hs_days").value)||30,
-  lateGraceMinutes:parseFloat($("#hs_grace").value)||0};
- S.moduleSettings.hr={...ms("hr"),workEnd:$("#hs_end").value||"16:00",
-  lateGraceMinutes:parseFloat($("#hs_grace").value)||0,
-  docExpiryAlertDays:parseFloat($("#hs_docexp").value)||60,weekend:$("#hs_weekend").value.trim()};
+  lateGraceMinutes:+ms("hr").lateGraceMinutes||0};
  save();render();}
 
-function vRep(){
- const pl=profitLoss(S),tb=trialBalance(S);
- const salesTotal=S.sales.filter(d=>d.kind==="فاتورة"&&d.posted&&!d.downPayment).reduce((t,d)=>t+calcDoc(d.lines,d.discount,d.vat).net-(+d.deductedDownPaymentNet||0),0);
- const purchTotal=S.purch.filter(d=>d.kind==="فاتورة"&&d.posted).reduce((t,d)=>t+calcDoc(d.lines,d.discount,d.vat).net,0);
- const recv=accountBalance(S,da("receivable")).bal,pay=accountBalance(S,da("payable")).bal;
- $("#main").innerHTML=`<h2>التقارير</h2>
- <div class="cards">
-  <div class="card"><div class="t">الإيرادات</div><div class="v num">${fmt(pl.rev)}</div></div>
-  <div class="card"><div class="t">المصروفات</div><div class="v num">${fmt(pl.exp)}</div></div>
-  <div class="card"><div class="t">صافي الربح</div><div class="v num">${fmt(pl.profit)}</div></div>
-  <div class="card"><div class="t">قيمة المخزون</div><div class="v num">${fmt(invValue())}</div></div>
- </div>
- <div class="panel"><h3>قائمة الدخل</h3>
- ${tbl(["البند","المبلغ"],[
-  `<tr><td>إيرادات المبيعات (مرحّلة، قبل الضريبة)</td><td class="num">${fmt(salesTotal)}</td></tr>`,
-  `<tr><td>المشتريات (مرحّلة، قبل الضريبة)</td><td class="num">${fmt(purchTotal)}</td></tr>`,
-  `<tr><td>إجمالي الإيرادات بالدفاتر</td><td class="num">${fmt(pl.rev)}</td></tr>`,
-  `<tr><td>إجمالي المصروفات بالدفاتر</td><td class="num">${fmt(pl.exp)}</td></tr>`,
-  `<tr class="tot"><td>صافي الربح</td><td class="num">${fmt(pl.profit)}</td></tr>`])}
- </div>
- <div class="panel"><h3>أرصدة مهمة</h3>
- ${tbl(["البند","الرصيد"],[
-  `<tr><td>العملاء (مدين)</td><td class="num">${fmt(recv)}</td></tr>`,
-  `<tr><td>الموردون (دائن)</td><td class="num">${fmt(-pay)}</td></tr>`,
-  `<tr><td>الصندوق</td><td class="num">${fmt(accountBalance(S,da("cash")).bal)}</td></tr>`,
-  `<tr><td>البنك</td><td class="num">${fmt(accountBalance(S,da("bank")).bal)}</td></tr>`,
-  `<tr><td>ميزان المراجعة</td><td>${tb.balanced?'<span class="badge ok">متوازن</span>':'<span class="badge warn">غير متوازن</span>'}</td></tr>`])}
- </div>
- <div class="panel"><div class="bar"><h3 style="margin:0">أرصدة المخزون</h3><div class="sp"></div>
- <button class="btn sec sm" onclick="exportStock()">تصدير CSV</button></div>
- ${tbl(["الصنف","الرصيد","التكلفة","القيمة"],
-  S.items.map(i=>{const v=valuation(S,S.invSettings.valuation).rows.find(r=>r.item===i.id)||{unitCost:i.cost,value:0};
-  return `<tr><td>${esc(i.name)}</td><td class="num">${stockOf(S,i.id)} ${esc(i.unit)}</td>
-  <td class="num">${fmt(v.unitCost)}</td><td class="num">${fmt(v.value)}</td></tr>`;}))}
- </div>`;
-}
-function exportStock(){
- csvExport("أرصدة المخزون",["الكود","الصنف","الرصيد","الوحدة","التكلفة","القيمة"],
-  S.items.map(i=>{const v=valuation(S,S.invSettings.valuation).rows.find(r=>r.item===i.id)||{unitCost:i.cost,value:0};
-   return[i.code,i.name,stockOf(S,i.id),i.unit,v.unitCost,v.value];}));
-}
 async function switchCompany(cid){
  const r=await fetch("/api/switch-company",{method:"POST",
   headers:{"Content-Type":"application/json"},body:JSON.stringify({companyId:cid})});
@@ -3672,7 +3622,6 @@ function vSet(){
   <textarea id="g_terms" rows="3">${esc(g.invoiceTerms||"")}</textarea></div>
  <button class="btn" onclick="saveCompany()">حفظ الإعدادات</button></div>
 
- ${isAdmin?moduleSettingsPanels():""}
  ${isSuper?`<div class="panel"><h3>المنشآت</h3><div id="companiesBox">جارٍ التحميل…</div></div>`:""}
  ${isAdmin?`<div class="panel"><h3>المستخدمون والصلاحيات — ${esc(ME.company?ME.company.name:"")}</h3><div id="usersBox">جارٍ التحميل…</div></div>`:""}
  <div class="panel"><h3>البيانات</h3>
@@ -3793,11 +3742,12 @@ function closeModal(){$("#modal").classList.remove("open");}
 
 function accOptions(sel){return S.accounts.map(a=>`<option value="${a.id}" ${sel===a.id?"selected":""}>${esc(a.code)} — ${esc(a.name)}</option>`).join("");}
 function chkField(id,label,val){return `<div class="f"><label><input type="checkbox" id="${id}" ${val?"checked":""} style="width:auto"> ${label}</label></div>`;}
-function moduleSettingsPanels(){
+function moduleSettingsPanel(mod){
+ if(!isAdminUser())return `<div class="panel"><div class="empty">الإعدادات لمدير المنشأة فقط</div></div>`;
  const a=ms("acc"),iv=ms("inv"),sa=ms("sales"),pu=ms("purch"),hr=ms("hr");
  const accF=(id,label,key)=>`<div class="f"><label>${label}</label><select id="${id}">${accOptions(a.accounts[key])}</select></div>`;
- return `
- <div class="panel"><h3>إعدادات المحاسبة</h3><div class="grid2">
+ const panels={
+ acc:`<div class="panel"><h3>إعدادات المحاسبة</h3><div class="grid2">
   <div class="f"><label>نسبة ضريبة القيمة المضافة الافتراضية %</label><input id="ms_tax" type="number" step="any" value="${a.taxRate}"></div>
   <div class="f"><label>شروط الدفع الافتراضية (يوم)</label><input id="ms_acc_terms" type="number" value="${a.paymentTermsDays}"></div>
   <div class="f"><label>الدفتر الافتراضي للقيود</label><select id="ms_journal">
@@ -3818,8 +3768,9 @@ function moduleSettingsPanels(){
   ${accF("ms_acc_scrap","حساب الإتلاف وتسويات المخزون","scrap")}
   ${accF("ms_acc_adv","حساب دفعات العملاء المقدمة","advances")}
  </div>
- <div style="color:#7a8794;font-size:13px">الحسابات الافتراضية تُستخدم في القيود الجديدة فقط، ولا تغيّر القيود المرحّلة. بداية السنة المالية وبادئة الفاتورة وشروطها في الإعدادات العامة أعلاه.</div></div>
- <div class="panel"><h3>إعدادات المخزون</h3><div class="grid2">
+ <div style="color:#7a8794;font-size:13px">الحسابات الافتراضية تُستخدم في القيود الجديدة فقط، ولا تغيّر القيود المرحّلة. بداية السنة المالية وبادئة الفاتورة وشروطها في الإعدادات العامة.</div></div>
+`,
+ inv:`<div class="panel"><h3>إعدادات المخزون</h3><div class="grid2">
   <div class="f"><label>طريقة التقييم</label><select id="ms_valuation">
    <option value="average" ${iv.valuation!=="fifo"?"selected":""}>متوسط التكلفة</option>
    <option value="fifo" ${iv.valuation==="fifo"?"selected":""}>FIFO — الوارد أولًا يصرف أولًا</option></select></div>
@@ -3836,7 +3787,8 @@ function moduleSettingsPanels(){
   ${chkField("ms_barcode","تفعيل الباركود في المنتجات",iv.barcodeEnabled!==false)}
  </div>
  <div style="color:#7a8794;font-size:13px">المستودعات والمواقع تُدار من المخزون ← المستودعات والمواقع. تغيير طريقة التقييم يسوّي فرق قيمة المخزون مع الميزانية فورًا.</div></div>
- <div class="panel"><h3>إعدادات المبيعات</h3><div class="grid2">
+`,
+ sales:`<div class="panel"><h3>إعدادات المبيعات</h3><div class="grid2">
   <div class="f"><label>صلاحية عرض السعر الافتراضية (يوم)</label><input id="ms_qtvalid" type="number" value="${sa.quotationValidityDays}"></div>
   <div class="f"><label>مهلة التسليم الافتراضية (يوم)</label><input id="ms_deliverylead" type="number" value="${sa.deliveryLeadDays}"></div>
   <div class="f"><label>سياسة الفوترة الافتراضية</label><select id="ms_invpolicy">
@@ -3850,7 +3802,8 @@ function moduleSettingsPanels(){
   <div class="f"><label>شروط الدفع الافتراضية (يوم)</label><input id="ms_sales_terms" type="number" value="${sa.paymentTermsDays}"></div>
   <div class="f"><label>أقصى خصم إجمالي % لغير المدير (0 = بدون حد)</label><input id="ms_maxdisc" type="number" step="any" value="${sa.maxDiscountPct}"></div>
  </div></div>
- <div class="panel"><h3>إعدادات المشتريات</h3><div class="grid2">
+`,
+ purch:`<div class="panel"><h3>إعدادات المشتريات</h3><div class="grid2">
   <div class="f"><label>صلاحية طلب عرض السعر (يوم)</label><input id="ms_rfqvalid" type="number" value="${pu.rfqValidityDays}"></div>
   <div class="f"><label>مهلة التوريد الافتراضية (يوم)</label><input id="ms_lead" type="number" value="${pu.leadTimeDays}"></div>
   <div class="f"><label>حد اعتماد أمر الشراء لغير المدير (0 = بدون حد)</label><input id="ms_approval" type="number" step="any" value="${pu.approvalThreshold}"></div>
@@ -3858,45 +3811,45 @@ function moduleSettingsPanels(){
   ${chkField("ms_3way","تفعيل المطابقة الثلاثية (أمر/استلام/فاتورة)",pu.threeWayMatch!==false)}
   <div class="f"><label>سماح اختلاف سعر الفاتورة عن الأمر %</label><input id="ms_pricetol" type="number" step="any" value="${pu.priceTolerancePct}"></div>
  </div></div>
- <div class="panel"><h3>إعدادات الموارد البشرية</h3><div class="grid2">
+`,
+ hr:`<div class="panel"><h3>إعدادات الموارد البشرية</h3><div class="grid2">
   <div class="f"><label>تنبيه انتهاء المستندات قبل (يوم)</label><input id="ms_docexp" type="number" value="${hr.docExpiryAlertDays}"></div>
   <div class="f"><label>سماح التأخير (دقيقة)</label><input id="ms_grace" type="number" value="${hr.lateGraceMinutes}"></div>
   <div class="f"><label>نهاية الدوام</label><input id="ms_workend" type="time" value="${esc(hr.workEnd||"16:00")}"></div>
   <div class="f"><label>عطلة نهاية الأسبوع</label><input id="ms_weekend" value="${esc(hr.weekend||"")}"></div>
  </div>
- <div style="color:#7a8794;font-size:13px">نسب التأمينات وساعات العمل ومعامل الإضافي في الموارد البشرية ← إعدادات الرواتب، وأنواع الإجازات في تبويب الإجازات.</div></div>
- <div class="panel"><button class="btn" onclick="saveModuleSettings()">حفظ إعدادات الوحدات</button></div>`;
+ <div style="color:#7a8794;font-size:13px">نسب التأمينات وساعات العمل ومعامل الإضافي أسفل هذه الشاشة، وأنواع الإجازات في تبويب الإجازات.</div></div>
+`};
+ return (panels[mod]||"")+`<div class="panel"><button class="btn" onclick="saveModuleSettings('${mod}')">حفظ الإعدادات</button></div>`;
 }
-function saveModuleSettings(){
+function saveModuleSettings(mod){
  if(!(ME&&(ME.super||ME.role==="admin"))){alert("الإعدادات لمدير المنشأة فقط");return;}
  const num=id=>parseFloat(document.getElementById(id).value)||0;
  const chk=id=>document.getElementById(id).checked;
  const val=id=>document.getElementById(id).value;
- S.moduleSettings={
-  acc:{taxRate:num("ms_tax"),paymentTermsDays:num("ms_acc_terms"),analyticEnabled:chk("ms_analytic"),
+ if(!S.moduleSettings)S.moduleSettings={};
+ if(mod==="acc")S.moduleSettings.acc={taxRate:num("ms_tax"),paymentTermsDays:num("ms_acc_terms"),analyticEnabled:chk("ms_analytic"),
    allowDeletePosted:chk("ms_allowdel"),defaultJournal:val("ms_journal"),
    accounts:{cash:val("ms_acc_cash"),bank:val("ms_acc_bank"),receivable:val("ms_acc_recv"),
     payable:val("ms_acc_pay"),revenue:val("ms_acc_rev"),expense:val("ms_acc_exp"),vat:val("ms_acc_vat"),
     inventory:val("ms_acc_inv"),cogs:val("ms_acc_cogs"),grni:val("ms_acc_grni"),
-    scrap:val("ms_acc_scrap"),advances:val("ms_acc_adv")}},
-  inv:{valuation:val("ms_valuation"),defaultLocation:val("ms_defloc"),expiryAlertDays:num("ms_expiry"),
+    scrap:val("ms_acc_scrap"),advances:val("ms_acc_adv")}};
+ if(mod==="inv")S.moduleSettings.inv={valuation:val("ms_valuation"),defaultLocation:val("ms_defloc"),expiryAlertDays:num("ms_expiry"),
    negativeStock:val("ms_negative"),lowStockAlert:chk("ms_lowstock"),reorderEnabled:chk("ms_reorder"),
-   trackingEnabled:chk("ms_tracking"),barcodeEnabled:chk("ms_barcode")},
-  sales:{quotationValidityDays:num("ms_qtvalid"),deliveryLeadDays:num("ms_deliverylead"),
+   trackingEnabled:chk("ms_tracking"),barcodeEnabled:chk("ms_barcode")};
+ if(mod==="sales")S.moduleSettings.sales={quotationValidityDays:num("ms_qtvalid"),deliveryLeadDays:num("ms_deliverylead"),
    invoicingPolicy:val("ms_invpolicy"),creditWarning:val("ms_credit"),
    defaultSalesperson:val("ms_salesperson").trim(),paymentTermsDays:num("ms_sales_terms"),
-   maxDiscountPct:num("ms_maxdisc")},
-  purch:{rfqValidityDays:num("ms_rfqvalid"),leadTimeDays:num("ms_lead"),
+   maxDiscountPct:num("ms_maxdisc")};
+ if(mod==="purch")S.moduleSettings.purch={rfqValidityDays:num("ms_rfqvalid"),leadTimeDays:num("ms_lead"),
    approvalThreshold:num("ms_approval"),paymentTermsDays:num("ms_purch_terms"),
-   threeWayMatch:chk("ms_3way"),priceTolerancePct:num("ms_pricetol")},
-  hr:{docExpiryAlertDays:num("ms_docexp"),lateGraceMinutes:num("ms_grace"),
-   workEnd:val("ms_workend")||"16:00",weekend:val("ms_weekend").trim()}};
- S.lockDate=val("ms_lock");
- S.journalSettings.allowDeletePosted=S.moduleSettings.acc.allowDeletePosted;
- S.invSettings.valuation=S.moduleSettings.inv.valuation;
- if(S.hrSettings)S.hrSettings.lateGraceMinutes=S.moduleSettings.hr.lateGraceMinutes;
- reconcileInventory();
- save();render();alert("تم حفظ إعدادات الوحدات");
+   threeWayMatch:chk("ms_3way"),priceTolerancePct:num("ms_pricetol")};
+ if(mod==="hr")S.moduleSettings.hr={docExpiryAlertDays:num("ms_docexp"),lateGraceMinutes:num("ms_grace"),
+   workEnd:val("ms_workend")||"16:00",weekend:val("ms_weekend").trim()};
+ if(mod==="acc"){S.lockDate=val("ms_lock");S.journalSettings.allowDeletePosted=S.moduleSettings.acc.allowDeletePosted;}
+ if(mod==="inv"){S.invSettings.valuation=S.moduleSettings.inv.valuation;reconcileInventory();}
+ if(mod==="hr"&&S.hrSettings)S.hrSettings.lateGraceMinutes=S.moduleSettings.hr.lateGraceMinutes;
+ save();render();alert("تم حفظ الإعدادات");
 }
 function saveCompany(){
  if(!(ME&&(ME.super||ME.role==="admin"))){alert("الإعدادات لمدير المنشأة فقط");return;}
