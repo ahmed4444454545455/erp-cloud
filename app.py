@@ -122,9 +122,32 @@ def company_by_code(code):
             return c
     return None
 
-def public_company(c):
-    return {"id": c["id"], "code": c.get("code", ""), "name": c.get("name", ""),
-            "active": c.get("active", True), "seedMode": c.get("seedMode", "demo")}
+def company_admin(cid):
+    for u in load_users():
+        if u.get("companyId") == cid and u.get("role") == "admin":
+            return u
+    return None
+
+def public_company(c, include_admin=False):
+    out = {"id": c["id"], "code": c.get("code", ""), "name": c.get("name", ""),
+           "active": c.get("active", True), "seedMode": c.get("seedMode", "demo"),
+           "subscriptionNote": c.get("subscriptionNote", ""),
+           "subscriptionStart": c.get("subscriptionStart", ""),
+           "subscriptionEnd": c.get("subscriptionEnd", "")}
+    if include_admin:
+        adm = company_admin(c["id"])
+        out["adminUsername"] = adm["username"] if adm else ""
+        out["adminName"] = adm.get("name", "") if adm else ""
+    return out
+
+def valid_date(v):
+    if not v:
+        return True
+    try:
+        time.strptime(v, "%Y-%m-%d")
+        return True
+    except Exception:
+        return False
 
 # ---------- users / roles / permissions ----------
 MODULES = ["dash", "acc", "inv", "sales", "purch", "hr", "rep", "set"]
@@ -543,7 +566,7 @@ class H(BaseHTTPRequestHandler):
                     "super": bool(u.get("super")), "perms": perms_of(u),
                     "company": public_company(comp) if comp else None}
                 if u.get("super"):
-                    out["companies"] = [public_company(c)
+                    out["companies"] = [public_company(c, True)
                                         for c in load_companies()]
                 return self.send_json(200, out)
             return self.send_bytes(401, b'{"error":"login required"}')
@@ -557,7 +580,8 @@ class H(BaseHTTPRequestHandler):
                 comps = [c for c in load_companies()
                          if c["id"] == u.get("companyId")]
             return self.send_json(200, {
-                "companies": [public_company(c) for c in comps],
+                "companies": [public_company(c, bool(u.get("super")))
+                              for c in comps],
                 "current": u.get("companyId", DEFAULT_COMPANY_ID)})
         if p == "/api/users":
             u = self.session_user()
@@ -660,10 +684,18 @@ class H(BaseHTTPRequestHandler):
                     return self.send_json(400, {"error": "اسم مستخدم أدمن المنشأة غير صالح"})
                 if len(admin_pw) < 6:
                     return self.send_json(400, {"error": "كلمة مرور أدمن المنشأة 6 أحرف على الأقل"})
+                sub_start = str(d.get("subscriptionStart", "")).strip()
+                sub_end = str(d.get("subscriptionEnd", "")).strip()
+                if not valid_date(sub_start) or not valid_date(sub_end) or \
+                        (sub_start and sub_end and sub_end < sub_start):
+                    return self.send_json(400, {"error": "تواريخ الاشتراك غير صحيحة"})
                 cid = "co-" + secrets.token_hex(6)
                 companies.append({
                     "id": cid, "code": code, "name": name, "active": True,
                     "seedMode": "empty" if d.get("seedMode") == "empty" else "demo",
+                    "subscriptionNote": str(d.get("subscriptionNote", "")).strip(),
+                    "subscriptionStart": sub_start,
+                    "subscriptionEnd": sub_end,
                     "createdAt": int(time.time())})
                 users = load_users()
                 salt = secrets.token_hex(16)
@@ -679,14 +711,80 @@ class H(BaseHTTPRequestHandler):
                 except Exception:
                     return self.send_bytes(500, b'{"error":"database unavailable"}')
                 return self.send_json(200, {"ok": True, "companies": [
-                    public_company(c) for c in companies]})
+                    public_company(c, True) for c in companies]})
             cid = str(d.get("companyId", ""))
             target = next((c for c in companies if c["id"] == cid), None)
             if not target:
                 return self.send_json(404, {"error": "المنشأة غير موجودة"})
             if action == "update":
-                if d.get("name"):
-                    target["name"] = str(d["name"]).strip()
+                name = str(d.get("name", target.get("name", ""))).strip()
+                if not name:
+                    return self.send_json(400, {"error": "اسم المنشأة مطلوب"})
+                code = str(d.get("code", target.get("code", ""))).strip().lower()
+                if cid == DEFAULT_COMPANY_ID and code != target.get("code"):
+                    return self.send_json(400, {"error": "كود المنشأة الافتراضية محمي ولا يمكن تغييره"})
+                if not re.fullmatch(r"[a-z0-9-]{2,32}", code):
+                    return self.send_json(400, {"error": "كود المنشأة حروف إنجليزية صغيرة وأرقام وشرطة، حرفان على الأقل"})
+                if any(c["id"] != cid and str(c.get("code", "")).lower() == code
+                       for c in companies):
+                    return self.send_json(400, {"error": "كود المنشأة مستخدم لمنشأة أخرى"})
+                active = d.get("active", target.get("active", True))
+                if cid == DEFAULT_COMPANY_ID and not active:
+                    return self.send_json(400, {"error": "لا يمكن إيقاف المنشأة الافتراضية"})
+                sub_start = str(d.get("subscriptionStart",
+                                      target.get("subscriptionStart", ""))).strip()
+                sub_end = str(d.get("subscriptionEnd",
+                                    target.get("subscriptionEnd", ""))).strip()
+                if not valid_date(sub_start) or not valid_date(sub_end) or \
+                        (sub_start and sub_end and sub_end < sub_start):
+                    return self.send_json(400, {"error": "تواريخ الاشتراك غير صحيحة"})
+                # company admin username / name / password reset (optional)
+                users = load_users()
+                adm = next((x for x in users if x.get("companyId") == cid
+                            and x.get("role") == "admin"), None)
+                adm_user = str(d.get("adminUsername", "")).strip()
+                adm_pw = str(d.get("adminPassword", ""))
+                if adm_pw and len(adm_pw) < 6:
+                    return self.send_json(400, {"error": "كلمة مرور مدير المنشأة 6 أحرف على الأقل"})
+                if adm_user:
+                    if not re.fullmatch(r"[A-Za-z0-9_.-]{3,32}", adm_user) or adm_user == ADMIN_USER:
+                        return self.send_json(400, {"error": "اسم مستخدم مدير المنشأة غير صالح"})
+                    if any(x.get("companyId") == cid and x["username"] == adm_user
+                           and x is not adm for x in users):
+                        return self.send_json(400, {"error": "اسم المستخدم موجود في هذه المنشأة"})
+                if adm is None and (adm_user or adm_pw):
+                    if not adm_user or len(adm_pw) < 6:
+                        return self.send_json(400, {"error": "لإنشاء مدير للمنشأة أدخل اسم المستخدم وكلمة مرور 6 أحرف على الأقل"})
+                    salt = secrets.token_hex(16)
+                    adm = {"username": adm_user,
+                           "name": str(d.get("adminName", "")).strip() or adm_user,
+                           "role": "admin", "active": True, "perms": {},
+                           "permsCustom": False, "companyId": cid,
+                           "salt": salt, "hash": hash_pw(adm_pw, salt)}
+                    users.append(adm)
+                elif adm is not None:
+                    if adm_user:
+                        adm["username"] = adm_user
+                    if str(d.get("adminName", "")).strip():
+                        adm["name"] = str(d["adminName"]).strip()
+                    if adm_pw:
+                        adm["salt"] = secrets.token_hex(16)
+                        adm["hash"] = hash_pw(adm_pw, adm["salt"])
+                target["name"] = name
+                target["code"] = code
+                target["active"] = bool(active)
+                target["subscriptionNote"] = str(
+                    d.get("subscriptionNote",
+                          target.get("subscriptionNote", ""))).strip()
+                target["subscriptionStart"] = sub_start
+                target["subscriptionEnd"] = sub_end
+                try:
+                    save_companies(companies)
+                    save_users(users)
+                except Exception:
+                    return self.send_bytes(500, b'{"error":"database unavailable"}')
+                return self.send_json(200, {"ok": True, "companies": [
+                    public_company(c, True) for c in companies]})
             elif action == "disable":
                 if cid == DEFAULT_COMPANY_ID:
                     return self.send_json(400, {"error": "لا يمكن إيقاف المنشأة الافتراضية"})
@@ -705,7 +803,7 @@ class H(BaseHTTPRequestHandler):
                 except Exception:
                     return self.send_bytes(500, b'{"error":"database unavailable"}')
                 return self.send_json(200, {"ok": True, "companies": [
-                    public_company(c) for c in companies]})
+                    public_company(c, True) for c in companies]})
             else:
                 return self.send_json(400, {"error": "إجراء غير معروف"})
             try:
@@ -713,7 +811,7 @@ class H(BaseHTTPRequestHandler):
             except Exception:
                 return self.send_bytes(500, b'{"error":"database unavailable"}')
             return self.send_json(200, {"ok": True, "companies": [
-                public_company(c) for c in companies]})
+                public_company(c, True) for c in companies]})
         if p == "/api/users":
             if not (me.get("super") or me.get("role") == "admin"):
                 return self.send_json(403, {"error": "إدارة المستخدمين لأدمن المنشأة فقط"})

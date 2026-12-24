@@ -3,14 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>نظام ERP السحابي</title>
+<title>نظام إدارة الأعمال</title>
 <style>
 @font-face{font-family:Tajawal;src:url(fonts/Tajawal-Regular.ttf);font-weight:400}
 @font-face{font-family:Tajawal;src:url(fonts/Tajawal-Medium.ttf);font-weight:500}
 @font-face{font-family:Tajawal;src:url(fonts/Tajawal-Bold.ttf);font-weight:700}
 *{box-sizing:border-box;font-family:Tajawal,system-ui,sans-serif}
 body{margin:0;background:#f6f7f9;color:#1c2733;font-size:15px}
-header{background:#fff;border-bottom:1px solid #e3e8ee;padding:12px 20px;display:flex;align-items:center;gap:14px;position:sticky;top:0;z-index:5}
+header{flex-wrap:wrap;background:#fff;border-bottom:1px solid #e3e8ee;padding:12px 20px;display:flex;align-items:center;gap:14px;position:sticky;top:0;z-index:5}
 header h1{font-size:19px;margin:0}
 header .ver{color:#7a8794;font-size:12px}
 header .sp{flex:1}
@@ -62,21 +62,19 @@ input:focus,select:focus{outline:2px solid #0e7c6633;border-color:#0e7c66}
 </head>
 <body>
 <header>
-  <h1 id="coName">نظام ERP</h1><span class="ver">سحابي 8.0 — عزل المنشآت</span>
+  <h1 id="coName">نظام إدارة الأعمال</h1>
   <div class="sp"></div>
   <span id="meInfo" class="badge"></span><span id="coSwitchBox"></span>
   <button class="btn sec sm" onclick="changePassword()">تغيير كلمة المرور</button>
   <button class="btn sec sm" onclick="logout()">تسجيل خروج</button>
-  <button class="btn sec sm" onclick="exportBackup()">نسخة احتياطية</button>
-  <button class="btn sec sm" onclick="document.getElementById('imp').click()">استيراد</button>
   <input type="file" id="imp" accept=".json" style="display:none" onchange="importBackup(this)">
 </header>
 <div class="layout"><nav id="nav"></nav><main id="main"></main></div>
 <div id="login" style="position:fixed;inset:0;background:#f6f7f9;z-index:50;display:none;align-items:center;justify-content:center;padding:16px">
  <div style="background:#fff;border:1px solid #e3e8ee;border-radius:18px;padding:28px;width:100%;max-width:380px">
-  <h2 style="margin:0 0 18px;text-align:center">نظام ERP السحابي</h2>
-  <div class="f"><label>كود المنشأة</label><input id="lc" placeholder="main" autocomplete="organization"></div>
-  <div class="f"><label>اسم المستخدم</label><input id="lu" value="admin" autocomplete="username"></div>
+  <h2 style="margin:0 0 6px;text-align:center">نظام إدارة الأعمال</h2><div style="text-align:center;color:#7a8794;font-size:13px;margin-bottom:18px">تسجيل الدخول إلى حساب المنشأة</div>
+  <div class="f"><label>كود المنشأة</label><input id="lc" placeholder="مثال: main" dir="ltr" style="text-align:left" autocomplete="organization"></div>
+  <div class="f"><label>اسم المستخدم</label><input id="lu" placeholder="اسم المستخدم" dir="ltr" style="text-align:left" autocomplete="username"></div>
   <div class="f"><label>كلمة المرور</label><input id="lp" type="password" autocomplete="current-password" onkeydown="if(event.key==='Enter')doLogin()"></div>
   <div id="lerr" style="color:#b3261e;font-size:13px;min-height:18px;margin-bottom:8px"></div>
   <button class="btn" style="width:100%" onclick="doLogin()">تسجيل دخول</button>
@@ -91,7 +89,7 @@ const fmt=n=>(Math.round((+n||0)*100)/100).toLocaleString("en-US",{minimumFracti
 const today=()=>new Date().toISOString().slice(0,10);
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 function seed(){const d=today();return{
- company:{name:"شركتي",vat:"",phone:"",logoText:""},
+ company:{name:"اسم المنشأة",vat:"",phone:"",logoText:""},
  generalSettings:{currency:"ر.س",timezone:"Asia/Riyadh",dateFormat:"yyyy-mm-dd",fiscalYearStart:1,invoicePrefix:"INV",invoiceTerms:"",defaultWarehouse:"w1",language:"ar"},
  accounts:[
   {id:"a1",code:"1101",name:"الصندوق",type:"أصول"},{id:"a2",code:"1102",name:"البنك",type:"أصول"},
@@ -137,10 +135,10 @@ function seed(){const d=today();return{
  hrSettings:{gosiEmpRate:9.75,gosiEmployerRate:11.75,workStart:"08:00",standardHours:8,overtimeMultiplier:1.5,workDaysPerMonth:30},
  leaveTypes:[{id:"lt1",name:"إجازة سنوية",daysPerYear:21,paid:true},{id:"lt2",name:"إجازة مرضية",daysPerYear:30,paid:true},{id:"lt3",name:"إجازة بدون راتب",daysPerYear:0,paid:false}],
  attendance:[],leaveRequests:[],employeeLoans:[],payrollRuns:[],
- employees:[{id:"e1",name:"أحمد حلمي",job:"محاسب",department:"dep1",manager:"",salary:5000,basic:5000,housing:0,transport:0,otherAllowance:0,phone:"",hire:d,contractStart:d,contractEnd:"",nationality:"",iqamaNo:"",iqamaExpiry:"",passportNo:"",passportExpiry:"",healthExpiry:"",gosiApplicable:true,active:true}]
+ employees:[{id:"e1",name:"موظف تجريبي",job:"محاسب",department:"dep1",manager:"",salary:5000,basic:5000,housing:0,transport:0,otherAllowance:0,phone:"",hire:d,contractStart:d,contractEnd:"",nationality:"",iqamaNo:"",iqamaExpiry:"",passportNo:"",passportExpiry:"",healthExpiry:"",gosiApplicable:true,active:true}]
 };}
 let S=null,view="dash",saveTimer=null,ME=null,permWarned=false;
-const MODULE_NAMES={dash:"لوحة القيادة",acc:"المحاسبة",inv:"المخزون",sales:"المبيعات",purch:"المشتريات",hr:"الموارد البشرية",rep:"التقارير",set:"الإعدادات"};
+const MODULE_NAMES={dash:"الرئيسية",acc:"المحاسبة",inv:"المخزون",sales:"المبيعات",purch:"المشتريات",hr:"الموارد البشرية",rep:"التقارير",set:"الإعدادات"};
 const ACTION_NAMES={view:"عرض",create:"إنشاء",edit:"تعديل",delete:"حذف",post:"ترحيل/اعتماد"};
 function can(module,action){if(!ME)return true;if(ME.super)return true;
  return ((ME.perms||{})[module]||[]).includes(action||"view");}
@@ -628,7 +626,7 @@ function resetState(state,mode,seedFn){
   out.journals=[];out.payments=[];out.sales=[];out.purch=[];out.purchaseAgreements=[];
   out.stockOps=[];out.movements=[];out.items=[];out.customers=[];out.suppliers=[];
   out.employees=[];out.attendance=[];out.leaveRequests=[];out.employeeLoans=[];out.payrollRuns=[];
-  out.company={name:"شركتي",vat:"",phone:""};}
+  out.company={name:"اسم المنشأة",vat:"",phone:""};}
  else{out=JSON.parse(JSON.stringify(state));
   for(const k of TX_KEYS)out[k]=[];
   out.lockDate="";}
@@ -780,7 +778,7 @@ function migrate(){
  if(!S.payrollRuns)S.payrollRuns=[];
  if(!S.journalSettings)S.journalSettings={allowDeletePosted:false};
  if(!S.auditLog)S.auditLog=[];
- if(!S.company)S.company={name:"شركتي",vat:"",phone:""};
+ if(!S.company)S.company={name:"اسم المنشأة",vat:"",phone:""};
  if(S.company.logoText===undefined)S.company.logoText="";
  if(!S.generalSettings)S.generalSettings={currency:"ر.س",timezone:"Asia/Riyadh",
   dateFormat:"yyyy-mm-dd",fiscalYearStart:1,invoicePrefix:"INV",invoiceTerms:"",
@@ -814,7 +812,7 @@ const ICONS={
  hr:'<path d="M9 11a3.5 3.5 0 100-7 3.5 3.5 0 000 7zM3 20c0-3.3 2.7-5 6-5s6 1.7 6 5M16 5a3.5 3.5 0 010 6.6M21 20c0-2.8-1.9-4.4-4.5-4.9"/>',
  rep:'<path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/>',
  set:'<path d="M12 15a3 3 0 100-6 3 3 0 000 6zM12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/>'};
-const NAV=[["dash","لوحة القيادة"],["acc","المحاسبة"],["inv","المخزون"],["sales","المبيعات"],["purch","المشتريات"],["hr","الموارد البشرية"],["rep","التقارير"],["set","الإعدادات"]];
+const NAV=[["dash","الرئيسية"],["acc","المحاسبة"],["inv","المخزون"],["sales","المبيعات"],["purch","المشتريات"],["hr","الموارد البشرية"],["rep","التقارير"],["set","الإعدادات"]];
 function renderNav(){
  $("#nav").innerHTML=NAV.filter(([k])=>can(k,"view"))
   .map(([k,t])=>`<button class="${view===k?"on":""}" onclick="go('${k}')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${ICONS[k]}</svg><span>${t}</span></button>`).join("");
@@ -826,9 +824,9 @@ function render(){
  const mi=$("#meInfo");if(mi&&ME)mi.textContent=actorName()+" · "+(ME.roleName||ME.role)
   +(ME.company?" · "+ME.company.name+" ("+ME.company.code+")":"");
  const csb=$("#coSwitchBox");
- if(csb&&ME&&ME.super&&ME.companies&&ME.companies.length>1)
-  csb.innerHTML=`<select onchange="switchCompany(this.value)" title="التبديل بين المنشآت">
-   ${ME.companies.map(c=>`<option value="${esc(c.id)}" ${ME.company&&c.id===ME.company.id?"selected":""}>${esc(c.name)} (${esc(c.code)})${c.active?"":" — موقوفة"}</option>`).join("")}</select>`;
+ if(csb&&ME&&ME.super&&ME.companies&&ME.companies.length)
+  csb.innerHTML=`<label style="font-size:13px;color:#5b6a77">المنشأة الحالية <select onchange="switchCompany(this.value)" title="التبديل بين المنشآت" style="font-weight:700">
+   ${ME.companies.map(c=>`<option value="${esc(c.id)}" ${ME.company&&c.id===ME.company.id?"selected":""}>${esc(c.name)} (${esc(c.code)})${c.active?"":" — موقوفة"}</option>`).join("")}</select></label>`;
  else if(csb)csb.innerHTML="";
  renderNav();
  ({dash:vDash,acc:vAcc,inv:vInv,sales:vSales,purch:vPurch,hr:vHr,rep:vRep,set:vSet}[view]||vDash)();
@@ -866,7 +864,7 @@ function vDash(){
  const purchTotal=S.purch.filter(d=>d.kind==="فاتورة").reduce((t,d)=>t+calcDoc(d.lines,d.discount,d.vat).total,0);
  const low=S.items.filter(i=>stockOf(S,i.id)<=(+i.minQty||+i.alert||0));
  const cash=accountBalance(S,"a1").bal+accountBalance(S,"a2").bal;
- $("#main").innerHTML=`<h2>لوحة القيادة <span class="badge">${fmtDate(today())} · ${esc(gs().timezone||"")}</span></h2>
+ $("#main").innerHTML=`<h2>الرئيسية <span class="badge">${fmtDate(today())}</span></h2>
  <div class="cards">
   <div class="card"><div class="t">المبيعات</div><div class="v num">${fmt(salesTotal)} <small>${cur()}</small></div></div>
   <div class="card"><div class="t">المشتريات</div><div class="v num">${fmt(purchTotal)} <small>${cur()}</small></div></div>
@@ -876,7 +874,7 @@ function vDash(){
   <div class="card"><div class="t">الموظفون</div><div class="v num">${S.employees.length}</div></div>
  </div>
  <div class="panel"><h3>أصناف تحت حد التنبيه</h3>
- ${low.length?tbl(["الصنف","الرصيد","حد التنبيه"],low.map(i=>`<tr><td>${esc(i.name)}</td><td class="num">${stockOf(S,i.id)} ${esc(i.unit)}</td><td class="num">${+i.minQty||+i.alert||0}</td></tr>`)):'<div class="empty">لا يوجد</div>'}
+ ${low.length?tbl(["الصنف","الرصيد","حد التنبيه"],low.map(i=>`<tr><td>${esc(i.name)}</td><td class="num">${stockOf(S,i.id)} ${esc(i.unit)}</td><td class="num">${+i.minQty||+i.alert||0}</td></tr>`)):'<div class="empty">لا توجد بيانات لعرضها</div>'}
  </div>
  <div class="panel"><h3>آخر القيود</h3>
  ${tbl(["التاريخ","البيان","مدين","دائن"],S.journals.slice(-6).reverse().map(j=>{
@@ -1127,7 +1125,7 @@ function crudPanel(key,extraCols){
   <button class="btn danger sm" onclick="delEnt('${key}','${r.id}')">حذف</button></td></tr>`);
  return `<div class="panel"><div class="bar"><h3 style="margin:0">${e.title}</h3><div class="sp"></div>
   ${bulkBar(key)}
-  <button class="btn sec sm" onclick="exportEnt('${key}')">تصدير Excel</button>
+  <button class="btn sec sm" onclick="exportEnt('${key}')">تصدير CSV</button>
   <button class="btn sm" onclick="editEnt('${key}')">+ إضافة</button></div>
   ${tbl(head,rows)}</div>`;
 }
@@ -1215,7 +1213,7 @@ function accDocs(kind){
  $("#accBody").innerHTML=`<div class="panel"><div class="bar">
  <h3 style="margin:0">${kind==="sales"?"فواتير العملاء":"فواتير الموردين"}</h3><div class="sp"></div>
  ${bulkBar(kind==="sales"?"salesInv":"purchBill")}
- <button class="btn sec sm" onclick="exportDocs('${kind}')">تصدير Excel</button>
+ <button class="btn sec sm" onclick="exportDocs('${kind}')">تصدير CSV</button>
  <button class="btn sm" onclick="editDoc('${kind}')">+ فاتورة جديدة</button></div>
  ${tbl([chkHead(kind==="sales"?"salesInv":"purchBill"),"الرقم","التاريخ","الاستحقاق",m.partyLabel,"الإجمالي","المدفوع","المتبقي","الحالة",""],
   docs.slice().reverse().map(d=>{const st=docStatus(S,kind,d),out=d.posted?docOutstanding(S,kind,d):docTotal(d);
@@ -1286,7 +1284,7 @@ function savePayment(kind){
 function accPayments(){
  $("#accBody").innerHTML=`<div class="panel"><div class="bar"><h3 style="margin:0">الدفعات والتسويات</h3><div class="sp"></div>
  ${bulkBar("payments")}
- <button class="btn sec sm" onclick="exportPayments()">تصدير Excel</button>
+ <button class="btn sec sm" onclick="exportPayments()">تصدير CSV</button>
  <button class="btn sm" onclick="editPayment('sales')">+ دفعة عميل</button>
  <button class="btn sm" onclick="editPayment('purch')">+ دفعة مورد</button></div>
  ${tbl([chkHead("payments"),"الرقم","التاريخ","الطرف","النوع","الطريقة","المبلغ","المسوّى","غير مسوّى","التسويات",""],
@@ -1314,7 +1312,7 @@ function accEntries(){
  <div style="color:#7a8794;font-size:13px">الحذف يحتاج سببًا ويُسجل في سجل التدقيق. الفترة المقفلة تمنع الحذف دائمًا. البديل المحاسبي الأسلم للمرحّل هو قيد عكسي.</div></div>
  <div class="panel"><div class="bar"><h3 style="margin:0">القيود اليومية</h3><div class="sp"></div>
  ${bulkBar("journals")}
- <button class="btn sec sm" onclick="exportJournals()">تصدير Excel</button>
+ <button class="btn sec sm" onclick="exportJournals()">تصدير CSV</button>
  <button class="btn sm" onclick="editJournal()">+ قيد جديد</button></div>
  ${tbl([chkHead("journals"),"التاريخ","الدفتر","المرجع","البيان","مدين","دائن","الحالة",""],
   S.journals.slice().reverse().map(j=>{
@@ -1329,7 +1327,7 @@ function accEntries(){
    <button class="btn danger sm" onclick="delJournal('${j.id}')">حذف</button></td></tr>`;}))}
  </div>
  <div class="panel"><div class="bar"><h3 style="margin:0">سجل تدقيق الحذف والعكس — كل الشاشات</h3><div class="sp"></div>
- <button class="btn sec sm" onclick="exportAudit()">تصدير Excel</button></div>
+ <button class="btn sec sm" onclick="exportAudit()">تصدير CSV</button></div>
  ${tbl(["الوقت","المستخدم","الإجراء","القيد","البيان","مدين","دائن","السبب"],
   (S.auditLog||[]).slice().reverse().map(a=>`<tr><td>${esc(a.at)}</td><td>${esc(a.user)}</td><td>${esc(a.action)}</td>
   <td>${esc(a.ref||"")} ${esc(a.date||"")}</td><td>${esc(a.desc||"")}</td>
@@ -1499,7 +1497,7 @@ function accChart(){
  const sorted=S.accounts.slice().sort((a,b)=>String(a.code).localeCompare(String(b.code),"en",{numeric:true}));
  $("#accBody").innerHTML=`<div class="panel"><div class="bar"><h3 style="margin:0">دليل الحسابات</h3><div class="sp"></div>
  ${bulkBar("accounts")}
- <button class="btn sec sm" onclick="exportEnt('accounts')">تصدير Excel</button>
+ <button class="btn sec sm" onclick="exportEnt('accounts')">تصدير CSV</button>
  <button class="btn sm" onclick="editAccount()">+ حساب</button></div>
  ${tbl([chkHead("accounts"),"الكود","الحساب","النوع","الحساب الأب","مدين","دائن","الرصيد",""],
   sorted.map(a=>{const b=accountBalance(S,a.id),dep=accountDepth(a);
@@ -1547,7 +1545,7 @@ function editAnalytic(){
 function accTax(){
  const v=vatReport(S);
  $("#accBody").innerHTML=`<div class="panel"><div class="bar"><h3 style="margin:0">تقرير ضريبة القيمة المضافة 15%</h3><div class="sp"></div>
- <button class="btn sec sm" onclick="exportVat()">تصدير Excel</button></div>
+ <button class="btn sec sm" onclick="exportVat()">تصدير CSV</button></div>
  ${tbl(["البند","الوعاء","الضريبة"],[
   `<tr><td>مبيعات خاضعة (ضريبة مخرجات)</td><td class="num">${fmt(v.outputBase)}</td><td class="num">${fmt(v.output)}</td></tr>`,
   `<tr><td>مشتريات خاضعة (ضريبة مدخلات)</td><td class="num">${fmt(v.inputBase)}</td><td class="num">${fmt(v.input)}</td></tr>`,
@@ -1573,7 +1571,7 @@ function repTB(){
  const tb=trialBalance(S);
  $("#repBody").innerHTML=`<div class="panel"><div class="bar"><h3 style="margin:0">ميزان المراجعة</h3><div class="sp"></div>
  <span class="badge ${tb.balanced?"ok":"warn"}">${tb.balanced?"متوازن":"غير متوازن"}</span>
- <button class="btn sec sm" onclick="exportTB()">تصدير Excel</button></div>
+ <button class="btn sec sm" onclick="exportTB()">تصدير CSV</button></div>
  ${tbl(["الكود","الحساب","النوع","مدين","دائن"],
   tb.rows.map(r=>`<tr><td>${esc(r.code)}</td><td>${esc(r.name)}</td><td>${esc(r.type)}</td>
   <td class="num">${fmt(r.dr)}</td><td class="num">${fmt(r.cr)}</td></tr>`)
@@ -1589,7 +1587,7 @@ function repGL(){
  $("#repBody").innerHTML=`<div class="panel"><div class="bar"><h3 style="margin:0">دفتر الأستاذ العام</h3>
  <select onchange="repAcc=this.value;render()">
  ${S.accounts.map(a=>`<option value="${a.id}" ${a.id===repAcc?"selected":""}>${esc(a.code)} — ${esc(a.name)}</option>`).join("")}</select>
- <div class="sp"></div><button class="btn sec sm" onclick="exportGL()">تصدير Excel</button></div>
+ <div class="sp"></div><button class="btn sec sm" onclick="exportGL()">تصدير CSV</button></div>
  ${tbl(["التاريخ","الدفتر","المرجع","البيان","مدين","دائن","الرصيد"],
   rows.map(r=>`<tr><td>${r.date}</td><td>${esc(r.journal)}</td><td>${esc(r.ref)}</td><td>${esc(r.desc)}</td>
   <td class="num">${fmt(r.debit)}</td><td class="num">${fmt(r.credit)}</td><td class="num">${fmt(r.balance)}</td></tr>`))}
@@ -1606,7 +1604,7 @@ function repPL(){
   const amt=a.type==="إيرادات"?b.cr-b.dr:b.dr-b.cr;
   return[a,amt];}).filter(([,amt])=>amt!==0);
  $("#repBody").innerHTML=`<div class="panel"><div class="bar"><h3 style="margin:0">قائمة الدخل</h3><div class="sp"></div>
- <button class="btn sec sm" onclick="exportPL()">تصدير Excel</button></div>
+ <button class="btn sec sm" onclick="exportPL()">تصدير CSV</button></div>
  ${tbl(["الحساب","النوع","المبلغ"],
   rows.map(([a,amt])=>`<tr><td>${esc(a.code)} — ${esc(a.name)}</td><td>${esc(a.type)}</td><td class="num">${fmt(amt)}</td></tr>`)
   .concat([`<tr class="tot"><td>إجمالي الإيرادات</td><td></td><td class="num">${fmt(pl.rev)}</td></tr>`,
@@ -1625,7 +1623,7 @@ function repBS(){
  $("#repBody").innerHTML=`<div class="panel"><div class="bar"><h3 style="margin:0">الميزانية العمومية</h3><div class="sp"></div>
  <span class="badge ${bs.balanced?"ok":"warn"}">${bs.balanced?"متوازنة":"غير متوازنة"}</span>
  <span class="badge ok">المخزون ${fmt(invValue())} — مطابق لتقييم المخزون</span>
- <button class="btn sec sm" onclick="exportBS()">تصدير Excel</button></div>
+ <button class="btn sec sm" onclick="exportBS()">تصدير CSV</button></div>
  ${tbl(["البند","المبلغ"],
   [`<tr class="tot"><td colspan="2">الأصول</td></tr>`]
   .concat(sec("أصول").map(x=>line(x,1)))
@@ -1652,7 +1650,7 @@ function repPartner(){
  <select onchange="repParty=this.value;render()">
  ${opts.map(([k,p])=>`<option value="${k}:${p.id}" ${repParty===k+":"+p.id?"selected":""}>${k==="sales"?"عميل":"مورد"}: ${esc(p.name)}</option>`).join("")}
  </select><div class="sp"></div>
- <button class="btn sec sm" onclick="exportPartner()">تصدير Excel</button></div>
+ <button class="btn sec sm" onclick="exportPartner()">تصدير CSV</button></div>
  ${tbl(["التاريخ","المرجع","البيان","مدين","دائن","الرصيد"],
   rows.map(r=>`<tr><td>${r.date}</td><td>${esc(r.ref)}</td><td>${esc(r.desc)}</td>
   <td class="num">${fmt(r.debit)}</td><td class="num">${fmt(r.credit)}</td><td class="num">${fmt(r.balance)}</td></tr>`))}
@@ -1666,7 +1664,7 @@ function exportPartner(){
 function repAging(){
  const mk=kind=>{const a=aging(S,kind);
   return `<div class="panel"><div class="bar"><h3 style="margin:0">أعمار ${kind==="sales"?"الذمم المدينة (عملاء)":"الذمم الدائنة (موردون)"}</h3>
-  <div class="sp"></div><button class="btn sec sm" onclick="exportAging('${kind}')">تصدير Excel</button></div>
+  <div class="sp"></div><button class="btn sec sm" onclick="exportAging('${kind}')">تصدير CSV</button></div>
   ${tbl(["غير مستحقة","متأخر 1-30","31-60","61-90","أكثر من 90"],
    [`<tr>${Object.values(a.buckets).map(v=>`<td class="num">${fmt(v)}</td>`).join("")}</tr>`])}
   ${tbl(["الفاتورة",DOCMETA[kind].partyLabel,"الاستحقاق","أيام التأخير","المتبقي"],
@@ -1728,13 +1726,13 @@ function invDash(){
  <div class="panel"><h3>أصناف تحت حد إعادة الطلب</h3>
  ${low.length?tbl(["الصنف","الرصيد","الحد الأدنى","الحد الأقصى"],low.map(i=>
   `<tr><td>${esc(i.name)}</td><td class="num">${stockOf(S,i.id)} ${esc(i.unit)}</td>
-   <td class="num">${+i.minQty||+i.alert||0}</td><td class="num">${+i.maxQty||0}</td></tr>`)):'<div class="empty">لا يوجد</div>'}
+   <td class="num">${+i.minQty||+i.alert||0}</td><td class="num">${+i.maxQty||0}</td></tr>`)):'<div class="empty">لا توجد بيانات لعرضها</div>'}
  </div>
  <div class="panel"><h3>تنبيهات انتهاء الصلاحية</h3>
  ${exp.length?tbl(["الصنف","اللوت/السيريال","الموقع","الكمية","الانتهاء","الأيام المتبقية"],exp.map(r=>
   `<tr><td>${esc(itemOf(r.item).name)}</td><td>${esc(r.lot||"—")}</td><td>${esc(locName(r.location))}</td>
    <td class="num">${r.qty}</td><td>${r.expiry}</td>
-   <td><span class="badge ${r.daysLeft<0?"warn":""}">${r.daysLeft}</span></td></tr>`)):'<div class="empty">لا يوجد</div>'}
+   <td><span class="badge ${r.daysLeft<0?"warn":""}">${r.daysLeft}</span></td></tr>`)):'<div class="empty">لا توجد بيانات لعرضها</div>'}
  </div>`;
 }
 /* ----- products ----- */
@@ -1743,9 +1741,9 @@ function invProducts(){
   <h3 style="margin:0">المنتجات</h3>
   <input placeholder="بحث بالاسم أو الكود أو الباركود" oninput="filterRows(this.value)">
   <div class="sp"></div>
-  <button class="btn sec sm" onclick="exportProducts()">تصدير Excel</button>
+  <button class="btn sec sm" onclick="exportProducts()">تصدير CSV</button>
   <button class="btn sec sm" onclick="productTemplate()">قالب الاستيراد</button>
-  <button class="btn sec sm" onclick="document.getElementById('impProd').click()">استيراد Excel</button>
+  <button class="btn sec sm" onclick="document.getElementById('impProd').click()">استيراد CSV</button>
   <input type="file" id="impProd" accept=".csv" style="display:none" onchange="importProducts(this)">
   ${bulkBar("items")}
   <button class="btn sm" onclick="editProduct()">+ منتج</button></div>
@@ -1850,7 +1848,7 @@ function invOps(){
  $("#invBody").innerHTML=`<div class="panel"><div class="bar">
   <h3 style="margin:0">عمليات المخزون</h3><div class="sp"></div>
   ${bulkBar("stockOps")}
-  <button class="btn sec sm" onclick="exportMoves()">تصدير الحركات Excel</button>
+  <button class="btn sec sm" onclick="exportMoves()">تصدير الحركات CSV</button>
   ${Object.keys(OP_TYPES).map(t=>`<button class="btn ${t==="receipt"?"":"sec"} sm" onclick="editOp('${t}')">+ ${OP_TYPES[t]}</button>`).join("")}
  </div>
  ${tbl([chkHead("stockOps"),"الرقم","التاريخ","النوع","من","إلى","المرجع/الشريك","الأصناف","الحالة",""],
@@ -2028,7 +2026,7 @@ function invReorder(){
  const sug=reorderSuggestions(S);
  $("#invBody").innerHTML=`<div class="panel"><div class="bar">
   <h3 style="margin:0">قواعد إعادة الطلب والمقترحات</h3><div class="sp"></div>
-  <button class="btn sec sm" onclick="exportReorder()">تصدير Excel</button>
+  <button class="btn sec sm" onclick="exportReorder()">تصدير CSV</button>
   <button class="btn sm" onclick="createPurchaseSuggestion()" ${sug.length?"":"disabled"}>إنشاء طلب عرض سعر</button></div>
  ${tbl(["المنتج","الرصيد","الحد الأدنى","الحد الأقصى","المقترح شراؤه","بوحدة الشراء","المورد المقترح"],
   sug.map(r=>{const i=itemOf(r.item);return `<tr><td>${esc(i.name)}</td>
@@ -2112,14 +2110,14 @@ function invReports(){
   <select onchange="S.invSettings.valuation=this.value;save();render()">
    <option value="average" ${S.invSettings.valuation==="average"?"selected":""}>متوسط التكلفة</option>
    <option value="fifo" ${S.invSettings.valuation==="fifo"?"selected":""}>FIFO</option></select>
-  <div class="sp"></div><button class="btn sec sm" onclick="exportValuation()">تصدير Excel</button></div>
+  <div class="sp"></div><button class="btn sec sm" onclick="exportValuation()">تصدير CSV</button></div>
  ${tbl(["المنتج","الكمية","تكلفة الوحدة","القيمة"],val.rows.map(r=>
   `<tr><td>${esc(itemOf(r.item).name)}</td><td class="num">${r.qty}</td>
    <td class="num">${fmt(r.unitCost)}</td><td class="num">${fmt(r.value)}</td></tr>`))}
  <div class="tot" style="margin-top:10px">الإجمالي: ${fmt(val.total)} ر.س · تكلفة المنصرف التراكمية: ${fmt(val.cogs)} ر.س</div>
  </div>
  <div class="panel"><div class="bar"><h3 style="margin:0">المخزون حسب الموقع</h3><div class="sp"></div>
-  <button class="btn sec sm" onclick="exportStockByLoc()">تصدير Excel</button></div>
+  <button class="btn sec sm" onclick="exportStockByLoc()">تصدير CSV</button></div>
  ${tbl(["المنتج","الموقع","الكمية"],byLoc.filter(r=>r.qty!==0).map(r=>
   `<tr><td>${esc(itemOf(r.item).name)}</td><td>${esc(locName(r.location))}</td><td class="num">${r.qty}</td></tr>`))}
  </div>
@@ -2204,7 +2202,7 @@ function purchOrders(){
  $("#purchBody").innerHTML=`<div class="panel"><div class="bar">
   <h3 style="margin:0">طلبات عروض الأسعار وأوامر الشراء</h3><div class="sp"></div>
   ${bulkBar("purchOrd")}
-  <button class="btn sec sm" onclick="exportPurchases()">تصدير Excel</button>
+  <button class="btn sec sm" onclick="exportPurchases()">تصدير CSV</button>
   <button class="btn sec sm" onclick="view='acc';accTab='bills';render()">فواتير الموردين</button>
   <button class="btn sm" onclick="editPO()">+ طلب عرض سعر</button></div>
  ${tbl([chkHead("purchOrd"),"الرقم","التاريخ","النوع","المورد","المتوقع","الإجمالي","الحالة",""],
@@ -2388,7 +2386,7 @@ function billFromPO(id){
 function purchVendors(){
  $("#purchBody").innerHTML=`<div class="panel"><div class="bar"><h3 style="margin:0">الموردون</h3><div class="sp"></div>
  ${bulkBar("suppliers")}
- <button class="btn sec sm" onclick="exportVendors()">تصدير Excel</button>
+ <button class="btn sec sm" onclick="exportVendors()">تصدير CSV</button>
  <button class="btn sm" onclick="editVendor()">+ مورد</button></div>
  ${tbl([chkHead("suppliers"),"المورد","الجوال","الرقم الضريبي","شروط الدفع","مدة التوريد","أسعار مسجلة",""],
   S.suppliers.map(v=>`<tr><td>${delChk("suppliers",v.id)}</td><td>${esc(v.name)}</td><td>${esc(v.phone||"")}</td><td>${esc(v.vat||"")}</td>
@@ -2485,7 +2483,7 @@ function purchAnalysis(){
  const an=purchaseAnalysis(S),perf=vendorPerformance(S);
  $("#purchBody").innerHTML=`
  <div class="panel"><div class="bar"><h3 style="margin:0">تحليل المشتريات</h3><div class="sp"></div>
- <button class="btn sec sm" onclick="exportPurchAnalysis()">تصدير Excel</button></div>
+ <button class="btn sec sm" onclick="exportPurchAnalysis()">تصدير CSV</button></div>
  <h3>حسب المورد</h3>${tbl(["المورد","القيمة قبل الضريبة"],an.byVendor.map(r=>`<tr><td>${esc(vendorOf(r.key).name)}</td><td class="num">${fmt(r.value)}</td></tr>`))}
  <h3 style="margin-top:16px">حسب المنتج</h3>${tbl(["المنتج","القيمة قبل الضريبة"],an.byProduct.map(r=>`<tr><td>${esc(itemOf(r.key).name)}</td><td class="num">${fmt(r.value)}</td></tr>`))}
  <h3 style="margin-top:16px">حسب الشهر</h3>${tbl(["الشهر","القيمة قبل الضريبة"],an.byMonth.map(r=>`<tr><td>${esc(r.key)}</td><td class="num">${fmt(r.value)}</td></tr>`))}
@@ -2568,7 +2566,7 @@ function salesOrders(){
  $("#salesBody").innerHTML=`<div class="panel"><div class="bar">
   <h3 style="margin:0">عروض الأسعار وأوامر البيع</h3><div class="sp"></div>
   ${bulkBar("salesOrd")}
-  <button class="btn sec sm" onclick="exportSales()">تصدير Excel</button>
+  <button class="btn sec sm" onclick="exportSales()">تصدير CSV</button>
   <button class="btn sec sm" onclick="view='acc';accTab='invoices';render()">فواتير العملاء</button>
   <button class="btn sm" onclick="editSO()">+ عرض سعر</button></div>
  ${tbl([chkHead("salesOrd"),"الرقم","التاريخ","النوع","العميل","المندوب","الصلاحية/التسليم","الإجمالي","الحالة",""],
@@ -2853,7 +2851,7 @@ function saveReturnSO(id){
 function salesCustomers(){
  $("#salesBody").innerHTML=`<div class="panel"><div class="bar"><h3 style="margin:0">العملاء</h3><div class="sp"></div>
  ${bulkBar("customers")}
- <button class="btn sec sm" onclick="exportCustomers()">تصدير Excel</button>
+ <button class="btn sec sm" onclick="exportCustomers()">تصدير CSV</button>
  <button class="btn sm" onclick="editCustomer()">+ عميل</button></div>
  ${tbl([chkHead("customers"),"العميل","الجوال","الرقم الضريبي","شروط الدفع","حد الائتمان","التعرض الحالي","المندوب","أسعار مسجلة",""],
   S.customers.map(c=>{const chk=creditCheck(S,c.id);
@@ -2921,7 +2919,7 @@ function salesAnalysisView(){
    <div style="color:#7a8794;font-size:13px">${mg.marginPct}%</div></div>
  </div>
  <div class="panel"><div class="bar"><h3 style="margin:0">تحليل المبيعات</h3><div class="sp"></div>
- <button class="btn sec sm" onclick="exportSalesAnalysis()">تصدير Excel</button></div>
+ <button class="btn sec sm" onclick="exportSalesAnalysis()">تصدير CSV</button></div>
  <h3>حسب العميل</h3>${tbl(["العميل","القيمة قبل الضريبة"],an.byCustomer.map(r=>`<tr><td>${esc(customerOf(r.key).name)}</td><td class="num">${fmt(r.value)}</td></tr>`))}
  <h3 style="margin-top:16px">حسب المنتج</h3>${tbl(["المنتج","القيمة قبل الضريبة"],an.byProduct.map(r=>`<tr><td>${esc(itemOf(r.key).name)}</td><td class="num">${fmt(r.value)}</td></tr>`))}
  <h3 style="margin-top:16px">حسب مندوب المبيعات</h3>${tbl(["المندوب","القيمة قبل الضريبة"],an.bySalesperson.map(r=>`<tr><td>${esc(r.key)}</td><td class="num">${fmt(r.value)}</td></tr>`))}
@@ -2964,7 +2962,7 @@ function vDocs(kind){
  ${crudPanel(m.party)}
  <div class="panel"><div class="bar"><h3 style="margin:0">المستندات</h3><div class="sp"></div>
   ${bulkBar(kind)}
-  <button class="btn sec sm" onclick="exportDocs('${kind}')">تصدير Excel</button>
+  <button class="btn sec sm" onclick="exportDocs('${kind}')">تصدير CSV</button>
   <button class="btn sm" onclick="editDoc('${kind}')">+ مستند جديد</button></div>
  ${tbl([chkHead(kind),"الرقم","التاريخ","النوع",m.partyLabel,"الإجمالي","الحالة",""],
   docs.slice().reverse().map(d=>{const t=calcDoc(d.lines,d.discount,d.vat);
@@ -3121,16 +3119,15 @@ function printDoc(kind,id){
  th,td{border:1px solid #d5dde4;padding:9px;text-align:right}th{background:#f0f4f7}
  .tot{text-align:left;margin-top:14px;font-size:16px;line-height:1.9}</style></head><body>
  <h1>${esc(S.company.logoText||S.company.name)}</h1>
- <div>${esc(S.company.name)}</div>
+ ${S.company.logoText?`<div>${esc(S.company.name)}</div>`:""}${S.company.phone?`<div>الجوال: ${esc(S.company.phone)}</div>`:""}
  <div>${d.kind} ${kind==="sales"?"مبيعات":"مشتريات"} — ${esc(d.no)} — ${d.date}</div>
  <div>${m.partyLabel}: ${esc(partyName(kind,d.party))}</div>
- <div>الرقم الضريبي: ${esc(S.company.vat||"—")} · الاستحقاق: ${d.dueDate||d.date}</div>
+ ${S.company.vat?`<div>الرقم الضريبي: ${esc(S.company.vat)}</div>`:""}${d.kind==="فاتورة"?`<div>تاريخ الاستحقاق: ${d.dueDate||d.date}</div>`:""}
  ${kind==="sales"&&(d.kind==="عرض سعر"||d.kind==="أمر بيع")?`<div>صلاحية العرض: ${d.validityDate||""} · تاريخ التسليم: ${d.deliveryDate||""} · مندوب المبيعات: ${esc(d.salesperson||"—")}</div>`:""}
- <table><tr><th>الصنف</th><th>الكمية</th><th>الوحدة</th><th>السعر</th><th>خصم %</th><th>ضريبة %</th><th>المتوقع</th><th>الإجمالي</th></tr>
- ${d.lines.map(l=>{const it=itemOf(l.item);return `<tr><td>${esc(it.name)}</td><td>${l.qty}</td><td>${esc(l.unitKind==="purchase"?(it.purchaseUnit||it.unit):it.unit)}</td><td>${fmt(l.price)}</td><td>${l.discount||0}</td><td>${l.tax===undefined?d.vat:l.tax}</td><td>${l.expectedDate||""}</td><td>${fmt(lineNetAmount(l))}</td></tr>`;}).join("")}
+ <table><tr><th>الصنف</th><th>الكمية</th><th>الوحدة</th><th>السعر</th><th>خصم %</th><th>ضريبة %</th>${kind==="purch"?`<th>تاريخ التوريد المتوقع</th>`:""}<th>الإجمالي</th></tr>
+ ${d.lines.map(l=>{const it=itemOf(l.item);return `<tr><td>${esc(it.name)}</td><td>${l.qty}</td><td>${esc(l.unitKind==="purchase"?(it.purchaseUnit||it.unit):it.unit)}</td><td>${fmt(l.price)}</td><td>${l.discount||0}</td><td>${l.tax===undefined?d.vat:l.tax}</td>${kind==="purch"?`<td>${l.expectedDate||""}</td>`:""}<td>${fmt(lineNetAmount(l))}</td></tr>`;}).join("")}
  </table>
  <div class="tot">قبل الضريبة: ${fmt(t.net)} ${cur()}<br>الضريبة: ${fmt(t.vat)} ${cur()}<br><b>الإجمالي: ${fmt(t.total)} ${cur()}</b>${d.kind==="فاتورة"?`<br>المتبقي: ${fmt(d.posted?docOutstanding(S,kind,d):t.total)} ${cur()}`:""}</div>
- <div style="margin-top:22px;border:1.5px dashed #8a97a3;border-radius:10px;width:150px;height:150px;display:flex;align-items:center;justify-content:center;text-align:center;color:#5b6a77;font-size:13px;padding:10px">QR<br>مكان رمز الفوترة<br>(غير مربوط بهيئة الزكاة)</div>
  ${gs().invoiceTerms?`<div style="margin-top:16px;white-space:pre-wrap">${esc(gs().invoiceTerms)}</div>`:""}
  <script>window.onload=()=>window.print()<\/script></body></html>`);
  w.document.close();
@@ -3141,7 +3138,7 @@ function printDoc(kind,id){
 let hrTab="dash",hrMonth=new Date().toISOString().slice(0,7);
 const empOf=id=>S.employees.find(e=>e.id===id)||{name:"—"};
 const deptName=id=>(S.departments.find(d=>d.id===id)||{}).name||"—";
-const HR_TABS=[["dash","لوحة الموارد"],["employees","الموظفون"],["attendance","الحضور"],["leave","الإجازات"],["payroll","الرواتب"],["loans","السلف والقروض"],["reports","تقارير الموارد"],["settings","إعدادات الرواتب"]];
+const HR_TABS=[["dash","نظرة عامة"],["employees","الموظفون"],["attendance","الحضور"],["leave","الإجازات"],["payroll","الرواتب"],["loans","السلف والقروض"],["reports","التقارير"],["settings","إعدادات الرواتب"]];
 function vHr(){
  $("#main").innerHTML=`<h2>الموارد البشرية</h2>
  <div class="bar">${HR_TABS.map(([k,t])=>`<button class="btn ${hrTab===k?"":"sec"} sm" onclick="hrTab='${k}';render()">${t}</button>`).join("")}</div>
@@ -3169,7 +3166,7 @@ function hrDash(){
 function hrEmployees(){
  $("#hrBody").innerHTML=`<div class="panel"><div class="bar"><h3 style="margin:0">الموظفون</h3><div class="sp"></div>
  ${bulkBar("employees")}
- <button class="btn sec sm" onclick="exportEmployees()">تصدير Excel</button>
+ <button class="btn sec sm" onclick="exportEmployees()">تصدير CSV</button>
  <button class="btn sec sm" onclick="editDepartment()">+ قسم</button>
  <button class="btn sm" onclick="editEmployee()">+ موظف</button></div>
  ${tbl([chkHead("employees"),"الموظف","الوظيفة","القسم","المدير","الأساسي","البدلات","الإقامة تنتهي","الحالة",""],
@@ -3227,7 +3224,7 @@ function hrAttendance(){
  $("#hrBody").innerHTML=`<div class="panel"><div class="bar"><h3 style="margin:0">الحضور والانصراف</h3>
  <input type="month" value="${hrMonth}" onchange="hrMonth=this.value;render()"><div class="sp"></div>
  ${bulkBar("attendance")}
- <button class="btn sec sm" onclick="exportAttendance()">تصدير Excel</button>
+ <button class="btn sec sm" onclick="exportAttendance()">تصدير CSV</button>
  <button class="btn sm" onclick="editAttendance()">+ تسجيل يدوي</button></div>
  ${tbl([chkHead("attendance"),"التاريخ","الموظف","الحالة","دخول","خروج","ساعات",""],
   rows.map(a=>{const ci=timeToMin(a.checkIn),co=timeToMin(a.checkOut);
@@ -3347,7 +3344,7 @@ function viewPayroll(id){
   <td class="num">${fmt(l.gosiEmp)}</td><td class="num"><b>${fmt(l.net)}</b></td>
   <td><button class="btn sec sm" onclick="printPayslip('${r.id}','${l.employee}')">قسيمة</button></td></tr>`))}
  <div class="tot" style="margin-top:12px">الصافي ${fmt(t.net)} ر.س · تكلفة الشركة ${fmt(t.employerCost)} ر.س</div>
- <div class="foot"><button class="btn sec" onclick="exportPayroll('${r.id}')">تصدير Excel</button>
+ <div class="foot"><button class="btn sec" onclick="exportPayroll('${r.id}')">تصدير CSV</button>
  <button class="btn sec" onclick="closeModal()">إغلاق</button></div>`,true);}
 function exportPayroll(id){const r=S.payrollRuns.find(x=>x.id===id);
  csvExport("مسير رواتب "+r.month,["الموظف","أساسي","بدلات","إضافي","خصم غياب","خصم سلف","تأمينات موظف","تأمينات شركة","إجمالي","صافي"],
@@ -3422,10 +3419,10 @@ function hrReports(){
  const alerts=expiryAlerts(S,today(),90);
  $("#hrBody").innerHTML=`
  <div class="panel"><div class="bar"><h3 style="margin:0">الموظفون حسب القسم</h3><div class="sp"></div>
- <button class="btn sec sm" onclick="exportHeadcount()">تصدير Excel</button></div>
+ <button class="btn sec sm" onclick="exportHeadcount()">تصدير CSV</button></div>
  ${tbl(["القسم","العدد"],headcountByDept(S).map(r=>`<tr><td>${esc(deptName(r.department))}</td><td class="num">${r.count}</td></tr>`))}</div>
  <div class="panel"><div class="bar"><h3 style="margin:0">ملخص مسيرات الرواتب</h3><div class="sp"></div>
- <button class="btn sec sm" onclick="exportPayrollSummary()">تصدير Excel</button></div>
+ <button class="btn sec sm" onclick="exportPayrollSummary()">تصدير CSV</button></div>
  ${tbl(["الشهر","إجمالي","تأمينات موظف","تأمينات شركة","صافي","تكلفة الشركة","الحالة"],
   S.payrollRuns.map(r=>{const t=payrollTotals(r.lines);
    return `<tr><td>${r.month}</td><td class="num">${fmt(t.gross)}</td><td class="num">${fmt(t.gosiEmp)}</td>
@@ -3490,7 +3487,7 @@ function vRep(){
   `<tr><td>ميزان المراجعة</td><td>${tb.balanced?'<span class="badge ok">متوازن</span>':'<span class="badge warn">غير متوازن</span>'}</td></tr>`])}
  </div>
  <div class="panel"><div class="bar"><h3 style="margin:0">أرصدة المخزون</h3><div class="sp"></div>
- <button class="btn sec sm" onclick="exportStock()">تصدير Excel</button></div>
+ <button class="btn sec sm" onclick="exportStock()">تصدير CSV</button></div>
  ${tbl(["الصنف","الرصيد","التكلفة","القيمة"],
   S.items.map(i=>{const v=valuation(S,S.invSettings.valuation).rows.find(r=>r.item===i.id)||{unitCost:i.cost,value:0};
   return `<tr><td>${esc(i.name)}</td><td class="num">${stockOf(S,i.id)} ${esc(i.unit)}</td>
@@ -3513,20 +3510,27 @@ async function loadCompanies(){
  try{const r=await fetch("/api/companies");if(!r.ok)throw 0;
   COMPANIES=await r.json();}catch(e){box.innerHTML='<div class="empty">تعذر تحميل المنشآت</div>';return;}
  box.innerHTML=`
-  ${tbl(["المنشأة","الكود","الحالة","إجراءات"],
+  ${tbl(["المنشأة","الكود","مدير المنشأة","الاشتراك","الحالة","إجراءات"],
    COMPANIES.companies.map(c=>`<tr><td>${esc(c.name)}${c.id===COMPANIES.current?' <span class="badge ok">الحالية</span>':""}</td>
     <td dir="ltr">${esc(c.code)}</td>
+    <td dir="ltr">${esc(c.adminUsername||"—")}</td>
+    <td>${c.subscriptionEnd?"حتى "+esc(c.subscriptionEnd):"—"}${c.subscriptionNote?`<div style="color:#7a8794;font-size:12px">${esc(c.subscriptionNote)}</div>`:""}</td>
     <td>${c.active?'<span class="badge ok">نشطة</span>':'<span class="badge warn">موقوفة</span>'}</td>
     <td><button class="btn sec sm" onclick="switchCompany('${esc(c.id)}')">فتح</button>
+     <button class="btn sec sm" onclick="editCompany('${esc(c.id)}')">تعديل</button>
      ${c.id!=="default"?`<button class="btn sec sm" onclick="companyAction('${c.active?"disable":"enable"}','${esc(c.id)}')">${c.active?"إيقاف":"تفعيل"}</button>
      <button class="btn danger sm" onclick="delCompany('${esc(c.id)}','${esc(c.name)}')">حذف</button>`:""}</td></tr>`))}
+  <div id="coEditBox"></div>
   <h3 style="margin-top:16px">منشأة جديدة</h3>
   <div class="grid2">
    <div class="f"><label>اسم المنشأة</label><input id="co_name"></div>
    <div class="f"><label>كود المنشأة (إنجليزي صغير)</label><input id="co_code" dir="ltr" placeholder="company1"></div>
-   <div class="f"><label>اسم مستخدم أدمن المنشأة</label><input id="co_admin" dir="ltr"></div>
-   <div class="f"><label>اسم الأدمن</label><input id="co_admin_name"></div>
-   <div class="f"><label>كلمة مرور الأدمن</label><input id="co_admin_pw" type="password" autocomplete="new-password"></div>
+   <div class="f"><label>اسم مستخدم مدير المنشأة</label><input id="co_admin" dir="ltr"></div>
+   <div class="f"><label>اسم مدير المنشأة</label><input id="co_admin_name"></div>
+   <div class="f"><label>كلمة مرور مدير المنشأة</label><input id="co_admin_pw" type="password" autocomplete="new-password"></div>
+   <div class="f"><label>بداية الاشتراك</label><input id="co_sub_start" type="date"></div>
+   <div class="f"><label>نهاية الاشتراك</label><input id="co_sub_end" type="date"></div>
+   <div class="f"><label>ملاحظة الاشتراك</label><input id="co_sub_note" placeholder="مثال: 100 ريال شهريًا"></div>
    <div class="f"><label>البيانات الأولى</label><select id="co_seed">
     <option value="demo">بيانات تجريبية</option>
     <option value="empty">فارغة — دليل حسابات ومستودع فقط</option></select></div>
@@ -3543,13 +3547,51 @@ async function createCompany(){
  if(await companyApi({action:"create",name:$("#co_name").value.trim(),
   code:$("#co_code").value.trim(),adminUsername:$("#co_admin").value.trim(),
   adminName:$("#co_admin_name").value.trim(),
-  adminPassword:$("#co_admin_pw").value,seedMode:$("#co_seed").value}))
-  alert("تم إنشاء المنشأة. افتحها من زر «فتح» أو سجل دخول أدمنها بكودها.");}
+  adminPassword:$("#co_admin_pw").value,seedMode:$("#co_seed").value,
+  subscriptionStart:$("#co_sub_start").value,subscriptionEnd:$("#co_sub_end").value,
+  subscriptionNote:$("#co_sub_note").value.trim()}))
+  alert("تم إنشاء المنشأة. افتحها من زر «فتح» أو سجل دخول مديرها بكودها.");}
 async function companyAction(action,cid){await companyApi({action,companyId:cid});}
 async function delCompany(cid,name){
  if(confirm("حذف منشأة «"+name+"» وكل بياناتها ومستخدميها نهائيًا؟")
   &&confirm("تأكيد أخير: لا يمكن التراجع عن حذف المنشأة."))
   await companyApi({action:"delete",companyId:cid});}
+let EDIT_CO=null;
+function editCompany(cid){
+ const c=(COMPANIES.companies||[]).find(x=>x.id===cid);if(!c)return;EDIT_CO=c;
+ const isDef=c.id==="default";
+ $("#coEditBox").innerHTML=`<h3 style="margin-top:16px">تعديل منشأة: ${esc(c.name)}</h3>
+  <div class="grid2">
+   <div class="f"><label>اسم المنشأة</label><input id="ce_name" value="${esc(c.name)}"></div>
+   <div class="f"><label>كود المنشأة (كود تسجيل الدخول)</label>
+    <input id="ce_code" dir="ltr" value="${esc(c.code)}" ${isDef?"disabled":""}>
+    ${isDef?'<div style="color:#7a8794;font-size:12px">كود المنشأة الافتراضية محمي ولا يمكن تغييره.</div>':""}</div>
+   <div class="f"><label>الحالة</label><select id="ce_active" ${isDef?"disabled":""}>
+    <option value="1" ${c.active?"selected":""}>نشطة</option>
+    <option value="0" ${!c.active?"selected":""}>موقوفة</option></select></div>
+   <div class="f"><label>بداية الاشتراك</label><input id="ce_sub_start" type="date" value="${esc(c.subscriptionStart||"")}"></div>
+   <div class="f"><label>نهاية الاشتراك</label><input id="ce_sub_end" type="date" value="${esc(c.subscriptionEnd||"")}"></div>
+   <div class="f"><label>ملاحظة الاشتراك</label><input id="ce_sub_note" value="${esc(c.subscriptionNote||"")}" placeholder="مثال: 100 ريال شهريًا"></div>
+   <div class="f"><label>اسم مستخدم مدير المنشأة</label><input id="ce_admin" dir="ltr" value="${esc(c.adminUsername||"")}"></div>
+   <div class="f"><label>اسم مدير المنشأة</label><input id="ce_admin_name" value="${esc(c.adminName||"")}"></div>
+   <div class="f"><label>كلمة مرور جديدة لمدير المنشأة (اتركها فارغة لعدم التغيير)</label>
+    <input id="ce_admin_pw" type="password" autocomplete="new-password"></div>
+  </div>
+  <button class="btn" onclick="saveCompanyEdit()">حفظ التعديل</button>
+  <button class="btn sec" onclick="document.getElementById('coEditBox').innerHTML=''">إلغاء</button>`;
+ $("#coEditBox").scrollIntoView({behavior:"smooth",block:"nearest"});}
+async function saveCompanyEdit(){
+ if(!EDIT_CO)return;
+ const code=$("#ce_code").value.trim().toLowerCase();
+ if(code!==EDIT_CO.code&&!confirm("تغيير كود المنشأة من «"+EDIT_CO.code+"» إلى «"+code+"»؟\nسيستخدم مستخدموها الكود الجديد عند تسجيل الدخول."))return;
+ if(await companyApi({action:"update",companyId:EDIT_CO.id,
+  name:$("#ce_name").value.trim(),code,active:$("#ce_active").value==="1",
+  subscriptionStart:$("#ce_sub_start").value,subscriptionEnd:$("#ce_sub_end").value,
+  subscriptionNote:$("#ce_sub_note").value.trim(),
+  adminUsername:$("#ce_admin").value.trim(),
+  adminName:$("#ce_admin_name").value.trim(),
+  adminPassword:$("#ce_admin_pw").value}))
+  alert("تم حفظ تعديل المنشأة.");}
 function vSet(){
  const g=gs(),isAdmin=ME&&(ME.super||ME.role==="admin"),isSuper=ME&&ME.super;
  $("#main").innerHTML=`<h2>الإعدادات</h2>
@@ -3570,20 +3612,21 @@ function vSet(){
    ${S.warehouses.map(w=>`<option value="${w.id}" ${g.defaultWarehouse===w.id?"selected":""}>${esc(w.name)}</option>`).join("")}</select></div>
   <div class="f"><label>اللغة</label><select id="g_lang">
    <option value="ar" ${g.language!=="en"?"selected":""}>العربية</option>
-   <option value="en" ${g.language==="en"?"selected":""}>English (تُحفظ، الواجهة عربية حاليًا)</option></select></div>
+</select></div>
  </div>
  <div class="f"><label>شروط الفاتورة (تظهر أسفل الفاتورة المطبوعة)</label>
   <textarea id="g_terms" rows="3">${esc(g.invoiceTerms||"")}</textarea></div>
  <button class="btn" onclick="saveCompany()">حفظ الإعدادات</button></div>
- ${isSuper?`<div class="panel"><h3>المنشآت — عزل البيانات</h3><div id="companiesBox">جارٍ التحميل…</div></div>`:""}
+ ${isSuper?`<div class="panel"><h3>المنشآت</h3><div id="companiesBox">جارٍ التحميل…</div></div>`:""}
  ${isAdmin?`<div class="panel"><h3>المستخدمون والصلاحيات — ${esc(ME.company?ME.company.name:"")}</h3><div id="usersBox">جارٍ التحميل…</div></div>`:""}
  <div class="panel"><h3>البيانات</h3>
  <div class="bar">
   <button class="btn sec" onclick="exportBackup()">تنزيل نسخة احتياطية</button>
+  <button class="btn sec" onclick="document.getElementById('imp').click()">استيراد نسخة احتياطية</button>
  </div></div>
  ${isAdmin?`<div class="panel" style="border:1px solid #ecc9c6">
   <h3 style="color:#b3261e">منطقة الخطر — تصفير النظام</h3>
-  <div style="color:#5b6a77;margin-bottom:12px">حذف نهائي لا يمكن التراجع عنه. سيتم تنزيل نسخة احتياطية JSON تلقائيًا قبل التنفيذ، ويبقى سجل تدقيق بعملية التصفير.</div>
+  <div style="color:#5b6a77;margin-bottom:12px">حذف نهائي لا يمكن التراجع عنه. سيتم تنزيل نسخة احتياطية تلقائيًا قبل التنفيذ، ويبقى سجل تدقيق بعملية التصفير.</div>
   <div class="f"><label><input type="radio" name="resetMode" value="transactions" checked style="width:auto">
    حذف كل المعاملات فقط — فواتير وقيود ودفعات وأوامر وحركات مخزون وحضور ورواتب، مع الاحتفاظ بالحسابات والأصناف والعملاء والموردين والموظفين. الأرصدة والمخزون يصبحان صفرًا.</label></div>
   <div class="f"><label><input type="radio" name="resetMode" value="factoryDemo" style="width:auto">
@@ -3592,7 +3635,7 @@ function vSet(){
    إعادة ضبط المصنع فارغًا — حذف كل شيء والبدء من الصفر بدون بيانات تجريبية.</label></div>
   <div class="grid2">
    <div class="f"><label>اكتب كلمة «تصفير» للتأكيد</label><input id="reset_word" autocomplete="off"></div>
-   <div class="f"><label>كلمة مرور الأدمن</label><input id="reset_pw" type="password" autocomplete="current-password"></div>
+   <div class="f"><label>كلمة مرور مدير المنشأة</label><input id="reset_pw" type="password" autocomplete="current-password"></div>
   </div>
   <button class="btn danger" onclick="resetSystem()">تصفير النظام الآن</button>
   ${S.auditLog&&S.auditLog.some(a=>a.action==="تصفير النظام")?`<div style="color:#7a8794;font-size:13px;margin-top:12px">آخر تصفير: ${esc((S.auditLog.find(a=>a.action==="تصفير النظام")||{}).at||"")} — ${esc((S.auditLog.find(a=>a.action==="تصفير النظام")||{}).mode||"")}</div>`:""}
@@ -3628,7 +3671,7 @@ async function loadUsers(){
     ${Object.entries(roles).map(([k,v])=>`<option value="${k}">${v}</option>`).join("")}</select></div>
   </div>
   <button class="btn" onclick="createUser()">إنشاء مستخدم</button>
-  <div style="color:#7a8794;font-size:13px;margin-top:10px">حساب الأدمن الرئيسي من إعدادات الخادم ولا يظهر هنا. الصلاحيات الافتراضية حسب الدور، ويمكن تخصيصها من «تعديل/صلاحيات».</div>`;
+  <div style="color:#7a8794;font-size:13px;margin-top:10px">حساب مدير النظام الرئيسي لا يظهر هنا. الصلاحيات الافتراضية حسب الدور، ويمكن تخصيصها من «تعديل/صلاحيات».</div>`;
 }
 async function userApi(body){
  const r=await fetch("/api/users",{method:"POST",headers:{"Content-Type":"application/json"},
@@ -3692,7 +3735,7 @@ async function saveUserPerms(username){
 }
 function closeModal(){$("#modal").classList.remove("open");}
 function saveCompany(){
- S.company={name:$("#c_name").value.trim()||"شركتي",vat:$("#c_vat").value.trim(),
+ S.company={name:$("#c_name").value.trim()||"اسم المنشأة",vat:$("#c_vat").value.trim(),
   phone:$("#c_phone").value.trim(),logoText:$("#c_logo").value.trim()};
  S.generalSettings={currency:$("#g_currency").value.trim()||"ر.س",
   timezone:$("#g_tz").value.trim()||"Asia/Riyadh",dateFormat:$("#g_datefmt").value,
@@ -3723,7 +3766,7 @@ async function resetSystem(){
  const mode=(document.querySelector('input[name="resetMode"]:checked')||{}).value||"transactions";
  if($("#reset_word").value.trim()!=="تصفير"){alert("اكتب كلمة «تصفير» للتأكيد");return;}
  const pw=$("#reset_pw").value;
- if(!pw){alert("ادخل كلمة مرور الأدمن");return;}
+ if(!pw){alert("ادخل كلمة مرور مدير المنشأة");return;}
  if(!confirm("سيتم حذف البيانات نهائيًا حسب الخيار المحدد. متأكد؟"))return;
  downloadBackup("erp-backup-before-reset");
  let user="admin",coCode="";
