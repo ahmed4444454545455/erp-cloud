@@ -62,8 +62,9 @@ input:focus,select:focus{outline:2px solid #0e7c6633;border-color:#0e7c66}
 </head>
 <body>
 <header>
-  <h1 id="coName">نظام ERP</h1><span class="ver">سحابي 6.5 — فصل الفواتير عن الأوامر</span>
+  <h1 id="coName">نظام ERP</h1><span class="ver">سحابي 7.0 — مستخدمون وصلاحيات وإعدادات عامة</span>
   <div class="sp"></div>
+  <span id="meInfo" class="badge"></span>
   <button class="btn sec sm" onclick="changePassword()">تغيير كلمة المرور</button>
   <button class="btn sec sm" onclick="logout()">تسجيل خروج</button>
   <button class="btn sec sm" onclick="exportBackup()">نسخة احتياطية</button>
@@ -89,7 +90,8 @@ const fmt=n=>(Math.round((+n||0)*100)/100).toLocaleString("en-US",{minimumFracti
 const today=()=>new Date().toISOString().slice(0,10);
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 function seed(){const d=today();return{
- company:{name:"شركتي",vat:"",phone:""},
+ company:{name:"شركتي",vat:"",phone:"",logoText:""},
+ generalSettings:{currency:"ر.س",timezone:"Asia/Riyadh",dateFormat:"yyyy-mm-dd",fiscalYearStart:1,invoicePrefix:"INV",invoiceTerms:"",defaultWarehouse:"w1",language:"ar"},
  accounts:[
   {id:"a1",code:"1101",name:"الصندوق",type:"أصول"},{id:"a2",code:"1102",name:"البنك",type:"أصول"},
   {id:"a3",code:"1103",name:"العملاء",type:"أصول"},{id:"a4",code:"1104",name:"المخزون",type:"أصول"},
@@ -136,24 +138,44 @@ function seed(){const d=today();return{
  attendance:[],leaveRequests:[],employeeLoans:[],payrollRuns:[],
  employees:[{id:"e1",name:"أحمد حلمي",job:"محاسب",department:"dep1",manager:"",salary:5000,basic:5000,housing:0,transport:0,otherAllowance:0,phone:"",hire:d,contractStart:d,contractEnd:"",nationality:"",iqamaNo:"",iqamaExpiry:"",passportNo:"",passportExpiry:"",healthExpiry:"",gosiApplicable:true,active:true}]
 };}
-let S=null,view="dash",saveTimer=null;
+let S=null,view="dash",saveTimer=null,ME=null,permWarned=false;
+const MODULE_NAMES={dash:"لوحة القيادة",acc:"المحاسبة",inv:"المخزون",sales:"المبيعات",purch:"المشتريات",hr:"الموارد البشرية",rep:"التقارير",set:"الإعدادات"};
+const ACTION_NAMES={view:"عرض",create:"إنشاء",edit:"تعديل",delete:"حذف",post:"ترحيل/اعتماد"};
+function can(module,action){if(!ME)return true;if(ME.super)return true;
+ return ((ME.perms||{})[module]||[]).includes(action||"view");}
+function actorName(){return ME?(ME.name||ME.user):"admin";}
+function gs(){return (S&&S.generalSettings)||{};}
+function cur(){return gs().currency||"ر.س";}
+function fmtDate(d){if(!d)return"";const p=String(d).slice(0,10).split("-");
+ if(p.length!==3)return d;const f=gs().dateFormat||"yyyy-mm-dd";
+ return f.replace("yyyy",p[0]).replace("mm",p[1]).replace("dd",p[2]);}
 function save(){localStorage.setItem("erpSystemV1",JSON.stringify(S));clearTimeout(saveTimer);
- saveTimer=setTimeout(()=>{try{fetch("/api/data",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(S)}).then(r=>{if(r.status===401)checkAuth();}).catch(()=>{});}catch(e){}},250);}
+ saveTimer=setTimeout(()=>{try{fetch("/api/data",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(S)})
+ .then(async r=>{if(r.status===401)checkAuth();
+  else if(r.status===403&&!permWarned){permWarned=true;
+   const j=await r.json().catch(()=>({}));
+   alert((j.error||"لا تملك صلاحية لهذا التعديل")+" — لم يُحفظ على السيرفر. حدّث الصفحة لاستعادة البيانات المحفوظة.");}})
+ .catch(()=>{});}catch(e){}},250);}
 async function load(){
  try{const r=await fetch("/api/data");const j=await r.json();if(j&&j.accounts){S=j;migrate();save();return;}}catch(e){}
  try{S=JSON.parse(localStorage.getItem("erpSystemV1"));}catch(e){}
  if(!S||!S.accounts)S=seed();migrate();save();
 }
-async function checkAuth(){try{const r=await fetch("/api/me");if(r.ok){document.getElementById("login").style.display="none";return true;}}catch(e){}
+async function checkAuth(){try{const r=await fetch("/api/me");
+  if(r.ok){ME=await r.json();document.getElementById("login").style.display="none";return true;}}catch(e){}
  document.getElementById("login").style.display="flex";return false;}
 async function doLogin(){const u=document.getElementById("lu").value.trim(),pw=document.getElementById("lp").value;
  const r=await fetch("/api/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({user:u,password:pw})});
- if(r.ok){document.getElementById("login").style.display="none";await load();render();}
+ if(r.ok){document.getElementById("login").style.display="none";await checkAuth();await load();render();}
  else document.getElementById("lerr").textContent="اسم المستخدم أو كلمة المرور غير صحيحة";}
 async function logout(){await fetch("/api/logout",{method:"POST"});location.reload();}
-async function changePassword(){const pw=prompt("كلمة المرور الجديدة (6 أحرف على الأقل)");if(!pw)return;
- const r=await fetch("/api/change-password",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({password:pw})});
- alert(r.ok?"تم تغيير كلمة المرور":"تعذر التغيير، تأكد أنها 6 أحرف على الأقل");}
+async function changePassword(){
+ const current=prompt("كلمة المرور الحالية");if(!current)return;
+ const pw=prompt("كلمة المرور الجديدة (6 أحرف على الأقل)");if(!pw)return;
+ const r=await fetch("/api/change-password",{method:"POST",headers:{"Content-Type":"application/json"},
+  body:JSON.stringify({current,password:pw})});
+ const j=await r.json().catch(()=>({}));
+ alert(r.ok?"تم تغيير كلمة المرور":(j.error||"تعذر التغيير، تأكد أنها 6 أحرف على الأقل"));}
 //CALC-START
 function calcDoc(lines,discountPct,vatPct){
  let sub=0,cost=0,lineNet=0,vatRaw=0;
@@ -604,6 +626,7 @@ function resetState(state,mode,seedFn){
  else{out=JSON.parse(JSON.stringify(state));
   for(const k of TX_KEYS)out[k]=[];
   out.lockDate="";}
+ out.generalSettings=state.generalSettings||out.generalSettings;
  out.auditLog=[{id:"reset-"+Date.now().toString(36),at:new Date().toISOString(),user:"admin",
   action:"تصفير النظام",mode:mode==="transactions"?"حذف المعاملات مع الاحتفاظ بالبيانات الأساسية":
    mode==="factoryDemo"?"إعادة ضبط المصنع — بيانات تجريبية":"إعادة ضبط المصنع — فارغ",
@@ -751,6 +774,11 @@ function migrate(){
  if(!S.payrollRuns)S.payrollRuns=[];
  if(!S.journalSettings)S.journalSettings={allowDeletePosted:false};
  if(!S.auditLog)S.auditLog=[];
+ if(!S.company)S.company={name:"شركتي",vat:"",phone:""};
+ if(S.company.logoText===undefined)S.company.logoText="";
+ if(!S.generalSettings)S.generalSettings={currency:"ر.س",timezone:"Asia/Riyadh",
+  dateFormat:"yyyy-mm-dd",fiscalYearStart:1,invoicePrefix:"INV",invoiceTerms:"",
+  defaultWarehouse:(S.warehouses[0]||{}).id||"",language:"ar"};
  for(const e of S.employees){
   if(e.basic===undefined)e.basic=+e.salary||0;
   if(e.salary===undefined)e.salary=e.basic;
@@ -782,11 +810,14 @@ const ICONS={
  set:'<path d="M12 15a3 3 0 100-6 3 3 0 000 6zM12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/>'};
 const NAV=[["dash","لوحة القيادة"],["acc","المحاسبة"],["inv","المخزون"],["sales","المبيعات"],["purch","المشتريات"],["hr","الموارد البشرية"],["rep","التقارير"],["set","الإعدادات"]];
 function renderNav(){
- $("#nav").innerHTML=NAV.map(([k,t])=>`<button class="${view===k?"on":""}" onclick="go('${k}')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${ICONS[k]}</svg><span>${t}</span></button>`).join("");
+ $("#nav").innerHTML=NAV.filter(([k])=>can(k,"view"))
+  .map(([k,t])=>`<button class="${view===k?"on":""}" onclick="go('${k}')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${ICONS[k]}</svg><span>${t}</span></button>`).join("");
 }
-function go(v){view=v;render();}
+function go(v){if(!can(v,"view")){alert("لا تملك صلاحية عرض هذه الوحدة");return;}view=v;render();}
 function render(){
- $("#coName").textContent=S.company.name||"نظام ERP";
+ if(!can(view,"view"))view=NAV.find(([k])=>can(k,"view"))?.[0]||"dash";
+ $("#coName").textContent=(S.company.logoText?S.company.logoText+" — ":"")+(S.company.name||"نظام ERP");
+ const mi=$("#meInfo");if(mi&&ME)mi.textContent=actorName()+" · "+(ME.roleName||ME.role);
  renderNav();
  ({dash:vDash,acc:vAcc,inv:vInv,sales:vSales,purch:vPurch,hr:vHr,rep:vRep,set:vSet}[view]||vDash)();
 }
@@ -809,13 +840,13 @@ function vDash(){
  const purchTotal=S.purch.filter(d=>d.kind==="فاتورة").reduce((t,d)=>t+calcDoc(d.lines,d.discount,d.vat).total,0);
  const low=S.items.filter(i=>stockOf(S,i.id)<=(+i.minQty||+i.alert||0));
  const cash=accountBalance(S,"a1").bal+accountBalance(S,"a2").bal;
- $("#main").innerHTML=`<h2>لوحة القيادة</h2>
+ $("#main").innerHTML=`<h2>لوحة القيادة <span class="badge">${fmtDate(today())} · ${esc(gs().timezone||"")}</span></h2>
  <div class="cards">
-  <div class="card"><div class="t">المبيعات</div><div class="v num">${fmt(salesTotal)} <small>ر.س</small></div></div>
-  <div class="card"><div class="t">المشتريات</div><div class="v num">${fmt(purchTotal)} <small>ر.س</small></div></div>
-  <div class="card"><div class="t">صافي الربح</div><div class="v num">${fmt(pl.profit)} <small>ر.س</small></div></div>
-  <div class="card"><div class="t">قيمة المخزون</div><div class="v num">${fmt(invValue())} <small>ر.س</small></div></div>
-  <div class="card"><div class="t">النقدية والبنك</div><div class="v num">${fmt(cash)} <small>ر.س</small></div></div>
+  <div class="card"><div class="t">المبيعات</div><div class="v num">${fmt(salesTotal)} <small>${cur()}</small></div></div>
+  <div class="card"><div class="t">المشتريات</div><div class="v num">${fmt(purchTotal)} <small>${cur()}</small></div></div>
+  <div class="card"><div class="t">صافي الربح</div><div class="v num">${fmt(pl.profit)} <small>${cur()}</small></div></div>
+  <div class="card"><div class="t">قيمة المخزون</div><div class="v num">${fmt(invValue())} <small>${cur()}</small></div></div>
+  <div class="card"><div class="t">النقدية والبنك</div><div class="v num">${fmt(cash)} <small>${cur()}</small></div></div>
   <div class="card"><div class="t">الموظفون</div><div class="v num">${S.employees.length}</div></div>
  </div>
  <div class="panel"><h3>أصناف تحت حد التنبيه</h3>
@@ -832,7 +863,7 @@ function vDash(){
 /* ---------- delete engine: every screen ---------- */
 function auditDel(action,ref,desc,debit,credit,reason,snapshot){
  if(!S.auditLog)S.auditLog=[];
- S.auditLog.push({id:uid(),at:new Date().toISOString().slice(0,16).replace("T"," "),user:"admin",
+ S.auditLog.push({id:uid(),at:new Date().toISOString().slice(0,16).replace("T"," "),user:actorName(),
   action,ref:ref||"",date:today(),desc:desc||"",debit:debit||0,credit:credit||0,
   reason:reason||"",snapshot:snapshot?JSON.parse(JSON.stringify(snapshot)):undefined});
 }
@@ -1125,7 +1156,7 @@ function journalCard(title,journal,docsKind){
  }
  const tab=docsKind?(docsKind==="sales"?"invoices":"bills"):"bank";
  return `<div class="card"><div class="t">دفتر ${title}</div>
- <div class="v num">${bal} <small>ر.س</small></div>
+ <div class="v num">${bal} <small>${cur()}</small></div>
  <div style="color:#7a8794;font-size:13px;margin:6px 0">${extra} · للمراجعة: ${review}</div>
  <button class="btn sec sm" onclick="accTab='${tab}';render()">فتح</button></div>`;
 }
@@ -1140,10 +1171,10 @@ function accDash(){
   ${journalCard("الصندوق","صندوق")}
  </div>
  <div class="cards">
-  <div class="card"><div class="t">ضريبة مستحقة صافية</div><div class="v num">${fmt(vat.net)} <small>ر.س</small></div></div>
+  <div class="card"><div class="t">ضريبة مستحقة صافية</div><div class="v num">${fmt(vat.net)} <small>${cur()}</small></div></div>
   <div class="card"><div class="t">فواتير متأخرة</div><div class="v num">${overdue}</div></div>
-  <div class="card"><div class="t">إجمالي الأصول</div><div class="v num">${fmt(bs.assets)} <small>ر.س</small></div></div>
-  <div class="card"><div class="t">صافي الربح</div><div class="v num">${fmt(bs.profit)} <small>ر.س</small></div></div>
+  <div class="card"><div class="t">إجمالي الأصول</div><div class="v num">${fmt(bs.assets)} <small>${cur()}</small></div></div>
+  <div class="card"><div class="t">صافي الربح</div><div class="v num">${fmt(bs.profit)} <small>${cur()}</small></div></div>
  </div>
  <div class="panel"><h3>آخر القيود المرحّلة</h3>
  ${tbl(["التاريخ","الدفتر","المرجع","البيان","مدين","دائن"],
@@ -1655,7 +1686,7 @@ function invDash(){
  <div class="cards">${card("receipt")}${card("delivery")}${card("transfer")}${card("adjustment")}</div>
  <div class="cards">
   <div class="card"><div class="t">قيمة المخزون (${S.invSettings.valuation==="fifo"?"FIFO":"متوسط التكلفة"})</div>
-   <div class="v num">${fmt(val.total)} <small>ر.س</small></div></div>
+   <div class="v num">${fmt(val.total)} <small>${cur()}</small></div></div>
   <div class="card"><div class="t">أصناف منخفضة</div><div class="v num">${low.length}</div></div>
   <div class="card"><div class="t">تنبيهات صلاحية (30 يوم)</div><div class="v num">${exp.length}</div></div>
   <div class="card"><div class="t">إتلاف</div><div class="v num">${S.stockOps.filter(o=>o.type==="scrap").length}</div>
@@ -2717,7 +2748,7 @@ function invoiceFromSO(id){
    cost:+l.cost||0});}
  if(!lines.length){alert(d.invoicePolicy==="ordered"?"لا توجد كمية مطلوبة غير مفوترة":"لا توجد كمية مسلمة غير مفوترة — سلّم أولًا أو غيّر سياسة الفوترة");return;}
  const due=new Date();due.setDate(due.getDate()+(+customerOf(d.party).paymentTermsDays||30));
- const inv={id:uid(),no:"INV-"+(S.sales.filter(x=>x.kind==="فاتورة").length+1).toString().padStart(4,"0"),
+ const inv={id:uid(),no:(gs().invoicePrefix||"INV")+"-"+(S.sales.filter(x=>x.kind==="فاتورة").length+1).toString().padStart(4,"0"),
   kind:"فاتورة",date:today(),dueDate:due.toISOString().slice(0,10),party:d.party,pay:"آجل",
   discount:d.discount||0,vat:15,posted:false,sourceSoId:d.id,salesperson:d.salesperson||"",lines};
  /* deduct posted down payments not yet deducted */
@@ -2746,7 +2777,7 @@ function saveDownPaymentSO(id){
  const net=amt>0?amt:Math.round(t.net*pct)/100;
  if(!(net>0)){alert("أدخل نسبة أو مبلغًا صحيحًا");return;}
  const due=new Date();due.setDate(due.getDate()+(+customerOf(d.party).paymentTermsDays||30));
- const inv={id:uid(),no:"INV-"+(S.sales.filter(x=>x.kind==="فاتورة").length+1).toString().padStart(4,"0"),
+ const inv={id:uid(),no:(gs().invoicePrefix||"INV")+"-"+(S.sales.filter(x=>x.kind==="فاتورة").length+1).toString().padStart(4,"0"),
   kind:"فاتورة",downPayment:true,date:today(),dueDate:due.toISOString().slice(0,10),
   party:d.party,pay:"آجل",discount:0,vat:15,posted:false,sourceSoId:d.id,
   salesperson:d.salesperson||"",
@@ -3063,7 +3094,8 @@ function printDoc(kind,id){
  h1{font-size:21px;margin:0}table{width:100%;border-collapse:collapse;margin-top:18px}
  th,td{border:1px solid #d5dde4;padding:9px;text-align:right}th{background:#f0f4f7}
  .tot{text-align:left;margin-top:14px;font-size:16px;line-height:1.9}</style></head><body>
- <h1>${esc(S.company.name)}</h1>
+ <h1>${esc(S.company.logoText||S.company.name)}</h1>
+ <div>${esc(S.company.name)}</div>
  <div>${d.kind} ${kind==="sales"?"مبيعات":"مشتريات"} — ${esc(d.no)} — ${d.date}</div>
  <div>${m.partyLabel}: ${esc(partyName(kind,d.party))}</div>
  <div>الرقم الضريبي: ${esc(S.company.vat||"—")} · الاستحقاق: ${d.dueDate||d.date}</div>
@@ -3071,8 +3103,9 @@ function printDoc(kind,id){
  <table><tr><th>الصنف</th><th>الكمية</th><th>الوحدة</th><th>السعر</th><th>خصم %</th><th>ضريبة %</th><th>المتوقع</th><th>الإجمالي</th></tr>
  ${d.lines.map(l=>{const it=itemOf(l.item);return `<tr><td>${esc(it.name)}</td><td>${l.qty}</td><td>${esc(l.unitKind==="purchase"?(it.purchaseUnit||it.unit):it.unit)}</td><td>${fmt(l.price)}</td><td>${l.discount||0}</td><td>${l.tax===undefined?d.vat:l.tax}</td><td>${l.expectedDate||""}</td><td>${fmt(lineNetAmount(l))}</td></tr>`;}).join("")}
  </table>
- <div class="tot">قبل الضريبة: ${fmt(t.net)} ر.س<br>الضريبة: ${fmt(t.vat)} ر.س<br><b>الإجمالي: ${fmt(t.total)} ر.س</b>${d.kind==="فاتورة"?`<br>المتبقي: ${fmt(d.posted?docOutstanding(S,kind,d):t.total)} ر.س`:""}</div>
+ <div class="tot">قبل الضريبة: ${fmt(t.net)} ${cur()}<br>الضريبة: ${fmt(t.vat)} ${cur()}<br><b>الإجمالي: ${fmt(t.total)} ${cur()}</b>${d.kind==="فاتورة"?`<br>المتبقي: ${fmt(d.posted?docOutstanding(S,kind,d):t.total)} ${cur()}`:""}</div>
  <div style="margin-top:22px;border:1.5px dashed #8a97a3;border-radius:10px;width:150px;height:150px;display:flex;align-items:center;justify-content:center;text-align:center;color:#5b6a77;font-size:13px;padding:10px">QR<br>مكان رمز الفوترة<br>(غير مربوط بهيئة الزكاة)</div>
+ ${gs().invoiceTerms?`<div style="margin-top:16px;white-space:pre-wrap">${esc(gs().invoiceTerms)}</div>`:""}
  <script>window.onload=()=>window.print()<\/script></body></html>`);
  w.document.close();
 }
@@ -3098,7 +3131,7 @@ function hrDash(){
  $("#hrBody").innerHTML=`<div class="cards">
   <div class="card"><div class="t">الموظفون النشطون</div><div class="v num">${active.length}</div></div>
   <div class="card"><div class="t">الأقسام</div><div class="v num">${S.departments.length}</div></div>
-  <div class="card"><div class="t">إجمالي الرواتب والبدلات</div><div class="v num">${fmt(payrollTotal)} <small>ر.س</small></div></div>
+  <div class="card"><div class="t">إجمالي الرواتب والبدلات</div><div class="v num">${fmt(payrollTotal)} <small>${cur()}</small></div></div>
   <div class="card"><div class="t">طلبات إجازة بانتظار الاعتماد</div><div class="v num">${pending}</div></div>
   <div class="card"><div class="t">تنبيهات انتهاء مستندات (60 يوم)</div><div class="v num">${alerts.length}</div></div>
   <div class="card"><div class="t">آخر مسير رواتب</div><div class="v">${lastRun?esc(lastRun.month):"—"}</div></div></div>
@@ -3444,19 +3477,36 @@ function exportStock(){
    return[i.code,i.name,stockOf(S,i.id),i.unit,v.unitCost,v.value];}));
 }
 function vSet(){
+ const g=gs(),isAdmin=ME&&ME.super;
  $("#main").innerHTML=`<h2>الإعدادات</h2>
- <div class="panel"><h3>بيانات الشركة</h3>
+ <div class="panel"><h3>الإعدادات العامة</h3>
  <div class="grid2">
   <div class="f"><label>اسم الشركة</label><input id="c_name" value="${esc(S.company.name)}"></div>
+  <div class="f"><label>شعار نصي (يظهر في الطباعة)</label><input id="c_logo" value="${esc(S.company.logoText||"")}"></div>
   <div class="f"><label>الرقم الضريبي</label><input id="c_vat" value="${esc(S.company.vat)}"></div>
   <div class="f"><label>الجوال</label><input id="c_phone" value="${esc(S.company.phone)}"></div>
+  <div class="f"><label>العملة</label><input id="g_currency" value="${esc(g.currency||"ر.س")}"></div>
+  <div class="f"><label>المنطقة الزمنية</label><input id="g_tz" value="${esc(g.timezone||"Asia/Riyadh")}"></div>
+  <div class="f"><label>صيغة التاريخ</label><select id="g_datefmt">
+   ${["yyyy-mm-dd","dd/mm/yyyy","mm/dd/yyyy"].map(f=>`<option ${g.dateFormat===f?"selected":""}>${f}</option>`).join("")}</select></div>
+  <div class="f"><label>بداية السنة المالية (شهر)</label><select id="g_fy">
+   ${[1,2,3,4,5,6,7,8,9,10,11,12].map(m=>`<option value="${m}" ${+g.fiscalYearStart===m?"selected":""}>${m}</option>`).join("")}</select></div>
+  <div class="f"><label>بادئة رقم الفاتورة</label><input id="g_prefix" value="${esc(g.invoicePrefix||"INV")}"></div>
+  <div class="f"><label>المستودع الافتراضي</label><select id="g_wh">
+   ${S.warehouses.map(w=>`<option value="${w.id}" ${g.defaultWarehouse===w.id?"selected":""}>${esc(w.name)}</option>`).join("")}</select></div>
+  <div class="f"><label>اللغة</label><select id="g_lang">
+   <option value="ar" ${g.language!=="en"?"selected":""}>العربية</option>
+   <option value="en" ${g.language==="en"?"selected":""}>English (تُحفظ، الواجهة عربية حاليًا)</option></select></div>
  </div>
- <button class="btn" onclick="saveCompany()">حفظ</button></div>
+ <div class="f"><label>شروط الفاتورة (تظهر أسفل الفاتورة المطبوعة)</label>
+  <textarea id="g_terms" rows="3">${esc(g.invoiceTerms||"")}</textarea></div>
+ <button class="btn" onclick="saveCompany()">حفظ الإعدادات</button></div>
+ ${isAdmin?`<div class="panel"><h3>المستخدمون والصلاحيات</h3><div id="usersBox">جارٍ التحميل…</div></div>`:""}
  <div class="panel"><h3>البيانات</h3>
  <div class="bar">
   <button class="btn sec" onclick="exportBackup()">تنزيل نسخة احتياطية</button>
  </div></div>
- <div class="panel" style="border:1px solid #ecc9c6">
+ ${isAdmin?`<div class="panel" style="border:1px solid #ecc9c6">
   <h3 style="color:#b3261e">منطقة الخطر — تصفير النظام</h3>
   <div style="color:#5b6a77;margin-bottom:12px">حذف نهائي لا يمكن التراجع عنه. سيتم تنزيل نسخة احتياطية JSON تلقائيًا قبل التنفيذ، ويبقى سجل تدقيق بعملية التصفير.</div>
   <div class="f"><label><input type="radio" name="resetMode" value="transactions" checked style="width:auto">
@@ -3471,11 +3521,98 @@ function vSet(){
   </div>
   <button class="btn danger" onclick="resetSystem()">تصفير النظام الآن</button>
   ${S.auditLog&&S.auditLog.some(a=>a.action==="تصفير النظام")?`<div style="color:#7a8794;font-size:13px;margin-top:12px">آخر تصفير: ${esc((S.auditLog.find(a=>a.action==="تصفير النظام")||{}).at||"")} — ${esc((S.auditLog.find(a=>a.action==="تصفير النظام")||{}).mode||"")}</div>`:""}
- </div>`;
+ </div>`:""}`;
+ if(isAdmin)loadUsers();
 }
+let USERS_META=null;
+async function loadUsers(){
+ try{const r=await fetch("/api/users");if(!r.ok)throw 0;USERS_META=await r.json();}
+ catch(e){$("#usersBox").innerHTML='<div class="empty">تعذر تحميل المستخدمين</div>';return;}
+ const roles=USERS_META.roles;
+ $("#usersBox").innerHTML=`
+  ${tbl(["اسم المستخدم","الاسم","الدور","الحالة","إجراءات"],
+   USERS_META.users.map(u=>`<tr><td>${esc(u.username)}</td><td>${esc(u.name)}</td>
+    <td>${esc(roles[u.role]||u.role)}</td>
+    <td>${u.active?'<span class="badge ok">نشط</span>':'<span class="badge warn">موقوف</span>'}</td>
+    <td><button class="btn sec sm" onclick="editUser('${esc(u.username)}')">تعديل/صلاحيات</button>
+     <button class="btn sec sm" onclick="userAction('${u.active?"disable":"enable"}','${esc(u.username)}')">${u.active?"إيقاف":"تفعيل"}</button>
+     <button class="btn sec sm" onclick="resetUserPw('${esc(u.username)}')">كلمة مرور</button>
+     <button class="btn danger sm" onclick="delUser('${esc(u.username)}')">حذف</button></td></tr>`))}
+  <h3 style="margin-top:16px">مستخدم جديد</h3>
+  <div class="grid2">
+   <div class="f"><label>اسم المستخدم (إنجليزي)</label><input id="u_username" autocomplete="off"></div>
+   <div class="f"><label>الاسم</label><input id="u_name"></div>
+   <div class="f"><label>كلمة المرور</label><input id="u_pw" type="password" autocomplete="new-password"></div>
+   <div class="f"><label>الدور</label><select id="u_role">
+    ${Object.entries(roles).map(([k,v])=>`<option value="${k}">${v}</option>`).join("")}</select></div>
+  </div>
+  <button class="btn" onclick="createUser()">إنشاء مستخدم</button>
+  <div style="color:#7a8794;font-size:13px;margin-top:10px">حساب الأدمن الرئيسي من إعدادات الخادم ولا يظهر هنا. الصلاحيات الافتراضية حسب الدور، ويمكن تخصيصها من «تعديل/صلاحيات».</div>`;
+}
+async function userApi(body){
+ const r=await fetch("/api/users",{method:"POST",headers:{"Content-Type":"application/json"},
+  body:JSON.stringify(body)});
+ const j=await r.json().catch(()=>({}));
+ if(!r.ok){alert(j.error||"تعذر التنفيذ");return false;}
+ loadUsers();return true;
+}
+async function createUser(){
+ if(await userApi({action:"create",username:$("#u_username").value.trim(),
+  name:$("#u_name").value.trim(),password:$("#u_pw").value,role:$("#u_role").value}))
+  alert("تم إنشاء المستخدم");
+}
+async function userAction(action,username){await userApi({action,username});}
+async function delUser(username){
+ if(confirm("حذف المستخدم "+username+" نهائيًا؟"))await userApi({action:"delete",username});
+}
+async function resetUserPw(username){
+ const pw=prompt("كلمة المرور الجديدة للمستخدم "+username+" (6 أحرف على الأقل)");
+ if(pw&&await userApi({action:"reset",username,password:pw}))alert("تم تعيين كلمة المرور");
+}
+function editUser(username){
+ const u=USERS_META.users.find(x=>x.username===username);if(!u)return;
+ const rolePerms=USERS_META.rolePerms[u.role]||{};
+ const eff=m=>(u.perms&&u.perms[m])?u.perms[m]:(rolePerms[m]||[]);
+ $("#box").innerHTML=`<h3>تعديل ${esc(u.username)}</h3>
+  <div class="grid2">
+   <div class="f"><label>الاسم</label><input id="eu_name" value="${esc(u.name)}"></div>
+   <div class="f"><label>الدور</label><select id="eu_role" onchange="editUserRole('${esc(u.username)}')">
+    ${Object.entries(USERS_META.roles).map(([k,v])=>`<option value="${k}" ${u.role===k?"selected":""}>${v}</option>`).join("")}</select></div>
+  </div>
+  <div style="overflow-x:auto"><table><thead><tr><th>الوحدة</th>
+   ${Object.values(ACTION_NAMES).map(a=>`<th>${a}</th>`).join("")}</tr></thead><tbody>
+   ${Object.keys(MODULE_NAMES).map(m=>`<tr><td>${MODULE_NAMES[m]}</td>
+    ${Object.keys(ACTION_NAMES).map(a=>`<td><input type="checkbox" id="perm_${m}_${a}"
+     ${eff(m).includes(a)?"checked":""} style="width:auto"></td>`).join("")}</tr>`).join("")}
+  </tbody></table></div>
+  <div class="foot"><button class="btn" onclick="saveUserPerms('${esc(u.username)}')">حفظ</button>
+   <button class="btn sec" onclick="closeModal()">إلغاء</button></div>`;
+ $("#modal").classList.add("open");
+}
+function editUserRole(username){
+ const role=$("#eu_role").value,rp=USERS_META.rolePerms[role]||{};
+ for(const m of Object.keys(MODULE_NAMES))for(const a of Object.keys(ACTION_NAMES)){
+  const el=document.getElementById("perm_"+m+"_"+a);
+  if(el)el.checked=(rp[m]||[]).includes(a);}
+}
+async function saveUserPerms(username){
+ const perms={};
+ for(const m of Object.keys(MODULE_NAMES))
+  perms[m]=Object.keys(ACTION_NAMES).filter(a=>{
+   const el=document.getElementById("perm_"+m+"_"+a);return el&&el.checked;});
+ if(await userApi({action:"update",username,name:$("#eu_name").value.trim(),
+  role:$("#eu_role").value,perms})){closeModal();alert("تم حفظ الصلاحيات");}
+}
+function closeModal(){$("#modal").classList.remove("open");}
 function saveCompany(){
- S.company={name:$("#c_name").value.trim()||"شركتي",vat:$("#c_vat").value.trim(),phone:$("#c_phone").value.trim()};
- save();render();
+ S.company={name:$("#c_name").value.trim()||"شركتي",vat:$("#c_vat").value.trim(),
+  phone:$("#c_phone").value.trim(),logoText:$("#c_logo").value.trim()};
+ S.generalSettings={currency:$("#g_currency").value.trim()||"ر.س",
+  timezone:$("#g_tz").value.trim()||"Asia/Riyadh",dateFormat:$("#g_datefmt").value,
+  fiscalYearStart:+$("#g_fy").value||1,invoicePrefix:$("#g_prefix").value.trim()||"INV",
+  invoiceTerms:$("#g_terms").value,defaultWarehouse:$("#g_wh").value,
+  language:$("#g_lang").value};
+ save();render();alert("تم حفظ الإعدادات");
 }
 function exportBackup(){
  const a=document.createElement("a");

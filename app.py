@@ -4,7 +4,7 @@ Env vars: PORT, ADMIN_USER, ADMIN_PASSWORD, SECRET_KEY, DATA_DIR, DATABASE_URL
 If DATABASE_URL is set, state+auth persist in PostgreSQL (Neon/Supabase);
 otherwise JSON files under DATA_DIR (local fallback).
 """
-import hashlib, hmac, json, os, secrets, time
+import hashlib, hmac, json, os, re, secrets, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -13,6 +13,7 @@ APP_DIR = Path(__file__).resolve().parent
 DATA_DIR = Path(os.environ.get("DATA_DIR", APP_DIR / "data"))
 DATA_FILE = DATA_DIR / "data.json"
 AUTH_FILE = DATA_DIR / "auth.json"
+USERS_FILE = DATA_DIR / "users.json"
 SECRET = os.environ.get("SECRET_KEY", "change-me-in-production").encode()
 ADMIN_USER = os.environ.get("ADMIN_USER", "admin")
 DEFAULT_PASSWORD = os.environ.get("ADMIN_PASSWORD", "admin123")
@@ -62,6 +63,68 @@ def _db_put(row_id, obj):
 
 
 
+# ---------- users / roles / permissions ----------
+MODULES = ["dash", "acc", "inv", "sales", "purch", "hr", "rep", "set"]
+ACTIONS = ["view", "create", "edit", "delete", "post"]
+def _p(**kw):
+    base = {m: [] for m in MODULES}
+    base.update(kw)
+    return base
+V, C, E, D, P = "view", "create", "edit", "delete", "post"
+ROLE_PERMS = {
+    "admin": {m: list(ACTIONS) for m in MODULES},
+    "accountant": _p(dash=[V], acc=[V, C, E, D, P], inv=[V], sales=[V, P],
+                     purch=[V, P], hr=[V], rep=[V]),
+    "sales": _p(dash=[V], sales=[V, C, E, P], inv=[V], acc=[V], rep=[V]),
+    "purchases": _p(dash=[V], purch=[V, C, E, P], inv=[V], acc=[V], rep=[V]),
+    "inventory": _p(dash=[V], inv=[V, C, E, D, P], sales=[V], purch=[V], rep=[V]),
+    "hr": _p(dash=[V], hr=[V, C, E, D, P], acc=[V], rep=[V]),
+    "viewer": _p(dash=[V], acc=[V], inv=[V], sales=[V], purch=[V], hr=[V], rep=[V]),
+}
+ROLE_NAMES = {"admin": "مدير النظام", "accountant": "محاسب", "sales": "مبيعات",
+              "purchases": "مشتريات", "inventory": "مخزون", "hr": "موارد بشرية",
+              "viewer": "مشاهدة فقط"}
+
+def load_users():
+    if DB_MODE == "postgres":
+        try:
+            return _db_get("users") or []
+        except Exception:
+            return []
+    try:
+        return json.loads(USERS_FILE.read_text(encoding="utf-8"))
+    except Exception:
+        return []
+
+def save_users(users):
+    if DB_MODE == "postgres":
+        _db_put("users", users)
+        return
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    USERS_FILE.write_text(json.dumps(users, ensure_ascii=False), encoding="utf-8")
+
+def perms_of(user_rec):
+    if user_rec.get("super"):
+        return {m: list(ACTIONS) for m in MODULES}
+    perms = {m: list(v) for m, v in ROLE_PERMS.get(user_rec.get("role", "viewer"),
+                                                    ROLE_PERMS["viewer"]).items()}
+    for m, acts in (user_rec.get("perms") or {}).items():
+        if m in MODULES:
+            perms[m] = [a for a in acts if a in ACTIONS]
+    return perms
+
+def find_user(username):
+    for u in load_users():
+        if u.get("username") == username:
+            return u
+    return None
+
+def public_user(u):
+    return {"username": u["username"], "name": u.get("name", u["username"]),
+            "role": u.get("role", "viewer"), "active": u.get("active", True),
+            "perms": u.get("perms") or {}}
+
+
 def hash_pw(pw, salt):
     return hashlib.pbkdf2_hmac("sha256", pw.encode(), salt.encode(), 100_000).hex()
 
@@ -79,16 +142,34 @@ def stored_auth():
 
 
 def check_password(user, pw):
-    if user != ADMIN_USER:
-        return False
-    a = stored_auth()
-    if a:
-        return hmac.compare_digest(hash_pw(pw, a["salt"]), a["hash"])
-    return hmac.compare_digest(pw, DEFAULT_PASSWORD)
+    return authenticate(user, pw) is not None
+
+def authenticate(user, pw):
+    if user == ADMIN_USER:
+        a = stored_auth()
+        ok = (hmac.compare_digest(hash_pw(pw, a["salt"]), a["hash"]) if a
+              else hmac.compare_digest(pw, DEFAULT_PASSWORD))
+        if ok:
+            return {"username": ADMIN_USER, "name": "مدير النظام",
+                    "role": "admin", "active": True, "super": True}
+        return None
+    u = find_user(user)
+    if not u or not u.get("active", True):
+        return None
+    if hmac.compare_digest(hash_pw(pw, u["salt"]), u["hash"]):
+        return u
+    return None
 
 
-def set_password(pw):
+def set_password(pw, username=None):
     salt = secrets.token_hex(16)
+    if username and username != ADMIN_USER:
+        users = load_users()
+        for u in users:
+            if u["username"] == username:
+                u["salt"], u["hash"] = salt, hash_pw(pw, salt)
+        save_users(users)
+        return
     auth = {"salt": salt, "hash": hash_pw(pw, salt)}
     if DB_MODE == "postgres":
         _db_put("auth", auth)
@@ -124,19 +205,94 @@ def save_state(obj, raw):
     os.replace(tmp, DATA_FILE)
 
 
-def make_token():
+def make_token(username=ADMIN_USER):
     exp = str(int(time.time()) + 7 * 24 * 3600)
-    sig = hmac.new(SECRET, exp.encode(), hashlib.sha256).hexdigest()
-    return f"{exp}.{sig}"
+    payload = f"{exp}.{username}"
+    sig = hmac.new(SECRET, payload.encode(), hashlib.sha256).hexdigest()
+    return f"{payload}.{sig}"
+
+
+def token_user(tok):
+    """Return username from a valid token, else None. Old exp.sig = admin."""
+    try:
+        parts = tok.rsplit(".", 1)
+        payload, sig = parts[0], parts[1]
+        good = hmac.new(SECRET, payload.encode(), hashlib.sha256).hexdigest()
+        if not hmac.compare_digest(sig, good):
+            return None
+        bits = payload.split(".", 1)
+        if int(bits[0]) <= time.time():
+            return None
+        return bits[1] if len(bits) > 1 else ADMIN_USER
+    except Exception:
+        return None
 
 
 def valid_token(tok):
-    try:
-        exp, sig = tok.split(".", 1)
-        good = hmac.new(SECRET, exp.encode(), hashlib.sha256).hexdigest()
-        return hmac.compare_digest(sig, good) and int(exp) > time.time()
-    except Exception:
-        return False
+    return token_user(tok) is not None
+
+
+# ---------- server-side permission guard on state save ----------
+COLLECTION_MODULE = {
+    "accounts": "acc", "analytic": "acc", "journals": "acc", "payments": "acc",
+    "items": "inv", "warehouses": "inv", "locations": "inv",
+    "stockOps": "inv", "movements": "inv",
+    "customers": "sales", "sales": "sales",
+    "suppliers": "purch", "purch": "purch", "purchaseAgreements": "purch",
+    "employees": "hr", "departments": "hr", "attendance": "hr",
+    "leaveRequests": "hr", "leaveTypes": "hr", "employeeLoans": "hr",
+    "payrollRuns": "hr",
+}
+SETTINGS_KEYS = ["company", "generalSettings", "journalSettings",
+                 "invSettings", "hrSettings", "lockDate"]
+# side-effect collections created by posting in another module
+SIDE_EFFECT = {"journals", "payments", "stockOps", "movements"}
+
+def _is_posted(rec):
+    return bool(rec.get("posted")) or rec.get("state") in ("posted", "done", "confirmed")
+
+def guard_save(user_rec, old, new):
+    """Return Arabic error string if the change exceeds permissions."""
+    if user_rec.get("super"):
+        return None
+    perms = perms_of(user_rec)
+    def can(module, action):
+        return action in perms.get(module, [])
+    if old is None:
+        return "إنشاء البيانات الأولى للأدمن فقط" if not can("set", "edit") else None
+    for key in SETTINGS_KEYS:
+        if key not in old or old.get(key) is None:
+            continue  # first-time migration adding the key
+        ov, nv = old.get(key), new.get(key)
+        if key == "company" and isinstance(ov, dict) and isinstance(nv, dict):
+            ov = {k: v for k, v in ov.items() if k != "logoText"}
+            nv = {k: v for k, v in nv.items() if k != "logoText"}
+        if ov != nv and not can("set", "edit"):
+            return "لا تملك صلاحية تعديل الإعدادات"
+    if len(new.get("auditLog") or []) < len(old.get("auditLog") or []):
+        return "لا يمكن حذف سجل التدقيق"
+    any_post = any(can(m, "post") for m in ("acc", "sales", "purch", "inv", "hr"))
+    for coll, module in COLLECTION_MODULE.items():
+        old_list = old.get(coll) or []
+        new_list = new.get(coll) or []
+        old_by = {r.get("id"): r for r in old_list if isinstance(r, dict)}
+        new_by = {r.get("id"): r for r in new_list if isinstance(r, dict)}
+        added = [r for i, r in new_by.items() if i not in old_by]
+        removed = [r for i, r in old_by.items() if i not in new_by]
+        changed = [r for i, r in new_by.items()
+                   if i in old_by and r != old_by[i]]
+        side = coll in SIDE_EFFECT and any_post
+        if added and not (can(module, "create") or side):
+            return f"لا تملك صلاحية إنشاء في وحدة {module}"
+        if removed and not (can(module, "delete") or side):
+            return f"لا تملك صلاحية حذف في وحدة {module}"
+        if changed and not (can(module, "edit") or can(module, "post") or side):
+            return f"لا تملك صلاحية تعديل في وحدة {module}"
+        for r in added + changed:
+            was = _is_posted(old_by.get(r.get("id"), {}))
+            if _is_posted(r) and not was and not (can(module, "post") or side):
+                return f"لا تملك صلاحية ترحيل/اعتماد في وحدة {module}"
+    return None
 
 
 class H(BaseHTTPRequestHandler):
@@ -153,12 +309,28 @@ class H(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def authed(self):
+    def session_user(self):
         for part in (self.headers.get("Cookie") or "").split(";"):
             part = part.strip()
             if part.startswith("session="):
-                return valid_token(part[8:])
-        return False
+                username = token_user(part[8:])
+                if not username:
+                    return None
+                if username == ADMIN_USER:
+                    return {"username": ADMIN_USER, "name": "مدير النظام",
+                            "role": "admin", "active": True, "super": True}
+                u = find_user(username)
+                if u and u.get("active", True):
+                    return u
+                return None
+        return None
+
+    def authed(self):
+        return self.session_user() is not None
+
+    def send_json(self, code, obj, extra=None):
+        self.send_bytes(code, json.dumps(obj, ensure_ascii=False).encode(),
+                        extra=extra)
 
     def body_json(self):
         n = int(self.headers.get("Content-Length") or 0)
@@ -172,9 +344,24 @@ class H(BaseHTTPRequestHandler):
         if p == "/api/health":
             return self.send_bytes(200, json.dumps({"ok": True, "db": DB_MODE}).encode())
         if p == "/api/me":
-            if self.authed():
-                return self.send_bytes(200, b'{"user":"' + ADMIN_USER.encode() + b'"}')
+            u = self.session_user()
+            if u:
+                return self.send_json(200, {
+                    "user": u["username"], "name": u.get("name", u["username"]),
+                    "role": u.get("role", "viewer"),
+                    "roleName": ROLE_NAMES.get(u.get("role"), u.get("role")),
+                    "super": bool(u.get("super")), "perms": perms_of(u)})
             return self.send_bytes(401, b'{"error":"login required"}')
+        if p == "/api/users":
+            u = self.session_user()
+            if not u:
+                return self.send_bytes(401, b'{"error":"login required"}')
+            if not u.get("super"):
+                return self.send_json(403, {"error": "للأدمن فقط"})
+            return self.send_json(200, {
+                "users": [public_user(x) for x in load_users()],
+                "roles": ROLE_NAMES, "rolePerms": ROLE_PERMS,
+                "modules": MODULES, "actions": ACTIONS})
         if p == "/api/data":
             if not self.authed():
                 return self.send_bytes(401, b'{"error":"login required"}')
@@ -200,8 +387,11 @@ class H(BaseHTTPRequestHandler):
         p = self.path.split("?")[0]
         if p == "/api/login":
             d = self.body_json()
-            if check_password(str(d.get("user", "")), str(d.get("password", ""))):
-                cookie = f"session={make_token()}; HttpOnly; Path=/; Max-Age=604800; SameSite=Lax"
+            rec = authenticate(str(d.get("user", "")).strip(),
+                               str(d.get("password", "")))
+            if rec:
+                cookie = (f"session={make_token(rec['username'])}; HttpOnly; "
+                          "Path=/; Max-Age=604800; SameSite=Lax")
                 return self.send_bytes(200, b'{"ok":true}', extra={"Set-Cookie": cookie})
             return self.send_bytes(401, b'{"error":"bad credentials"}')
         if p == "/api/logout":
@@ -209,15 +399,75 @@ class H(BaseHTTPRequestHandler):
                                    extra={"Set-Cookie": "session=; HttpOnly; Path=/; Max-Age=0"})
         if not self.authed():
             return self.send_bytes(401, b'{"error":"login required"}')
+        me = self.session_user()
         if p == "/api/change-password":
-            pw = str(self.body_json().get("password", ""))
+            d = self.body_json()
+            pw = str(d.get("password", ""))
             if len(pw) < 6:
                 return self.send_bytes(400, b'{"error":"short"}')
+            current = str(d.get("current", ""))
+            if current and not authenticate(me["username"], current):
+                return self.send_json(403, {"error": "كلمة المرور الحالية غير صحيحة"})
             try:
-                set_password(pw)
+                set_password(pw, me["username"])
             except Exception:
                 return self.send_bytes(500, b'{"error":"database unavailable"}')
             return self.send_bytes(200, b'{"ok":true}')
+        if p == "/api/users":
+            if not me.get("super"):
+                return self.send_json(403, {"error": "إدارة المستخدمين للأدمن فقط"})
+            d = self.body_json()
+            action = d.get("action", "")
+            users = load_users()
+            username = str(d.get("username", "")).strip()
+            if action == "create":
+                if not re.fullmatch(r"[A-Za-z0-9_.-]{3,32}", username):
+                    return self.send_json(400, {"error": "اسم المستخدم حروف إنجليزية وأرقام، 3 على الأقل"})
+                if username == ADMIN_USER or find_user(username):
+                    return self.send_json(400, {"error": "اسم المستخدم موجود"})
+                pw = str(d.get("password", ""))
+                if len(pw) < 6:
+                    return self.send_json(400, {"error": "كلمة المرور 6 أحرف على الأقل"})
+                role = d.get("role") if d.get("role") in ROLE_PERMS else "viewer"
+                salt = secrets.token_hex(16)
+                users.append({"username": username,
+                              "name": str(d.get("name", "")).strip() or username,
+                              "role": role, "active": True,
+                              "perms": d.get("perms") or {},
+                              "salt": salt, "hash": hash_pw(pw, salt)})
+            elif action in ("update", "disable", "enable", "reset", "delete"):
+                target = next((x for x in users if x["username"] == username), None)
+                if not target:
+                    return self.send_json(404, {"error": "المستخدم غير موجود"})
+                if action == "delete":
+                    users = [x for x in users if x["username"] != username]
+                elif action == "disable":
+                    target["active"] = False
+                elif action == "enable":
+                    target["active"] = True
+                elif action == "reset":
+                    pw = str(d.get("password", ""))
+                    if len(pw) < 6:
+                        return self.send_json(400, {"error": "كلمة المرور 6 أحرف على الأقل"})
+                    target["salt"] = secrets.token_hex(16)
+                    target["hash"] = hash_pw(pw, target["salt"])
+                else:
+                    if d.get("name"):
+                        target["name"] = str(d["name"]).strip()
+                    if d.get("role") in ROLE_PERMS:
+                        target["role"] = d["role"]
+                    if isinstance(d.get("perms"), dict):
+                        target["perms"] = d["perms"]
+                    if "active" in d:
+                        target["active"] = bool(d["active"])
+            else:
+                return self.send_json(400, {"error": "إجراء غير معروف"})
+            try:
+                save_users(users)
+            except Exception:
+                return self.send_bytes(500, b'{"error":"database unavailable"}')
+            return self.send_json(200, {"ok": True,
+                                        "users": [public_user(x) for x in users]})
         if p != "/api/data":
             return self.send_bytes(404, b"not found", "text/plain")
         n = int(self.headers.get("Content-Length") or 0)
@@ -226,6 +476,13 @@ class H(BaseHTTPRequestHandler):
             obj = json.loads(body.decode("utf-8"))
         except Exception:
             return self.send_bytes(400, b"bad json", "text/plain")
+        try:
+            old_state = load_state()
+        except Exception:
+            old_state = None
+        err = guard_save(me, old_state, obj)
+        if err:
+            return self.send_json(403, {"error": err})
         try:
             save_state(obj, body)
         except Exception:
