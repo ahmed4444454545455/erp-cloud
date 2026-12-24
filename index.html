@@ -970,12 +970,87 @@ function tbl(head,rows){
  if(!rows.length)return `<div class="empty">لا توجد بيانات</div>`;
  return `<div class="table-wrap"><table><thead><tr>${head.map(h=>`<th>${h}</th>`).join("")}</tr></thead><tbody>${rows.join("")}</tbody></table></div>`;
 }
-function csvExport(name,head,rows){
+/* ----- real .xlsx export (OOXML, no library) ----- */
+const _crcT=(()=>{const t=[];for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c>>>0;}return t;})();
+function _crc32(u8){let c=0xFFFFFFFF;for(let i=0;i<u8.length;i++)c=_crcT[(c^u8[i])&255]^(c>>>8);return (c^0xFFFFFFFF)>>>0;}
+function _zipStore(files){ /* files: [{name,data:Uint8Array}] stored, no compression */
+ const enc=new TextEncoder(),parts=[],central=[];let offset=0;
+ const u16=v=>[v&255,(v>>8)&255],u32=v=>[v&255,(v>>8)&255,(v>>16)&255,(v>>24)&255];
+ for(const f of files){
+  const nb=enc.encode(f.name),crc=_crc32(f.data),size=f.data.length;
+  const local=new Uint8Array([80,75,3,4,...u16(20),...u16(0x0800),...u16(0),...u16(0),...u16(0x21),
+   ...u32(crc),...u32(size),...u32(size),...u16(nb.length),...u16(0),...nb]);
+  parts.push(local,f.data);
+  central.push(new Uint8Array([80,75,1,2,...u16(20),...u16(20),...u16(0x0800),...u16(0),...u16(0),...u16(0x21),
+   ...u32(crc),...u32(size),...u32(size),...u16(nb.length),...u16(0),...u16(0),...u16(0),...u16(0),
+   ...u32(0),...u32(offset),...nb]));
+  offset+=local.length+size;
+ }
+ const cdSize=central.reduce((t,c)=>t+c.length,0);
+ const end=new Uint8Array([80,75,5,6,...u16(0),...u16(0),...u16(files.length),...u16(files.length),
+  ...u32(cdSize),...u32(offset),...u16(0)]);
+ return new Blob([...parts,...central,end],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"});
+}
+function xlsxBlob(name,head,rows){
+ const enc=new TextEncoder(),xe=v=>String(v??"").replace(/[<>&"']/g,c=>({"<":"&lt;",">":"&gt;","&":"&amp;",'"':"&quot;","'":"&apos;"}[c]));
+ const colName=i=>{let n="";i++;while(i>0){const m=(i-1)%26;n=String.fromCharCode(65+m)+n;i=Math.floor((i-1)/26);}return n;};
+ const all=[head,...rows],ncol=Math.max(1,...all.map(r=>r.length));
+ const widths=[];for(let c=0;c<ncol;c++){let w=10;
+  for(const r of all)w=Math.max(w,Math.min(42,String(r[c]??"").length+2));widths.push(w);}
+ const cell=(v,r,c,header)=>{
+  const ref=colName(c)+(r+1);
+  if(typeof v==="number"&&isFinite(v))return `<c r="${ref}" s="${header?1:2}"><v>${v}</v></c>`;
+  const t=v===true?"نعم":v===false?"لا":String(v??"");
+  if(t==="")return `<c r="${ref}"${header?' s="1"':""}/>`;
+  return `<c r="${ref}" t="inlineStr"${header?' s="1"':""}><is><t xml:space="preserve">${xe(t)}</t></is></c>`;};
+ const sheetRows=all.map((r,ri)=>`<row r="${ri+1}">${Array.from({length:ncol},(_,c)=>cell(r[c],ri,c,ri===0)).join("")}</row>`).join("");
+ const sheet=`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+<sheetViews><sheetView workbookViewId="0" rightToLeft="1"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/><selection pane="bottomLeft" activeCell="A2" sqref="A2"/></sheetView></sheetViews>
+<sheetFormatPr defaultRowHeight="16"/>
+<cols>${widths.map((w,i)=>`<col min="${i+1}" max="${i+1}" width="${w}" customWidth="1"/>`).join("")}</cols>
+<sheetData>${sheetRows}</sheetData>
+<autoFilter ref="A1:${colName(ncol-1)}${Math.max(1,all.length)}"/>
+</worksheet>`;
+ const sheetName=xe(String(name||"ورقة").replace(/[\[\]:*?/\\]/g," ").slice(0,31)||"ورقة");
+ const files=[
+  ["[Content_Types].xml",`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>`],
+  ["_rels/.rels",`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`],
+  ["xl/workbook.xml",`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><bookViews><workbookView/></bookViews><sheets><sheet name="${sheetName}" sheetId="1" r:id="rId1"/></sheets></workbook>`],
+  ["xl/_rels/workbook.xml.rels",`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`],
+  ["xl/styles.xml",`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+<numFmts count="1"><numFmt numFmtId="164" formatCode="#,##0.00"/></numFmts>
+<fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font></fonts>
+<fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF0E7C66"/><bgColor rgb="FF0E7C66"/></patternFill></fill></fills>
+<borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border><left style="thin"><color rgb="FFD5DDE4"/></left><right style="thin"><color rgb="FFD5DDE4"/></right><top style="thin"><color rgb="FFD5DDE4"/></top><bottom style="thin"><color rgb="FFD5DDE4"/></bottom><diagonal/></border></borders>
+<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
+<cellXfs count="3"><xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1"/>
+<xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>
+<xf numFmtId="164" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1"/></cellXfs>
+<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>
+</styleSheet>`],
+  ["xl/worksheets/sheet1.xml",sheet]
+ ].map(([n,t])=>({name:n,data:enc.encode(t)}));
+ return _zipStore(files);
+}
+function xlsxExport(name,head,rows){
+ const a=document.createElement("a");
+ a.href=URL.createObjectURL(xlsxBlob(name,head,rows));
+ a.download=String(name||"تصدير").replace(/[\\/:*?"<>|]/g,"-")+".xlsx";
+ a.click();setTimeout(()=>URL.revokeObjectURL(a.href),4000);
+}
+const csvExport=xlsxExport; /* كل التصدير أصبح Excel ‏(.xlsx) */
+function downloadCsv(name,head,rows){ /* لملف WPS البنكي فقط */
  const q=v=>`"${String(v??"").replace(/"/g,'""')}"`;
  const txt="\ufeff"+[head,...rows].map(r=>r.map(q).join(",")).join("\r\n");
  const a=document.createElement("a");
  a.href=URL.createObjectURL(new Blob([txt],{type:"text/csv;charset=utf-8"}));
- a.download=name+".csv";a.click();URL.revokeObjectURL(a.href);
+ a.download=name+".csv";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),4000);
 }
 
 
@@ -1523,7 +1598,7 @@ function crudPanel(key,extraCols){
   ${extraCols?extraCols.map(c=>`<td>${c[1](r)}</td>`).join(""):""}</tr>`);
  return `<div class="panel"><div class="bar"><h3 style="margin:0">${e.title}</h3><div class="sp"></div>
   ${bulkBar(key)}
-  <button class="btn sec sm" onclick="exportEnt('${key}')">تصدير CSV</button>
+  <button class="btn sec sm" onclick="exportEnt('${key}')">تصدير Excel</button>
   <button class="btn sm" onclick="editEnt('${key}')">+ إضافة</button></div>
   ${tbl(head,rows)}</div>`;
 }
@@ -1613,7 +1688,7 @@ function accDocs(kind){
  $("#accBody").innerHTML=`<div class="panel"><div class="bar">
  <h3 style="margin:0">${kind==="sales"?"فواتير العملاء":"فواتير الموردين"}</h3><div class="sp"></div>
  ${bulkBar(kind==="sales"?"salesInv":"purchBill")}
- <button class="btn sec sm" onclick="exportDocs('${kind}')">تصدير CSV</button>
+ <button class="btn sec sm" onclick="exportDocs('${kind}')">تصدير Excel</button>
  <button class="btn sm" onclick="editDoc('${kind}')">+ فاتورة جديدة</button></div>
  ${tbl([chkHead(kind==="sales"?"salesInv":"purchBill"),"الرقم","التاريخ","الاستحقاق",m.partyLabel,"الإجمالي","المدفوع","المتبقي","الحالة"],
   docs.slice().reverse().map(d=>{const st=docStatus(S,kind,d),out=d.posted?docOutstanding(S,kind,d):docTotal(d);
@@ -1680,7 +1755,7 @@ function savePayment(kind){
 function accPayments(){
  $("#accBody").innerHTML=`<div class="panel"><div class="bar"><h3 style="margin:0">الدفعات والتسويات</h3><div class="sp"></div>
  ${bulkBar("payments")}
- <button class="btn sec sm" onclick="exportPayments()">تصدير CSV</button>
+ <button class="btn sec sm" onclick="exportPayments()">تصدير Excel</button>
  <button class="btn sm" onclick="editPayment('sales')">+ دفعة عميل</button>
  <button class="btn sm" onclick="editPayment('purch')">+ دفعة مورد</button></div>
  ${tbl([chkHead("payments"),"الرقم","التاريخ","الطرف","النوع","الطريقة","المبلغ","المسوّى","غير مسوّى","الحالة"],
@@ -1708,7 +1783,7 @@ function accEntries(){
  <div style="color:#7a8794;font-size:13px">الحذف يحتاج سببًا ويُسجل في سجل التدقيق. الفترة المقفلة تمنع الحذف دائمًا. البديل المحاسبي الأسلم للمرحّل هو قيد عكسي.</div></div>
  <div class="panel"><div class="bar"><h3 style="margin:0">القيود اليومية</h3><div class="sp"></div>
  ${bulkBar("journals")}
- <button class="btn sec sm" onclick="exportJournals()">تصدير CSV</button>
+ <button class="btn sec sm" onclick="exportJournals()">تصدير Excel</button>
  <button class="btn sm" onclick="editJournal()">+ قيد جديد</button></div>
  ${tbl([chkHead("journals"),"التاريخ","الدفتر","المرجع","البيان","مدين","دائن","الحالة"],
   S.journals.slice().reverse().map(j=>{
@@ -1718,7 +1793,7 @@ function accEntries(){
    <td>${accBadge(j.state==="draft"?"مسودة":"مرحّل")}${j.reversedBy?' <span class="badge warn">معكوس</span>':""}</td></tr>`;}))}
  </div>
  <div class="panel"><div class="bar"><h3 style="margin:0">سجل تدقيق الحذف والعكس — كل الشاشات</h3><div class="sp"></div>
- <button class="btn sec sm" onclick="exportAudit()">تصدير CSV</button></div>
+ <button class="btn sec sm" onclick="exportAudit()">تصدير Excel</button></div>
  ${tbl(["الوقت","المستخدم","الإجراء","القيد","البيان","مدين","دائن","السبب"],
   (S.auditLog||[]).slice().reverse().map(a=>`<tr><td>${esc(a.at)}</td><td>${esc(a.user)}</td><td>${esc(a.action)}</td>
   <td>${esc(a.ref||"")} ${esc(a.date||"")}</td><td>${esc(a.desc||"")}</td>
@@ -1893,7 +1968,7 @@ function accChart(){
  const sorted=S.accounts.slice().sort((a,b)=>String(a.code).localeCompare(String(b.code),"en",{numeric:true}));
  $("#accBody").innerHTML=`<div class="panel"><div class="bar"><h3 style="margin:0">دليل الحسابات</h3><div class="sp"></div>
  ${bulkBar("accounts")}
- <button class="btn sec sm" onclick="exportEnt('accounts')">تصدير CSV</button>
+ <button class="btn sec sm" onclick="exportEnt('accounts')">تصدير Excel</button>
  <button class="btn sm" onclick="editAccount()">+ حساب</button></div>
  ${tbl([chkHead("accounts"),"الكود","الحساب","النوع","الحساب الأب","مدين","دائن","الرصيد"],
   sorted.map(a=>{const b=accountBalance(S,a.id),dep=accountDepth(a);
@@ -1939,7 +2014,7 @@ function editAnalytic(){
 function accTax(){
  const v=vatReport(S);
  $("#accBody").innerHTML=`<div class="panel"><div class="bar"><h3 style="margin:0">تقرير ضريبة القيمة المضافة ${taxRate()}%</h3><div class="sp"></div>
- <button class="btn sec sm" onclick="exportVat()">تصدير CSV</button></div>
+ <button class="btn sec sm" onclick="exportVat()">تصدير Excel</button></div>
  ${tbl(["البند","الوعاء","الضريبة"],[
   `<tr><td>مبيعات خاضعة (ضريبة مخرجات)</td><td class="num">${fmt(v.outputBase)}</td><td class="num">${fmt(v.output)}</td></tr>`,
   `<tr><td>مشتريات خاضعة (ضريبة مدخلات)</td><td class="num">${fmt(v.inputBase)}</td><td class="num">${fmt(v.input)}</td></tr>`,
@@ -1951,7 +2026,8 @@ function exportVat(){const v=vatReport(S);
   [["مبيعات",v.outputBase,v.output],["مشتريات",v.inputBase,v.input],["الصافي المستحق","",v.net]]);}
 function accReports(){
  const kinds=[["tb","ميزان المراجعة"],["gl","دفتر الأستاذ"],["pl","قائمة الدخل"],
-  ["bs","الميزانية العمومية"],["partner","كشف شريك"],["aging","أعمار الديون"]];
+  ["bs","الميزانية العمومية"],["equity","قائمة التغير في حقوق الملكية"],
+  ["cf","قائمة التدفقات النقدية"],["partner","كشف شريك"],["aging","أعمار الديون"]];
  $("#accBody").innerHTML=`
  <div class="bar">${kinds.map(([k,t])=>`<button class="btn ${repKind===k?"":"sec"} sm" onclick="repKind='${k}';render()">${t}</button>`).join("")}
  <div class="sp"></div>
@@ -1959,13 +2035,13 @@ function accReports(){
  <input type="date" id="lock_date" value="${S.lockDate||""}">
  <button class="btn sec sm" onclick="S.lockDate=document.getElementById('lock_date').value;save();render();alert(S.lockDate?'تم قفل الفترة حتى '+S.lockDate:'تم فتح الفترة')">تطبيق القفل</button>
  </div><div id="repBody"></div>`;
- ({tb:repTB,gl:repGL,pl:repPL,bs:repBS,partner:repPartner,aging:repAging}[repKind]||repTB)();
+ ({tb:repTB,gl:repGL,pl:repPL,bs:repBS,equity:repEquity,cf:repCashFlow,partner:repPartner,aging:repAging}[repKind]||repTB)();
 }
 function repTB(){
  const tb=trialBalance(S);
  $("#repBody").innerHTML=`<div class="panel"><div class="bar"><h3 style="margin:0">ميزان المراجعة</h3><div class="sp"></div>
  <span class="badge ${tb.balanced?"ok":"warn"}">${tb.balanced?"متوازن":"غير متوازن"}</span>
- <button class="btn sec sm" onclick="exportTB()">تصدير CSV</button></div>
+ <button class="btn sec sm" onclick="exportTB()">تصدير Excel</button></div>
  ${tbl(["الكود","الحساب","النوع","مدين","دائن"],
   tb.rows.map(r=>`<tr><td>${esc(r.code)}</td><td>${esc(r.name)}</td><td>${esc(r.type)}</td>
   <td class="num">${fmt(r.dr)}</td><td class="num">${fmt(r.cr)}</td></tr>`)
@@ -1981,7 +2057,7 @@ function repGL(){
  $("#repBody").innerHTML=`<div class="panel"><div class="bar"><h3 style="margin:0">دفتر الأستاذ العام</h3>
  <select onchange="repAcc=this.value;render()">
  ${S.accounts.map(a=>`<option value="${a.id}" ${a.id===repAcc?"selected":""}>${esc(a.code)} — ${esc(a.name)}</option>`).join("")}</select>
- <div class="sp"></div><button class="btn sec sm" onclick="exportGL()">تصدير CSV</button></div>
+ <div class="sp"></div><button class="btn sec sm" onclick="exportGL()">تصدير Excel</button></div>
  ${tbl(["التاريخ","الدفتر","المرجع","البيان","مدين","دائن","الرصيد"],
   rows.map(r=>`<tr><td>${r.date}</td><td>${esc(r.journal)}</td><td>${esc(r.ref)}</td><td>${esc(r.desc)}</td>
   <td class="num">${fmt(r.debit)}</td><td class="num">${fmt(r.credit)}</td><td class="num">${fmt(r.balance)}</td></tr>`))}
@@ -1998,7 +2074,7 @@ function repPL(){
   const amt=a.type==="إيرادات"?b.cr-b.dr:b.dr-b.cr;
   return[a,amt];}).filter(([,amt])=>amt!==0);
  $("#repBody").innerHTML=`<div class="panel"><div class="bar"><h3 style="margin:0">قائمة الدخل</h3><div class="sp"></div>
- <button class="btn sec sm" onclick="exportPL()">تصدير CSV</button></div>
+ <button class="btn sec sm" onclick="exportPL()">تصدير Excel</button></div>
  ${tbl(["الحساب","النوع","المبلغ"],
   rows.map(([a,amt])=>`<tr><td>${esc(a.code)} — ${esc(a.name)}</td><td>${esc(a.type)}</td><td class="num">${fmt(amt)}</td></tr>`)
   .concat([`<tr class="tot"><td>إجمالي الإيرادات</td><td></td><td class="num">${fmt(pl.rev)}</td></tr>`,
@@ -2017,7 +2093,7 @@ function repBS(){
  $("#repBody").innerHTML=`<div class="panel"><div class="bar"><h3 style="margin:0">الميزانية العمومية</h3><div class="sp"></div>
  <span class="badge ${bs.balanced?"ok":"warn"}">${bs.balanced?"متوازنة":"غير متوازنة"}</span>
  <span class="badge ${Math.abs(invValue()-accountBalance(S,da("inventory")).bal)<0.01?"ok":"warn"}">تقييم المخزون ${fmt(invValue())} · حساب المخزون ${fmt(accountBalance(S,da("inventory")).bal)}${Math.abs(invValue()-accountBalance(S,da("inventory")).bal)<0.01?" — مطابق":" — يوجد فرق"}</span>
- <button class="btn sec sm" onclick="exportBS()">تصدير CSV</button></div>
+ <button class="btn sec sm" onclick="exportBS()">تصدير Excel</button></div>
  ${tbl(["البند","المبلغ"],
   [`<tr class="tot"><td colspan="2">الأصول</td></tr>`]
   .concat(sec("أصول").map(x=>line(x,1)))
@@ -2035,6 +2111,127 @@ function exportBS(){const bs=balanceSheet(S);
  csvExport("الميزانية العمومية",["البند","المبلغ"],
   [["الأصول",bs.assets],["منها المخزون",invValue()],["الخصوم",bs.liab],["حقوق الملكية",bs.equity],
    ["أرباح الفترة",bs.profit],["إجمالي الخصوم والملكية والأرباح",bs.totalLE]]);}
+/* ----- statement of changes in equity + cash flow ----- */
+const _r2=x=>Math.round(x*100)/100;
+function equityStatement(state){
+ const eqAccs=state.accounts.filter(a=>a.type==="حقوق ملكية");
+ let opening=0,other=0;
+ for(const j of postedJournals(state))for(const l of j.lines){
+  if(!eqAccs.some(a=>a.id===l.account))continue;
+  const amt=(+l.credit||0)-(+l.debit||0);
+  if(String(j.ref||"").startsWith("افتتاحي"))opening+=amt;else other+=amt;
+ }
+ const bs=balanceSheet(state);
+ const components=eqAccs.map(a=>({code:a.code,name:a.name,amount:_r2(-accountBalance(state,a.id).bal)}))
+  .filter(x=>x.amount!==0);
+ return{opening:_r2(opening),other:_r2(other),profit:bs.profit,equity:bs.equity,
+  closing:_r2(bs.equity+bs.profit),components,
+  ties:Math.abs(opening+other+bs.profit-(bs.equity+bs.profit))<0.01};
+}
+function cashFlowStatement(state){
+ const cashIds=new Set([da("cash"),da("bank")].filter(Boolean));
+ const accOf=id=>state.accounts.find(a=>a.id===id)||{name:"—",type:"",code:""};
+ const classify=a=>{
+  if(a.type==="حقوق ملكية")return "financing";
+  if(/قرض|قروض|تمويل/.test(a.name||""))return "financing";
+  if(a.type==="أصول"&&((parseInt(a.code)||0)>=1200||/أصل ثابت|أصول ثابتة|معدات|أثاث|سيارات|مجمع إهلاك|إهلاك متراكم/.test(a.name||"")))
+   return "investing";
+  return "operating";};
+ const groups={operating:{},investing:{},financing:{}};
+ const totals={operating:0,investing:0,financing:0};
+ for(const j of postedJournals(state)){
+  if(!j.lines.some(l=>cashIds.has(l.account)))continue;
+  for(const l of j.lines){
+   if(cashIds.has(l.account))continue;
+   const contribution=(+l.credit||0)-(+l.debit||0); /* أثر السطر المقابل على النقدية */
+   if(!contribution)continue;
+   const a=accOf(l.account),g=classify(a);
+   groups[g][a.name]=(groups[g][a.name]||0)+contribution;
+   totals[g]+=contribution;
+  }
+ }
+ let ending=0;for(const id of cashIds)ending+=accountBalance(state,id).bal;
+ let cashDelta=0;for(const j of postedJournals(state))for(const l of j.lines)
+  if(cashIds.has(l.account))cashDelta+=(+l.debit||0)-(+l.credit||0);
+ const net=totals.operating+totals.investing+totals.financing;
+ const rows=g=>Object.entries(groups[g]).map(([name,amount])=>({name,amount:_r2(amount)}))
+  .filter(x=>x.amount!==0).sort((x,y)=>Math.abs(y.amount)-Math.abs(x.amount));
+ return{operating:rows("operating"),investing:rows("investing"),financing:rows("financing"),
+  totals:{operating:_r2(totals.operating),investing:_r2(totals.investing),financing:_r2(totals.financing)},
+  net:_r2(net),beginning:_r2(ending-net),ending:_r2(ending),
+  ties:Math.abs(net-cashDelta)<0.01};
+}
+function printReport(title,head,rows){
+ const w=window.open("","_blank");if(!w){alert("اسمح بالنوافذ المنبثقة للطباعة");return;}
+ w.document.write(`<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="utf-8">
+ <title>${esc(title)}</title><style>body{font-family:Tajawal,system-ui,sans-serif;padding:34px;color:#1c2733}
+ h1{font-size:20px;margin:0 0 4px}.sub{color:#5b6a77;margin-bottom:14px}
+ table{width:100%;border-collapse:collapse}th,td{border:1px solid #d5dde4;padding:8px;text-align:right}
+ th{background:#f0f4f7}td.n{text-align:left;direction:ltr}
+ tr.tot td{font-weight:700;background:#f7faf9}</style></head><body>
+ <h1>${esc(S.company.logoText||S.company.name)}</h1>
+ <div class="sub">${esc(title)} · حتى ${today()} · ${esc(cur())}</div>
+ <table><tr>${head.map(h=>`<th>${esc(h)}</th>`).join("")}</tr>
+ ${rows.map(r=>`<tr${r.tot?' class="tot"':""}>${r.cells.map(c=>
+   `<td class="${typeof c==="number"?"n":""}">${typeof c==="number"?fmt(c):esc(c)}</td>`).join("")}</tr>`).join("")}
+ </table><script>window.onload=()=>window.print()<\/script></body></html>`);
+ w.document.close();
+}
+function equityRows(){
+ const e=equityStatement(S);
+ return{data:e,rows:[
+  {cells:["رصيد حقوق الملكية الافتتاحي",e.opening]},
+  {cells:["حركات حقوق الملكية الأخرى (إضافات/تخفيضات رأس مال وإقفال وتوزيعات)",e.other]},
+  {cells:["صافي ربح (خسارة) الفترة الحالية",e.profit]},
+  {cells:["إجمالي حقوق الملكية في نهاية الفترة",e.closing],tot:true},
+  ...e.components.map(c=>({cells:[`منها: ${c.code} — ${c.name}`,c.amount]})),
+  {cells:["منها: أرباح الفترة الحالية غير المقفلة",e.profit]}]};
+}
+function repEquity(){
+ const{data:e,rows}=equityRows();
+ $("#repBody").innerHTML=`<div class="panel"><div class="bar">
+ <h3 style="margin:0">قائمة التغير في حقوق الملكية</h3><div class="sp"></div>
+ <span class="badge ${e.ties?"ok":"warn"}">${e.ties?"مطابقة للميزانية":"يوجد فرق"}</span>
+ <button class="btn sec sm" onclick="printReport('قائمة التغير في حقوق الملكية',['البند','المبلغ'],equityRows().rows)">طباعة</button>
+ <button class="btn sec sm" onclick="exportEquity()">تصدير Excel</button></div>
+ ${tbl(["البند","المبلغ"],rows.map(r=>`<tr${r.tot?' class="tot"':""}><td>${esc(r.cells[0])}</td>
+  <td class="num">${fmt(r.cells[1])}</td></tr>`))}
+ <div style="color:#5b6a77;font-size:13px;margin-top:8px">منذ بداية التشغيل حتى اليوم، ومطابقة لإجمالي حقوق الملكية وأرباح الفترة في الميزانية العمومية.</div>
+ </div>`;
+}
+function exportEquity(){
+ xlsxExport("قائمة التغير في حقوق الملكية",["البند","المبلغ"],equityRows().rows.map(r=>r.cells));
+}
+function cashFlowRows(){
+ const c=cashFlowStatement(S),rows=[];
+ const section=(title,items,total)=>{
+  rows.push({cells:[title,""],tot:true});
+  for(const x of items)rows.push({cells:[x.name,x.amount]});
+  if(!items.length)rows.push({cells:["لا توجد تدفقات",0]});
+  rows.push({cells:["صافي "+title,total],tot:true});};
+ section("التدفقات النقدية من الأنشطة التشغيلية",c.operating,c.totals.operating);
+ section("التدفقات النقدية من الأنشطة الاستثمارية",c.investing,c.totals.investing);
+ section("التدفقات النقدية من الأنشطة التمويلية",c.financing,c.totals.financing);
+ rows.push({cells:["صافي التغير في النقدية وما في حكمها",c.net],tot:true});
+ rows.push({cells:["النقدية وما في حكمها في بداية الفترة",c.beginning]});
+ rows.push({cells:["النقدية وما في حكمها في نهاية الفترة (صندوق + بنك)",c.ending],tot:true});
+ return{data:c,rows};
+}
+function repCashFlow(){
+ const{data:c,rows}=cashFlowRows();
+ $("#repBody").innerHTML=`<div class="panel"><div class="bar">
+ <h3 style="margin:0">قائمة التدفقات النقدية</h3><div class="sp"></div>
+ <span class="badge ${c.ties?"ok":"warn"}">${c.ties?"مطابقة لرصيد الصندوق والبنك":"يوجد فرق"}</span>
+ <button class="btn sec sm" onclick="printReport('قائمة التدفقات النقدية',['البند','المبلغ'],cashFlowRows().rows)">طباعة</button>
+ <button class="btn sec sm" onclick="exportCashFlow()">تصدير Excel</button></div>
+ ${tbl(["البند","المبلغ"],rows.map(r=>`<tr${r.tot?' class="tot"':""}><td>${esc(r.cells[0])}</td>
+  <td class="num">${r.cells[1]===""?"":fmt(r.cells[1])}</td></tr>`))}
+ <div style="color:#5b6a77;font-size:13px;margin-top:8px">بالطريقة المباشرة من القيود المرحّلة المؤثرة على الصندوق والبنك منذ بداية التشغيل: التشغيلية من الإيرادات والمصروفات والعملاء والموردين والمخزون، والاستثمارية من الأصول الثابتة (حسابات 12xx فأعلى)، والتمويلية من رأس المال والقروض.</div>
+ </div>`;
+}
+function exportCashFlow(){
+ xlsxExport("قائمة التدفقات النقدية",["البند","المبلغ"],cashFlowRows().rows.map(r=>r.cells));
+}
 function repPartner(){
  const opts=[...S.customers.map(c=>["sales",c]),...S.suppliers.map(c=>["purch",c])];
  if(!repParty&&opts.length)repParty=opts[0][0]+":"+opts[0][1].id;
@@ -2044,7 +2241,7 @@ function repPartner(){
  <select onchange="repParty=this.value;render()">
  ${opts.map(([k,p])=>`<option value="${k}:${p.id}" ${repParty===k+":"+p.id?"selected":""}>${k==="sales"?"عميل":"مورد"}: ${esc(p.name)}</option>`).join("")}
  </select><div class="sp"></div>
- <button class="btn sec sm" onclick="exportPartner()">تصدير CSV</button></div>
+ <button class="btn sec sm" onclick="exportPartner()">تصدير Excel</button></div>
  ${tbl(["التاريخ","المرجع","البيان","مدين","دائن","الرصيد"],
   rows.map(r=>`<tr><td>${r.date}</td><td>${esc(r.ref)}</td><td>${esc(r.desc)}</td>
   <td class="num">${fmt(r.debit)}</td><td class="num">${fmt(r.credit)}</td><td class="num">${fmt(r.balance)}</td></tr>`))}
@@ -2058,7 +2255,7 @@ function exportPartner(){
 function repAging(){
  const mk=kind=>{const a=aging(S,kind);
   return `<div class="panel"><div class="bar"><h3 style="margin:0">أعمار ${kind==="sales"?"الذمم المدينة (عملاء)":"الذمم الدائنة (موردون)"}</h3>
-  <div class="sp"></div><button class="btn sec sm" onclick="exportAging('${kind}')">تصدير CSV</button></div>
+  <div class="sp"></div><button class="btn sec sm" onclick="exportAging('${kind}')">تصدير Excel</button></div>
   ${tbl(["غير مستحقة","متأخر 1-30","31-60","61-90","أكثر من 90"],
    [`<tr>${Object.values(a.buckets).map(v=>`<td class="num">${fmt(v)}</td>`).join("")}</tr>`])}
   ${tbl(["الفاتورة",DOCMETA[kind].partyLabel,"الاستحقاق","أيام التأخير","المتبقي"],
@@ -2131,10 +2328,10 @@ function invProducts(){
   <h3 style="margin:0">المنتجات</h3>
   <input placeholder="بحث بالاسم أو الكود أو الباركود" oninput="filterRows(this.value)">
   <div class="sp"></div>
-  <button class="btn sec sm" onclick="exportProducts()">تصدير CSV</button>
+  <button class="btn sec sm" onclick="exportProducts()">تصدير Excel</button>
   <button class="btn sec sm" onclick="productTemplate()">قالب الاستيراد</button>
-  <button class="btn sec sm" onclick="document.getElementById('impProd').click()">استيراد CSV</button>
-  <input type="file" id="impProd" accept=".csv" style="display:none" onchange="importProducts(this)">
+  <button class="btn sec sm" onclick="document.getElementById('impProd').click()">استيراد Excel/CSV</button>
+  <input type="file" id="impProd" accept=".csv,.xlsx" style="display:none" onchange="importProducts(this)">
   ${bulkBar("items")}
   <button class="btn sm" onclick="editProduct()">+ منتج</button></div>
  ${tbl([chkHead("items"),"الكود","الباركود","المنتج","الفئة","الوحدة","وحدة الشراء","التكلفة","سعر البيع","الرصيد","القيمة","التتبع","الحالة"],
@@ -2208,15 +2405,57 @@ function parseCsv(txt){
  row.push(cell);if(row.some(x=>x.trim()!==""))rows.push(row);
  return rows;
 }
+async function readXlsxRows(file){
+ const buf=new Uint8Array(await file.arrayBuffer()),dv=new DataView(buf.buffer);
+ const entries={};let i=0;
+ while(i+30<=buf.length&&dv.getUint32(i,true)===0x04034b50){
+  const method=dv.getUint16(i+8,true),csize=dv.getUint32(i+18,true);
+  const nlen=dv.getUint16(i+26,true),elen=dv.getUint16(i+28,true);
+  const name=new TextDecoder().decode(buf.slice(i+30,i+30+nlen));
+  const data=buf.slice(i+30+nlen+elen,i+30+nlen+elen+csize);
+  entries[name]={method,data};i+=30+nlen+elen+csize;
+ }
+ const getText=async name=>{const e=entries[name];if(!e)return "";
+  let bytes=e.data;
+  if(e.method===8){const ds=new DecompressionStream("deflate-raw");
+   bytes=new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(ds)).arrayBuffer());}
+  return new TextDecoder().decode(bytes);};
+ const shared=[];
+ const ss=await getText("xl/sharedStrings.xml");
+ if(ss)for(const m of ss.matchAll(/<si>([\s\S]*?)<\/si>/g))
+  shared.push([...m[1].matchAll(/<t[^>]*>([\s\S]*?)<\/t>/g)].map(x=>x[1]).join(""));
+ const sheetName=Object.keys(entries).find(n=>/^xl\/worksheets\/sheet1\.xml$/.test(n))
+  ||Object.keys(entries).find(n=>/^xl\/worksheets\/.+\.xml$/.test(n));
+ const xml=await getText(sheetName||"");
+ const unx=t=>t.replace(/&lt;/g,"<").replace(/&gt;/g,">").replace(/&quot;/g,'"')
+  .replace(/&apos;/g,"'").replace(/&amp;/g,"&");
+ const rows=[];
+ for(const rm of xml.matchAll(/<row[^>]*>([\s\S]*?)<\/row>/g)){
+  const row=[];
+  for(const cm of rm[1].matchAll(/<c\s+r="([A-Z]+)\d+"([^>]*)>([\s\S]*?)<\/c>|<c\s+r="([A-Z]+)\d+"([^>]*)\/>/g)){
+   const letters=cm[1]||cm[4],attrs=cm[2]||cm[5]||"",inner=cm[3]||"";
+   let col=0;for(const ch of letters)col=col*26+(ch.charCodeAt(0)-64);col--;
+   let val="";
+   if(/t="inlineStr"/.test(attrs))val=[...inner.matchAll(/<t[^>]*>([\s\S]*?)<\/t>/g)].map(x=>unx(x[1])).join("");
+   else{const vm=inner.match(/<v>([\s\S]*?)<\/v>/);val=vm?unx(vm[1]):"";
+    if(/t="s"/.test(attrs))val=shared[+val]??"";}
+   row[col]=val;
+  }
+  for(let c=0;c<row.length;c++)if(row[c]===undefined)row[c]="";
+  if(row.some(x=>String(x).trim()!==""))rows.push(row);
+ }
+ return rows;
+}
 function importProducts(input){
  const f=input.files[0];if(!f)return;
- f.text().then(txt=>{
-  const rows=parseCsv(txt);if(rows.length<2){alert("الملف فارغ");return;}
+ const load=/\.xlsx$/i.test(f.name)?readXlsxRows(f):f.text().then(parseCsv);
+ load.then(rows=>{
+  if(rows.length<2){alert("الملف فارغ");return;}
   const head=rows[0].map(h=>h.trim());
   const idx=n=>head.indexOf(n);
   let added=0,updated=0;
   for(const r of rows.slice(1)){
-   const get=n=>{const k=idx(n);return k>=0?(r[k]||"").trim():"";};
+   const get=n=>{const k=idx(n);return k>=0?String(r[k]??"").trim():"";};
    const name=get("المنتج")||get("الاسم");if(!name)continue;
    const code=get("الكود"),barcode=get("الباركود");
    let i=S.items.find(x=>(code&&x.code===code)||(barcode&&x.barcode===barcode));
@@ -2230,7 +2469,7 @@ function importProducts(input){
    i.alert=i.minQty;
   }
   save();render();alert(`تم الاستيراد: ${added} جديد، ${updated} محدّث`);
- });
+ }).catch(()=>alert("تعذر قراءة الملف — تأكد أنه Excel ‏(.xlsx) أو CSV سليم"));
  input.value="";
 }
 /* ----- operations ----- */
@@ -2238,7 +2477,7 @@ function invOps(){
  $("#invBody").innerHTML=`<div class="panel"><div class="bar">
   <h3 style="margin:0">عمليات المخزون</h3><div class="sp"></div>
   ${bulkBar("stockOps")}
-  <button class="btn sec sm" onclick="exportMoves()">تصدير الحركات CSV</button>
+  <button class="btn sec sm" onclick="exportMoves()">تصدير الحركات Excel</button>
   ${Object.keys(OP_TYPES).map(t=>`<button class="btn ${t==="receipt"?"":"sec"} sm" onclick="editOp('${t}')">+ ${OP_TYPES[t]}</button>`).join("")}
  </div>
  ${tbl([chkHead("stockOps"),"الرقم","التاريخ","النوع","من","إلى","المرجع/الشريك","الأصناف","الحالة"],
@@ -2425,7 +2664,7 @@ function invReorder(){
  const sug=reorderSuggestions(S);
  $("#invBody").innerHTML=`<div class="panel"><div class="bar">
   <h3 style="margin:0">قواعد إعادة الطلب والمقترحات</h3><div class="sp"></div>
-  <button class="btn sec sm" onclick="exportReorder()">تصدير CSV</button>
+  <button class="btn sec sm" onclick="exportReorder()">تصدير Excel</button>
   <button class="btn sm" onclick="createPurchaseSuggestion()" ${sug.length?"":"disabled"}>إنشاء طلب عرض سعر</button></div>
  ${tbl(["المنتج","الرصيد","الحد الأدنى","الحد الأقصى","المقترح شراؤه","بوحدة الشراء","المورد المقترح"],
   sug.map(r=>{const i=itemOf(r.item);return `<tr><td>${esc(i.name)}</td>
@@ -2508,14 +2747,14 @@ function invReports(){
   <select onchange="S.invSettings.valuation=this.value;S.moduleSettings.inv.valuation=this.value;reconcileInventory();save();render()">
    <option value="average" ${S.invSettings.valuation==="average"?"selected":""}>متوسط التكلفة</option>
    <option value="fifo" ${S.invSettings.valuation==="fifo"?"selected":""}>FIFO</option></select>
-  <div class="sp"></div><button class="btn sec sm" onclick="exportValuation()">تصدير CSV</button></div>
+  <div class="sp"></div><button class="btn sec sm" onclick="exportValuation()">تصدير Excel</button></div>
  ${tbl(["المنتج","الكمية","تكلفة الوحدة","القيمة"],val.rows.map(r=>
   `<tr><td>${esc(itemOf(r.item).name)}</td><td class="num">${r.qty}</td>
    <td class="num">${fmt(r.unitCost)}</td><td class="num">${fmt(r.value)}</td></tr>`))}
  <div class="tot" style="margin-top:10px">الإجمالي: ${fmt(val.total)} ر.س · تكلفة المنصرف التراكمية: ${fmt(val.cogs)} ر.س</div>
  </div>
  <div class="panel"><div class="bar"><h3 style="margin:0">المخزون حسب الموقع</h3><div class="sp"></div>
-  <button class="btn sec sm" onclick="exportStockByLoc()">تصدير CSV</button></div>
+  <button class="btn sec sm" onclick="exportStockByLoc()">تصدير Excel</button></div>
  ${tbl(["المنتج","الموقع","الكمية"],byLoc.filter(r=>r.qty!==0).map(r=>
   `<tr><td>${esc(itemOf(r.item).name)}</td><td>${esc(locName(r.location))}</td><td class="num">${r.qty}</td></tr>`))}
  </div>
@@ -2600,7 +2839,7 @@ function purchOrders(){
  $("#purchBody").innerHTML=`<div class="panel"><div class="bar">
   <h3 style="margin:0">طلبات عروض الأسعار وأوامر الشراء</h3><div class="sp"></div>
   ${bulkBar("purchOrd")}
-  <button class="btn sec sm" onclick="exportPurchases()">تصدير CSV</button>
+  <button class="btn sec sm" onclick="exportPurchases()">تصدير Excel</button>
   <button class="btn sec sm" onclick="view='acc';accTab='bills';render()">فواتير الموردين</button>
   <button class="btn sm" onclick="editPO()">+ طلب عرض سعر</button></div>
  ${tbl([chkHead("purchOrd"),"الرقم","التاريخ","النوع","المورد","المتوقع","الإجمالي","الحالة"],
@@ -2790,7 +3029,7 @@ function billFromPO(id){
 function purchVendors(){
  $("#purchBody").innerHTML=`<div class="panel"><div class="bar"><h3 style="margin:0">الموردون</h3><div class="sp"></div>
  ${bulkBar("suppliers")}
- <button class="btn sec sm" onclick="exportVendors()">تصدير CSV</button>
+ <button class="btn sec sm" onclick="exportVendors()">تصدير Excel</button>
  <button class="btn sm" onclick="editVendor()">+ مورد</button></div>
  ${tbl([chkHead("suppliers"),"المورد","الجوال","الرقم الضريبي","شروط الدفع","مدة التوريد","أسعار مسجلة"],
   S.suppliers.map(v=>`<tr${rowOpen(`viewVendor('${v.id}')`)}><td>${delChk("suppliers",v.id)}</td><td>${esc(v.name)}</td><td>${esc(v.phone||"")}</td><td>${esc(v.vat||"")}</td>
@@ -2884,7 +3123,7 @@ function purchAnalysis(){
  const an=purchaseAnalysis(S),perf=vendorPerformance(S);
  $("#purchBody").innerHTML=`
  <div class="panel"><div class="bar"><h3 style="margin:0">تحليل المشتريات</h3><div class="sp"></div>
- <button class="btn sec sm" onclick="exportPurchAnalysis()">تصدير CSV</button></div>
+ <button class="btn sec sm" onclick="exportPurchAnalysis()">تصدير Excel</button></div>
  <h3>حسب المورد</h3>${tbl(["المورد","القيمة قبل الضريبة"],an.byVendor.map(r=>`<tr><td>${esc(vendorOf(r.key).name)}</td><td class="num">${fmt(r.value)}</td></tr>`))}
  <h3 style="margin-top:16px">حسب المنتج</h3>${tbl(["المنتج","القيمة قبل الضريبة"],an.byProduct.map(r=>`<tr><td>${esc(itemOf(r.key).name)}</td><td class="num">${fmt(r.value)}</td></tr>`))}
  <h3 style="margin-top:16px">حسب الشهر</h3>${tbl(["الشهر","القيمة قبل الضريبة"],an.byMonth.map(r=>`<tr><td>${esc(r.key)}</td><td class="num">${fmt(r.value)}</td></tr>`))}
@@ -2979,7 +3218,7 @@ function salesOrders(){
  $("#salesBody").innerHTML=`<div class="panel"><div class="bar">
   <h3 style="margin:0">عروض الأسعار وأوامر البيع</h3><div class="sp"></div>
   ${bulkBar("salesOrd")}
-  <button class="btn sec sm" onclick="exportSales()">تصدير CSV</button>
+  <button class="btn sec sm" onclick="exportSales()">تصدير Excel</button>
   <button class="btn sec sm" onclick="view='acc';accTab='invoices';render()">فواتير العملاء</button>
   <button class="btn sm" onclick="editSO()">+ عرض سعر</button></div>
  ${tbl([chkHead("salesOrd"),"الرقم","التاريخ","النوع","العميل","المندوب","الصلاحية/التسليم","الإجمالي","الحالة"],
@@ -3263,7 +3502,7 @@ function saveReturnSO(id){
 function salesCustomers(){
  $("#salesBody").innerHTML=`<div class="panel"><div class="bar"><h3 style="margin:0">العملاء</h3><div class="sp"></div>
  ${bulkBar("customers")}
- <button class="btn sec sm" onclick="exportCustomers()">تصدير CSV</button>
+ <button class="btn sec sm" onclick="exportCustomers()">تصدير Excel</button>
  <button class="btn sm" onclick="editCustomer()">+ عميل</button></div>
  ${tbl([chkHead("customers"),"العميل","الجوال","الرقم الضريبي","شروط الدفع","حد الائتمان","التعرض الحالي","المندوب","أسعار مسجلة"],
   S.customers.map(c=>{const chk=creditCheck(S,c.id);
@@ -3330,7 +3569,7 @@ function salesAnalysisView(){
    <div style="color:#7a8794;font-size:13px">${mg.marginPct}%</div></div>
  </div>
  <div class="panel"><div class="bar"><h3 style="margin:0">تحليل المبيعات</h3><div class="sp"></div>
- <button class="btn sec sm" onclick="exportSalesAnalysis()">تصدير CSV</button></div>
+ <button class="btn sec sm" onclick="exportSalesAnalysis()">تصدير Excel</button></div>
  <h3>حسب العميل</h3>${tbl(["العميل","القيمة قبل الضريبة"],an.byCustomer.map(r=>`<tr><td>${esc(customerOf(r.key).name)}</td><td class="num">${fmt(r.value)}</td></tr>`))}
  <h3 style="margin-top:16px">حسب المنتج</h3>${tbl(["المنتج","القيمة قبل الضريبة"],an.byProduct.map(r=>`<tr><td>${esc(itemOf(r.key).name)}</td><td class="num">${fmt(r.value)}</td></tr>`))}
  <h3 style="margin-top:16px">حسب مندوب المبيعات</h3>${tbl(["المندوب","القيمة قبل الضريبة"],an.bySalesperson.map(r=>`<tr><td>${esc(r.key)}</td><td class="num">${fmt(r.value)}</td></tr>`))}
@@ -3373,7 +3612,7 @@ function vDocs(kind){
  ${crudPanel(m.party)}
  <div class="panel"><div class="bar"><h3 style="margin:0">المستندات</h3><div class="sp"></div>
   ${bulkBar(kind)}
-  <button class="btn sec sm" onclick="exportDocs('${kind}')">تصدير CSV</button>
+  <button class="btn sec sm" onclick="exportDocs('${kind}')">تصدير Excel</button>
   <button class="btn sm" onclick="editDoc('${kind}')">+ مستند جديد</button></div>
  ${tbl([chkHead(kind),"الرقم","التاريخ","النوع",m.partyLabel,"الإجمالي","الحالة"],
   docs.slice().reverse().map(d=>{const t=calcDoc(d.lines,d.discount,d.vat);
@@ -3595,7 +3834,7 @@ function hrDash(){
 function hrEmployees(){
  $("#hrBody").innerHTML=`<div class="panel"><div class="bar"><h3 style="margin:0">الموظفون</h3><div class="sp"></div>
  ${bulkBar("employees")}
- <button class="btn sec sm" onclick="exportEmployees()">تصدير CSV</button>
+ <button class="btn sec sm" onclick="exportEmployees()">تصدير Excel</button>
  <button class="btn sec sm" onclick="editDepartment()">+ قسم</button>
  <button class="btn sm" onclick="editEmployee()">+ موظف</button></div>
  ${tbl([chkHead("employees"),"الموظف","الوظيفة","القسم","المدير","الأساسي","البدلات","الإقامة تنتهي","الحالة"],
@@ -3654,7 +3893,7 @@ function hrAttendance(){
  $("#hrBody").innerHTML=`<div class="panel"><div class="bar"><h3 style="margin:0">الحضور والانصراف</h3>
  <input type="month" value="${hrMonth}" onchange="hrMonth=this.value;render()"><div class="sp"></div>
  ${bulkBar("attendance")}
- <button class="btn sec sm" onclick="exportAttendance()">تصدير CSV</button>
+ <button class="btn sec sm" onclick="exportAttendance()">تصدير Excel</button>
  <button class="btn sm" onclick="editAttendance()">+ تسجيل يدوي</button></div>
  ${tbl([chkHead("attendance"),"التاريخ","الموظف","الحالة","دخول","خروج","ساعات"],
   rows.map(a=>{const ci=timeToMin(a.checkIn),co=timeToMin(a.checkOut);
@@ -3795,7 +4034,7 @@ function viewPayroll(id){
  <div class="tot" style="margin-top:12px">الصافي ${fmt(t.net)} ر.س · تكلفة الشركة ${fmt(t.employerCost)} ر.س</div>
  ${detailFoot(`${r.state==="draft"?`<button class="btn" onclick="postPayroll('${r.id}');viewPayroll('${r.id}')">ترحيل قيد</button>`:""}
   ${r.state==="posted"?`<button class="btn" onclick="payPayroll('${r.id}');viewPayroll('${r.id}')">دفع الرواتب</button>`:""}
-  <button class="btn sec" onclick="exportPayroll('${r.id}')">تصدير CSV</button>
+  <button class="btn sec" onclick="exportPayroll('${r.id}')">تصدير Excel</button>
   <button class="btn sec" onclick="exportWPS('${r.id}','csv')">ملف WPS CSV</button>
   <button class="btn sec" onclick="exportWPS('${r.id}','txt')">ملف WPS TXT</button>
   <button class="btn danger" onclick="delPayroll('${r.id}');if(!S.payrollRuns.find(x=>x.id==='${r.id}'))closeModal()">حذف</button>`)}`,true);
@@ -3874,10 +4113,10 @@ function hrReports(){
  const alerts=docExpiryAlerts(S,today(),Math.max(+ms("hr").docExpiryAlertDays||60,90));
  $("#hrBody").innerHTML=`
  <div class="panel"><div class="bar"><h3 style="margin:0">الموظفون حسب القسم</h3><div class="sp"></div>
- <button class="btn sec sm" onclick="exportHeadcount()">تصدير CSV</button></div>
+ <button class="btn sec sm" onclick="exportHeadcount()">تصدير Excel</button></div>
  ${tbl(["القسم","العدد"],headcountByDept(S).map(r=>`<tr><td>${esc(deptName(r.department))}</td><td class="num">${r.count}</td></tr>`))}</div>
  <div class="panel"><div class="bar"><h3 style="margin:0">ملخص مسيرات الرواتب</h3><div class="sp"></div>
- <button class="btn sec sm" onclick="exportPayrollSummary()">تصدير CSV</button></div>
+ <button class="btn sec sm" onclick="exportPayrollSummary()">تصدير Excel</button></div>
  ${tbl(["الشهر","إجمالي","تأمينات موظف","تأمينات شركة","صافي","تكلفة الشركة","الحالة"],
   S.payrollRuns.map(r=>{const t=payrollTotals(r.lines);
    return `<tr><td>${r.month}</td><td class="num">${fmt(t.gross)}</td><td class="num">${fmt(t.gosiEmp)}</td>
@@ -4639,7 +4878,7 @@ function exportWPS(id,format){ensureNewModules();const r=S.payrollRuns.find(x=>x
    ...rows.map(x=>x.join("|")),"TOTAL|"+v.rows.length+"|"+v.total.toFixed(2)];
   const a=document.createElement("a");a.href=URL.createObjectURL(new Blob(["\ufeff"+lines.join("\r\n")],{type:"text/plain;charset=utf-8"}));
   a.download="WPS-"+r.month+".txt";a.click();URL.revokeObjectURL(a.href);
- }else csvExport("WPS-"+r.month,head,rows);
+ }else downloadCsv("WPS-"+r.month,head,rows);
  r.wpsExportedAt=new Date().toISOString();save();render();
  alert("تم إنشاء ملف حماية الأجور: "+v.rows.length+" موظف، الإجمالي "+fmt(v.total)+" ر.س. راجع قالب بنكك قبل الرفع، فبعض البنوك تطلب ترتيب أعمدة خاصًا بها.");}
 
@@ -4799,7 +5038,7 @@ function posPrintReceipt(o){const w=window.open("","_blank");if(!w)return;const 
  <script>window.onload=()=>window.print()<\/script></body></html>`);w.document.close();}
 function posOrdersView(){const sess=openPosSession();
  $("#posBody").innerHTML=`<div class="panel"><div class="bar"><h3 style="margin:0">طلبات نقطة البيع</h3><div class="sp"></div>
- ${bulkBar("posOrders")}<button class="btn sec sm" onclick="exportPosOrders()">تصدير CSV</button></div>
+ ${bulkBar("posOrders")}<button class="btn sec sm" onclick="exportPosOrders()">تصدير Excel</button></div>
  ${tbl([chkHead("posOrders"),"الرقم","التاريخ","النوع","الجلسة","الإجمالي","نقدي","شبكة","المستخدم","الحالة"],
   S.posOrders.slice().reverse().map(o=>`<tr${rowOpen(`viewPosOrder('${o.id}')`)}><td>${delChk("posOrders",o.id)}</td><td>${esc(o.no)}</td><td>${o.date}</td>
   <td>${o.kind==="return"?'<span class="badge warn">مرتجع</span>':'<span class="badge ok">بيع</span>'}</td>
@@ -4867,7 +5106,7 @@ function posReports(){const byProduct={},byDay={};
  <div class="card"><div class="t">نقدي</div><div class="v num">${fmt(cash)}</div></div>
  <div class="card"><div class="t">شبكة/بطاقة</div><div class="v num">${fmt(card)}</div></div></div>
  <div class="panel"><div class="bar"><h3 style="margin:0">المبيعات حسب المنتج</h3><div class="sp"></div>
- <button class="btn sec sm" onclick="exportPosReport()">تصدير CSV</button></div>
+ <button class="btn sec sm" onclick="exportPosReport()">تصدير Excel</button></div>
  ${tbl(["المنتج","الكمية","القيمة قبل الضريبة"],Object.entries(byProduct).map(([id,r])=>
   `<tr><td>${esc(itemOf(id).name)}</td><td class="num">${r.qty}</td><td class="num">${fmt(r.amount)}</td></tr>`))}</div>
  <div class="panel"><h3>المبيعات اليومية</h3>
@@ -5068,7 +5307,7 @@ function mfgReports(){const done=S.manufacturingOrders.filter(m=>m.state==="done
  <div class="card"><div class="t">إجمالي تكلفة الإنتاج المنتهي</div><div class="v num">${fmt(done.reduce((t,m)=>t+manufacturingCost(m).total,0))} <small>${cur()}</small></div></div>
  <div class="card"><div class="t">رصيد WIP</div><div class="v num">${fmt(accountBalance(S,da("wip")||"a20").bal)}</div></div></div>
  <div class="panel"><div class="bar"><h3 style="margin:0">الإنتاج حسب المنتج</h3><div class="sp"></div>
- <button class="btn sec sm" onclick="exportMfgReport()">تصدير CSV</button></div>
+ <button class="btn sec sm" onclick="exportMfgReport()">تصدير Excel</button></div>
  ${tbl(["المنتج","كمية منتجة","تكلفة إجمالية","متوسط تكلفة الوحدة"],Object.entries(byProduct).map(([id,r])=>
   `<tr><td>${esc(itemOf(id).name)}</td><td class="num">${r.qty}</td><td class="num">${fmt(r.cost)}</td>
   <td class="num">${r.qty?fmt(r.cost/r.qty):"—"}</td></tr>`))}</div>
