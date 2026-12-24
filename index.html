@@ -88,8 +88,31 @@ const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&
 const fmt=n=>(Math.round((+n||0)*100)/100).toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2});
 const today=()=>new Date().toISOString().slice(0,10);
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+
+function defaultModuleSettings(){return{
+ acc:{taxRate:15,paymentTermsDays:30,analyticEnabled:true,allowDeletePosted:false,defaultJournal:"عام",
+  accounts:{cash:"a1",bank:"a2",receivable:"a3",payable:"a5",revenue:"a8",expense:"a10",vat:"a6",
+   inventory:"a4",cogs:"a9",grni:"a12",scrap:"a13",advances:"a14"}},
+ inv:{valuation:"average",expiryAlertDays:30,lowStockAlert:true,reorderEnabled:true,trackingEnabled:true,
+  negativeStock:"warn",defaultLocation:"loc1",barcodeEnabled:true},
+ sales:{quotationValidityDays:30,deliveryLeadDays:0,invoicingPolicy:"delivered",creditWarning:"warn",
+  defaultSalesperson:"",paymentTermsDays:30,maxDiscountPct:0},
+ purch:{rfqValidityDays:30,leadTimeDays:3,approvalThreshold:0,threeWayMatch:true,priceTolerancePct:0,
+  paymentTermsDays:30},
+ hr:{docExpiryAlertDays:60,lateGraceMinutes:0,workEnd:"16:00",weekend:"الجمعة والسبت"}};}
+function mergeSettings(base,over){const out=JSON.parse(JSON.stringify(base));
+ for(const k in (over||{})){if(over[k]&&typeof over[k]==="object"&&!Array.isArray(over[k])
+   &&out[k]&&typeof out[k]==="object")out[k]=mergeSettings(out[k],over[k]);else out[k]=over[k];}
+ return out;}
+function ms(m){const d=defaultModuleSettings()[m]||{};
+ return mergeSettings(d,((typeof S!=="undefined"&&S&&S.moduleSettings)||{})[m]||{});}
+function taxRate(){const r=+ms("acc").taxRate;return isNaN(r)?15:r;}
+function da(key){return ms("acc").accounts[key];}
+function addDays(dateStr,days){const d=new Date((dateStr||today())+"T00:00:00");
+ d.setDate(d.getDate()+(+days||0));return d.toISOString().slice(0,10);}
 function seed(){const d=today();return{
  company:{name:"اسم المنشأة",vat:"",phone:"",logoText:""},
+ moduleSettings:defaultModuleSettings(),
  generalSettings:{currency:"ر.س",timezone:"Asia/Riyadh",dateFormat:"yyyy-mm-dd",fiscalYearStart:1,invoicePrefix:"INV",invoiceTerms:"",defaultWarehouse:"w1",language:"ar"},
  accounts:[
   {id:"a1",code:"1101",name:"الصندوق",type:"أصول"},{id:"a2",code:"1102",name:"البنك",type:"أصول"},
@@ -210,6 +233,8 @@ function poLineStatus(state,po,line){
   toBill:Math.round((received-billed)*1000)/1000};}
 function threeWayMatch(state,po){
  const warnings=[],rows=[];
+ const pcfg=(state.moduleSettings||{}).purch||{};
+ if(pcfg.threeWayMatch===false)return{rows,warnings,ok:true,disabled:true};
  for(const l of po.lines){const st=poLineStatus(state,po,l);
   const item=(state.items||[]).find(i=>i.id===l.item)||{};
   let billPrice=null;
@@ -219,7 +244,7 @@ function threeWayMatch(state,po){
   rows.push(row);
   if(st.received>st.ordered+0.0001)warnings.push(item.name+": المستلم أكبر من المطلوب");
   if(st.billed>st.received+0.0001)warnings.push(item.name+": المفوتر أكبر من المستلم");
-  if(billPrice!==null&&Math.abs(billPrice-(+l.price||0))>0.005)
+  if(billPrice!==null&&Math.abs(billPrice-(+l.price||0))>Math.max(0.005,Math.abs(+l.price||0)*(+pcfg.priceTolerancePct||0)/100))
    warnings.push(item.name+": سعر الفاتورة "+billPrice+" يختلف عن سعر الأمر "+(+l.price||0));}
  return{rows,warnings,ok:!warnings.length};}
 function purchaseAnalysis(state){
@@ -305,6 +330,7 @@ function valuation(state,method){
  }
  return{method,total:r2(total),cogs:r2(cogs),rows};}
 function reorderSuggestions(state){const rows=[];
+ if(state.moduleSettings&&state.moduleSettings.inv&&state.moduleSettings.inv.reorderEnabled===false)return rows;
  for(const i of state.items){
   const min=+i.minQty||+i.alert||0,max=+i.maxQty||0,stock=stockOf(state,i.id);
   if(min>0&&stock<=min){
@@ -536,7 +562,7 @@ function attendanceSummary(state,empId,month){
   if(a.employee!==empId||(a.date||"").slice(0,7)!==month)continue;
   if(a.status==="غائب"){absent++;continue;}
   days++;const ci=timeToMin(a.checkIn),co=timeToMin(a.checkOut);
-  if(ci!==null&&start!==null&&ci>start)lateMin+=ci-start;
+  if(ci!==null&&start!==null&&ci>start+(+cfg.lateGraceMinutes||0))lateMin+=ci-start-(+cfg.lateGraceMinutes||0);
   if(ci!==null&&co!==null&&co>ci){const h=(co-ci)/60;hours+=h;if(h>std)overtime+=h-std;}}
  return{days,absent,hours:hrRound(hours),lateMin,overtimeHours:hrRound(overtime)};}
 function loanDeductedBefore(state,loanId,month,excludeRunId){let t=0;
@@ -590,7 +616,7 @@ function payrollJournalLines(lines){
   {account:"a16",debit:0,credit:hrRound(t.gosiEmp+t.gosiEmployer)},
   {account:"a17",debit:0,credit:t.loanDeduction}];
  return rows.filter(r=>r.debit>0.004||r.credit>0.004);}
-function expiryAlerts(state,asOf,days){
+function docExpiryAlerts(state,asOf,days){
  const rows=[],fields=[["iqamaExpiry","إقامة"],["passportExpiry","جواز سفر"],["healthExpiry","شهادة صحية"]];
  for(const e of (state.employees||[]))for(const [f,label] of fields){
   if(!e[f])continue;const left=dateDiffDays(asOf,e[f]);
@@ -631,6 +657,10 @@ function resetState(state,mode,seedFn){
   for(const k of TX_KEYS)out[k]=[];
   out.lockDate="";}
  out.generalSettings=state.generalSettings||out.generalSettings;
+ out.moduleSettings=state.moduleSettings||out.moduleSettings;
+ out.invSettings=state.invSettings||out.invSettings;
+ out.hrSettings=state.hrSettings||out.hrSettings;
+ out.journalSettings=state.journalSettings||out.journalSettings;
  out.auditLog=[{id:"reset-"+Date.now().toString(36),at:new Date().toISOString(),user:"admin",
   action:"تصفير النظام",mode:mode==="transactions"?"حذف المعاملات مع الاحتفاظ بالبيانات الأساسية":
    mode==="factoryDemo"?"إعادة ضبط المصنع — بيانات تجريبية":"إعادة ضبط المصنع — فارغ",
@@ -680,7 +710,7 @@ function ensureOrderOp(kind,d){
   if(kind==="purch")line.poLineId=l.id;else line.soLineId=l.id;
   lines.push(line);}
  if(!lines.length)return null;
- const loc=((S.locations||[])[0]||{}).id||"";
+ const loc=defaultLocId();
  const op={id:uid(),no:nextOpNo(),type:kind==="purch"?"receipt":"delivery",
   date:kind==="purch"?(d.expectedDate||today()):(d.deliveryDate||today()),
   state:"draft",fromLoc:kind==="purch"?"supplier":loc,
@@ -777,6 +807,12 @@ function migrate(){
  if(!S.employeeLoans)S.employeeLoans=[];
  if(!S.payrollRuns)S.payrollRuns=[];
  if(!S.journalSettings)S.journalSettings={allowDeletePosted:false};
+ S.moduleSettings=mergeSettings(defaultModuleSettings(),S.moduleSettings||{});
+ if(S.invSettings&&S.invSettings.valuation)S.moduleSettings.inv.valuation=S.invSettings.valuation;
+ S.moduleSettings.acc.allowDeletePosted=!!S.journalSettings.allowDeletePosted;
+ if(S.hrSettings){S.hrSettings.lateGraceMinutes=+S.moduleSettings.hr.lateGraceMinutes||0;}
+ if(!S.locations.some(l=>l.id===S.moduleSettings.inv.defaultLocation))
+  S.moduleSettings.inv.defaultLocation=(S.locations[0]||{}).id||"";
  if(!S.auditLog)S.auditLog=[];
  if(!S.company)S.company={name:"اسم المنشأة",vat:"",phone:""};
  if(S.company.logoText===undefined)S.company.logoText="";
@@ -863,7 +899,7 @@ function vDash(){
  const salesTotal=S.sales.filter(d=>d.kind==="فاتورة"&&!d.downPayment).reduce((t,d)=>t+calcDoc(d.lines,d.discount,d.vat).total,0);
  const purchTotal=S.purch.filter(d=>d.kind==="فاتورة").reduce((t,d)=>t+calcDoc(d.lines,d.discount,d.vat).total,0);
  const low=S.items.filter(i=>stockOf(S,i.id)<=(+i.minQty||+i.alert||0));
- const cash=accountBalance(S,"a1").bal+accountBalance(S,"a2").bal;
+ const cash=accountBalance(S,da("cash")).bal+accountBalance(S,da("bank")).bal;
  $("#main").innerHTML=`<h2>الرئيسية <span class="badge">${fmtDate(today())}</span></h2>
  <div class="cards">
   <div class="card"><div class="t">المبيعات</div><div class="v num">${fmt(salesTotal)} <small>${cur()}</small></div></div>
@@ -1174,7 +1210,7 @@ function journalCard(title,journal,docsKind){
   const due=docs.filter(d=>d.posted).reduce((t,d)=>t+Math.max(docOutstanding(S,docsKind,d),0),0);
   bal=fmt(due);extra=docsKind==="sales"?"مستحق من العملاء":"مستحق للموردين";
  }else{
-  const accId=journal==="بنك"?"a2":"a1";
+  const accId=journal==="بنك"?da("bank"):da("cash");
   bal=fmt(accountBalance(S,accId).bal);extra="الرصيد الحالي";
   review=S.journals.filter(j=>j.journal===journal&&j.state==="draft").length;
  }
@@ -1269,14 +1305,14 @@ function savePayment(kind){
  }
  const v=validateAllocations(S,kind,partyId,amount,allocations);
  if(!v.ok){alert(v.error);return;}
- const method=$("#p_method").value,accId=method==="bank"?"a2":"a1";
+ const method=$("#p_method").value,accId=method==="bank"?da("bank"):da("cash");
  const no="PAY-"+(S.payments.length+1).toString().padStart(4,"0");
  const pay={id:uid(),no,date,partyKind:kind==="sales"?"customer":"supplier",party:partyId,
   amount,method,ref:$("#p_ref").value.trim(),memo:$("#p_memo").value.trim(),allocations};
  S.payments.push(pay);
  const lines=kind==="sales"
-  ?[{account:accId,debit:amount,credit:0},{account:"a3",debit:0,credit:amount}]
-  :[{account:"a5",debit:amount,credit:0},{account:accId,debit:0,credit:amount}];
+  ?[{account:accId,debit:amount,credit:0},{account:da("receivable"),debit:0,credit:amount}]
+  :[{account:da("payable"),debit:amount,credit:0},{account:accId,debit:0,credit:amount}];
  S.journals.push({id:uid(),date,ref:no,journal:method==="bank"?"بنك":"صندوق",state:"posted",
   partner:partyId,desc:(kind==="sales"?"دفعة من ":"دفعة إلى ")+partyName(kind,partyId),lines});
  save();closeModal();accTab="payments";render();
@@ -1397,7 +1433,7 @@ function editJournal(id){
  openModal(`<h3>${id?"تعديل قيد مسودة":"قيد يومية جديد"}</h3>
  <div class="grid2">
   <div class="f"><label>التاريخ</label><input id="j_date" type="date" value="${j?j.date:today()}"></div>
-  <div class="f"><label>الدفتر</label><select id="j_journal">${JOURNALS.map(x=>`<option ${j&&j.journal===x?"selected":""}>${x}</option>`).join("")}</select></div>
+  <div class="f"><label>الدفتر</label><select id="j_journal">${JOURNALS.map(x=>`<option ${(j?j.journal:ms("acc").defaultJournal)===x?"selected":""}>${x}</option>`).join("")}</select></div>
   <div class="f"><label>المرجع</label><input id="j_ref" value="${esc(j?j.ref||"":"")}"></div>
   <div class="f"><label>الشريك (اختياري)</label><select id="j_partner"><option value="">—</option>
    <optgroup label="عملاء">${S.customers.map(c=>`<option value="${c.id}" ${j&&j.partner===c.id?"selected":""}>${esc(c.name)}</option>`).join("")}</optgroup>
@@ -1407,7 +1443,7 @@ function editJournal(id){
  <div class="f"><label>البيان</label><input id="j_desc" value="${esc(j?j.desc:"")}"></div>
  <div id="j_lines"></div>
  <div class="bar"><button class="btn sec sm" onclick="jLines.push({account:S.accounts[0].id,debit:0,credit:0,analytic:'',taxRate:0});drawJLines()">+ سطر</button>
- <button class="btn sec sm" onclick="addVatLine()">+ سطر ضريبة 15%</button>
+ <button class="btn sec sm" onclick="addVatLine()">+ سطر ضريبة ${taxRate()}%</button>
  <div class="sp"></div><span id="j_tot" class="tot"></span></div>
  <div class="foot"><button class="btn sec" onclick="saveJournal('draft')">حفظ مسودة</button>
  <button class="btn" onclick="saveJournal('posted')">حفظ وترحيل</button>
@@ -1416,14 +1452,15 @@ function editJournal(id){
 }
 function addVatLine(){
  const base=jLines.reduce((t,l)=>t+Math.abs((+l.debit||0)-(+l.credit||0)),0);
- jLines.push({account:"a6",debit:0,credit:Math.round(base*0.15*100)/100,analytic:"",taxRate:15});
+ jLines.push({account:da("vat"),debit:0,credit:Math.round(base*taxRate()/100*100)/100,analytic:"",taxRate:taxRate()});
  drawJLines();
 }
 function drawJLines(){
- $("#j_lines").innerHTML=tbl(["الحساب","تحليلي","ضريبة %","مدين","دائن",""],jLines.map((l,i)=>`<tr>
+ const anOn=ms("acc").analyticEnabled!==false;
+ $("#j_lines").innerHTML=tbl(anOn?["الحساب","تحليلي","ضريبة %","مدين","دائن",""]:["الحساب","ضريبة %","مدين","دائن",""],jLines.map((l,i)=>`<tr>
   <td><select onchange="jLines[${i}].account=this.value">${S.accounts.map(a=>`<option value="${a.id}" ${l.account===a.id?"selected":""}>${esc(a.code)} — ${esc(a.name)}</option>`).join("")}</select></td>
-  <td><select onchange="jLines[${i}].analytic=this.value"><option value="">—</option>
-   ${S.analytic.map(a=>`<option value="${a.id}" ${l.analytic===a.id?"selected":""}>${esc(a.name)}</option>`).join("")}</select></td>
+  ${anOn?`<td><select onchange="jLines[${i}].analytic=this.value"><option value="">—</option>
+   ${S.analytic.map(a=>`<option value="${a.id}" ${l.analytic===a.id?"selected":""}>${esc(a.name)}</option>`).join("")}</select></td>`:""}
   <td><input type="number" style="width:75px" value="${l.taxRate||""}" oninput="jLines[${i}].taxRate=parseFloat(this.value)||0"></td>
   <td><input type="number" style="width:125px" value="${l.debit||""}" oninput="jLines[${i}].debit=parseFloat(this.value)||0;jTot()"></td>
   <td><input type="number" style="width:125px" value="${l.credit||""}" oninput="jLines[${i}].credit=parseFloat(this.value)||0;jTot()"></td>
@@ -1480,7 +1517,7 @@ function saveBankTx(){
  const date=$("#b_date").value||today();if(lockGuard(date))return;
  const amount=parseFloat($("#b_amount").value)||0;
  if(amount<=0){alert("أدخل مبلغًا صحيحًا");return;}
- const journal=$("#b_journal").value,accId=journal==="بنك"?"a2":"a1",other=$("#b_acc").value;
+ const journal=$("#b_journal").value,accId=journal==="بنك"?da("bank"):da("cash"),other=$("#b_acc").value;
  const lines=$("#b_type").value==="in"
   ?[{account:accId,debit:amount,credit:0},{account:other,debit:0,credit:amount}]
   :[{account:other,debit:amount,credit:0},{account:accId,debit:0,credit:amount}];
@@ -1544,7 +1581,7 @@ function editAnalytic(){
 }
 function accTax(){
  const v=vatReport(S);
- $("#accBody").innerHTML=`<div class="panel"><div class="bar"><h3 style="margin:0">تقرير ضريبة القيمة المضافة 15%</h3><div class="sp"></div>
+ $("#accBody").innerHTML=`<div class="panel"><div class="bar"><h3 style="margin:0">تقرير ضريبة القيمة المضافة ${taxRate()}%</h3><div class="sp"></div>
  <button class="btn sec sm" onclick="exportVat()">تصدير CSV</button></div>
  ${tbl(["البند","الوعاء","الضريبة"],[
   `<tr><td>مبيعات خاضعة (ضريبة مخرجات)</td><td class="num">${fmt(v.outputBase)}</td><td class="num">${fmt(v.output)}</td></tr>`,
@@ -1685,7 +1722,7 @@ const OP_TYPES={receipt:"استلام",delivery:"تسليم",transfer:"تحوي�
 const OP_STATE={draft:"مسودة",confirmed:"مؤكدة",done:"منتهية",cancelled:"ملغاة"};
 const VLOC={supplier:"المورد",customer:"العميل",scrap:"الإتلاف",adjustment:"تسوية الجرد",opening:"رصيد افتتاحي"};
 const locName=id=>VLOC[id]||((S.locations||[]).find(l=>l.id===id)||{}).name||"—";
-const defaultLocId=()=>((S.locations||[])[0]||{}).id||"";
+const defaultLocId=()=>{const id=ms("inv").defaultLocation;return (S.locations||[]).some(l=>l.id===id)?id:((S.locations||[])[0]||{}).id||"";};
 const opBadge=st=>`<span class="badge ${st==="done"?"ok":st==="confirmed"?"warn":""}">${OP_STATE[st]||st}</span>`;
 function vInv(){
  const tabs=[["dash","لوحة المخزون"],["products","المنتجات"],["ops","العمليات"],["count","الجرد"],
@@ -1698,8 +1735,8 @@ function vInv(){
 }
 function invDash(){
  const val=valuation(S,S.invSettings.valuation);
- const low=S.items.filter(i=>stockOf(S,i.id)<=(+i.minQty||+i.alert||0));
- const exp=expiryAlerts(S);
+ const low=ms("inv").lowStockAlert===false?[]:S.items.filter(i=>stockOf(S,i.id)<=(+i.minQty||+i.alert||0));
+ const exp=expiryAlerts(S,today(),+ms("inv").expiryAlertDays||30);
  const card=(type)=>{const ops=S.stockOps.filter(o=>o.type===type);
   const pend=ops.filter(o=>o.state==="draft"||o.state==="confirmed").length;
   return `<div class="card"><div class="t">${OP_TYPES[type]}</div><div class="v num">${ops.length}</div>
@@ -1712,12 +1749,12 @@ function invDash(){
   <div class="card"><div class="t">قيمة المخزون (${S.invSettings.valuation==="fifo"?"FIFO":"متوسط التكلفة"})</div>
    <div class="v num">${fmt(val.total)} <small>${cur()}</small></div></div>
   <div class="card"><div class="t">أصناف منخفضة</div><div class="v num">${low.length}</div></div>
-  <div class="card"><div class="t">تنبيهات صلاحية (30 يوم)</div><div class="v num">${exp.length}</div></div>
+  <div class="card"><div class="t">تنبيهات صلاحية (${+ms("inv").expiryAlertDays||30} يوم)</div><div class="v num">${exp.length}</div></div>
   <div class="card"><div class="t">إتلاف</div><div class="v num">${S.stockOps.filter(o=>o.type==="scrap").length}</div>
    <button class="btn sec sm" onclick="editOp('scrap')">+ إتلاف</button></div>
  </div>
  <div class="panel"><h3>إعدادات المخزون</h3><div class="grid2">
-  <div class="f"><label>طريقة التقييم</label><select onchange="S.invSettings.valuation=this.value;reconcileInventory();save();render()">
+  <div class="f"><label>طريقة التقييم</label><select onchange="S.invSettings.valuation=this.value;S.moduleSettings.inv.valuation=this.value;reconcileInventory();save();render()">
    <option value="average" ${S.invSettings.valuation==="average"?"selected":""}>متوسط التكلفة</option>
    <option value="fifo" ${S.invSettings.valuation==="fifo"?"selected":""}>FIFO — الوارد أولًا يصرف أولًا</option></select></div>
   <div class="f"><label>قيد محاسبي تلقائي لعمليات المخزون اليدوية</label>
@@ -1956,14 +1993,14 @@ function accountingEntryForOp(o){
  const val=o.lines.reduce((t,l)=>t+opBaseQty(l)*(+l.cost||0),0);
  if(val<=0)return;
  const r=x=>Math.round(x*100)/100;let lines=null;
- if(o.type==="receipt")lines=[{account:"a4",debit:r(val),credit:0},{account:"a12",debit:0,credit:r(val)}];
- else if(o.type==="delivery")lines=[{account:"a9",debit:r(val),credit:0},{account:"a4",debit:0,credit:r(val)}];
- else if(o.type==="scrap")lines=[{account:"a13",debit:r(val),credit:0},{account:"a4",debit:0,credit:r(val)}];
+ if(o.type==="receipt")lines=[{account:da("inventory"),debit:r(val),credit:0},{account:da("grni"),debit:0,credit:r(val)}];
+ else if(o.type==="delivery")lines=[{account:da("cogs"),debit:r(val),credit:0},{account:da("inventory"),debit:0,credit:r(val)}];
+ else if(o.type==="scrap")lines=[{account:da("scrap"),debit:r(val),credit:0},{account:da("inventory"),debit:0,credit:r(val)}];
  else if(o.type==="adjustment"){
   const net=o.lines.reduce((t,l)=>t+(l.dir==="out"?-1:1)*opBaseQty(l)*(+l.cost||0),0);
   if(!net)return;
-  lines=net>0?[{account:"a4",debit:r(net),credit:0},{account:"a13",debit:0,credit:r(net)}]
-              :[{account:"a13",debit:r(-net),credit:0},{account:"a4",debit:0,credit:r(-net)}];
+  lines=net>0?[{account:da("inventory"),debit:r(net),credit:0},{account:da("scrap"),debit:0,credit:r(net)}]
+              :[{account:da("scrap"),debit:r(-net),credit:0},{account:da("inventory"),debit:0,credit:r(-net)}];
  }
  if(lines)S.journals.push({id:uid(),date:o.date,ref:o.no,journal:"عام",state:"posted",partner:"",
   desc:"قيد مخزون "+OP_TYPES[o.type]+" "+o.no,lines});
@@ -1974,12 +2011,13 @@ function validateOp(id){
  if(lockGuard(o.date))return;
  for(const l of o.lines){
   const it=itemOf(l.item);
-  if(it.tracking&&it.tracking!=="بدون"&&!l.lot){
+  if(ms("inv").trackingEnabled!==false&&it.tracking&&it.tracking!=="بدون"&&!l.lot){
    if(!confirm(`الصنف ${it.name} يتطلب ${it.tracking} — الاعتماد بدونه؟`))return;}
   const outLoc=o.type==="adjustment"?(l.dir==="out"?o.fromLoc:null)
    :(isInternalLoc(S,o.fromLoc)?o.fromLoc:null);
   if(outLoc&&stockOf(S,l.item,outLoc)<opBaseQty(l)){
-   if(!confirm(`رصيد ${it.name} في ${locName(outLoc)} غير كافٍ — الاعتماد رغم ذلك؟`))return;}
+   if(ms("inv").negativeStock==="block"){alert(`رصيد ${it.name} في ${locName(outLoc)} غير كافٍ — المخزون السالب ممنوع من الإعدادات`);return;}
+   if(ms("inv").negativeStock!=="allow"&&!confirm(`رصيد ${it.name} في ${locName(outLoc)} غير كافٍ — الاعتماد رغم ذلك؟`))return;}
  }
  o.state="done";applyOpToLedger(o);accountingEntryForOp(o);
  if(o.poId){const po=S.purch.find(x=>x.id===o.poId);
@@ -2053,11 +2091,11 @@ function createPurchaseSuggestion(){
   if(n>best){best=n;vendor=v;}}
  const d={id:uid(),no:"RFQ-"+(S.purch.filter(x=>x.kind==="طلب عرض سعر").length+1).toString().padStart(4,"0"),
   kind:"طلب عرض سعر",state:"draft",date:today(),party:vendor.id,pay:"آجل",
-  discount:0,vat:15,posted:false,lines:[]};
+  discount:0,vat:taxRate(),posted:false,lines:[]};
  for(const r of sug){const l=poLineFromItem(vendor.id,r.item);
   l.qty=l.unitKind==="purchase"?r.purchaseQty:r.suggestedQty;d.lines.push(l);}
  d.expectedDate=d.lines.map(l=>l.expectedDate).sort().slice(-1)[0]||today();
- const due=new Date();due.setDate(due.getDate()+(+vendor.paymentTermsDays||30));
+ const due=new Date();due.setDate(due.getDate()+(+vendor.paymentTermsDays||+ms("purch").paymentTermsDays||30));
  d.dueDate=due.toISOString().slice(0,10);
  S.purch.push(d);save();alert("تم إنشاء طلب عرض السعر "+d.no+" في المشتريات");
 }
@@ -2107,7 +2145,7 @@ function invReports(){
  const exp=expiryAlerts(S),low=S.items.filter(i=>stockOf(S,i.id)<=(+i.minQty||+i.alert||0));
  $("#invBody").innerHTML=`
  <div class="panel"><div class="bar"><h3 style="margin:0">تقييم المخزون — ${S.invSettings.valuation==="fifo"?"FIFO":"متوسط التكلفة"}</h3>
-  <select onchange="S.invSettings.valuation=this.value;save();render()">
+  <select onchange="S.invSettings.valuation=this.value;S.moduleSettings.inv.valuation=this.value;reconcileInventory();save();render()">
    <option value="average" ${S.invSettings.valuation==="average"?"selected":""}>متوسط التكلفة</option>
    <option value="fifo" ${S.invSettings.valuation==="fifo"?"selected":""}>FIFO</option></select>
   <div class="sp"></div><button class="btn sec sm" onclick="exportValuation()">تصدير CSV</button></div>
@@ -2236,8 +2274,8 @@ function poLineFromItem(vendorId,itemId){
  const unitKind=vp!==null&&(+i.purchaseFactor||1)>1?"purchase":"base";
  const price=vp!==null?vp:(+i.cost||0)*(unitKind==="purchase"?(+i.purchaseFactor||1):1);
  const lead=(vendorOf(vendorId).pricelist||[]).find(r=>r.item===itemId);
- const dt=new Date();dt.setDate(dt.getDate()+((lead&&lead.leadTimeDays!==undefined)?+lead.leadTimeDays:(+vendorOf(vendorId).leadTimeDays||3)));
- return{id:uid(),item:itemId,qty:1,unitKind,price,discount:0,tax:15,
+ const dt=new Date();dt.setDate(dt.getDate()+((lead&&lead.leadTimeDays!==undefined)?+lead.leadTimeDays:(+vendorOf(vendorId).leadTimeDays||+ms("purch").leadTimeDays||3)));
+ return{id:uid(),item:itemId,qty:1,unitKind,price,discount:0,tax:taxRate(),
   expectedDate:dt.toISOString().slice(0,10),cost:+i.cost||0};}
 function editPO(id){
  const d=id?S.purch.find(x=>x.id===id):null;
@@ -2247,7 +2285,7 @@ function editPO(id){
   <div class="f"><label>المورد</label><select id="po_party" onchange="poVendorChanged()">
    ${S.suppliers.map(v=>`<option value="${v.id}" ${vendorId===v.id?"selected":""}>${esc(v.name)}</option>`).join("")}</select></div>
   <div class="f"><label>التاريخ</label><input id="po_date" type="date" value="${d?d.date:today()}"></div>
-  <div class="f"><label>التاريخ المتوقع</label><input id="po_expected" type="date" value="${d?d.expectedDate||"":""}"></div>
+  <div class="f"><label>التاريخ المتوقع</label><input id="po_expected" type="date" value="${d?d.expectedDate||"":addDays(today(),ms("purch").leadTimeDays)}"></div>
   <div class="f"><label>خصم إجمالي %</label><input id="po_disc" type="number" step="any" value="${d?d.discount||0:0}" oninput="poTot()"></div>
  </div><div id="po_lines"></div>
  <div class="bar"><button class="btn sec sm" onclick="poLines.push(poLineFromItem(document.getElementById('po_party').value,S.items[0].id));drawPOLines()">+ إضافة صنف</button>
@@ -2279,7 +2317,7 @@ function drawPOLines(){
  poTot();}
 function poTot(){
  poLines.forEach((l,i)=>{const e=document.getElementById("pol_"+i);if(e)e.textContent=fmt(lineNetAmount(l));});
- const t=calcDoc(poLines,parseFloat((document.getElementById("po_disc")||{}).value)||0,15);
+ const t=calcDoc(poLines,parseFloat((document.getElementById("po_disc")||{}).value)||0,taxRate());
  const e=document.getElementById("po_tot");
  if(e)e.textContent=`قبل الضريبة ${fmt(t.net)} + ضريبة ${fmt(t.vat)} = ${fmt(t.total)} ر.س`;}
 function savePO(id){
@@ -2290,8 +2328,8 @@ function savePO(id){
  d.date=document.getElementById("po_date").value||today();
  d.expectedDate=document.getElementById("po_expected").value||
   poLines.map(l=>l.expectedDate).filter(Boolean).sort().slice(-1)[0]||d.date;
- d.discount=parseFloat(document.getElementById("po_disc").value)||0;d.vat=15;d.pay="آجل";
- const due=new Date(d.date+"T00:00:00");due.setDate(due.getDate()+(+vendorOf(d.party).paymentTermsDays||30));
+ d.discount=parseFloat(document.getElementById("po_disc").value)||0;d.vat=taxRate();d.pay="آجل";
+ const due=new Date(d.date+"T00:00:00");due.setDate(due.getDate()+(+vendorOf(d.party).paymentTermsDays||+ms("purch").paymentTermsDays||30));
  d.dueDate=due.toISOString().slice(0,10);
  d.lines=JSON.parse(JSON.stringify(poLines));
  if(!id)S.purch.push(d);
@@ -2299,6 +2337,9 @@ function savePO(id){
 function sendPO(id){const d=S.purch.find(x=>x.id===id);d.state="sent";save();render();}
 function confirmPO(id){
  const d=S.purch.find(x=>x.id===id);
+ const thr=+ms("purch").approvalThreshold||0,tot=calcDoc(d.lines,d.discount,d.vat).total;
+ if(thr>0&&tot>thr&&!(ME&&(ME.super||ME.role==="admin"))){
+  alert("قيمة الأمر "+fmt(tot)+" أكبر من حد الاعتماد في الإعدادات ("+fmt(thr)+") — التأكيد لمدير المنشأة فقط");return;}
  if(d.kind==="طلب عرض سعر"){d.kind="أمر شراء";
   d.no="PO-"+(S.purch.filter(x=>x.kind==="أمر شراء").length+1).toString().padStart(4,"0");}
  d.state="confirmed";d.confirmDate=today();
@@ -2365,7 +2406,7 @@ function saveReceiptPO(id){
  const val=Math.round(lines.reduce((t,l)=>t+l.qty*l.cost,0)*100)/100;
  if(val>0)S.journals.push({id:uid(),date,ref:d.no,journal:"مشتريات",state:"posted",partner:d.party,
   desc:"استلام مخزون "+d.no,
-  lines:[{account:"a4",debit:val,credit:0},{account:"a12",debit:0,credit:val}]});
+  lines:[{account:da("inventory"),debit:val,credit:0},{account:da("grni"),debit:0,credit:val}]});
  for(const l of lines){const it=S.items.find(i=>i.id===l.item);if(it)it.cost=l.cost;}
  refreshPOState(d);save();closeModal();render();
  alert("تم الاستلام "+op.no);}
@@ -2377,10 +2418,10 @@ function billFromPO(id){
    unitKind:l.unitKind,price:l.price,discount:l.discount||0,tax:l.tax===undefined?15:l.tax,
    expectedDate:l.expectedDate,cost:(+l.price||0)/lineFactor(S,l)});}
  if(!lines.length){alert("لا توجد كمية مستلمة غير مفوترة");return;}
- const due=new Date();due.setDate(due.getDate()+(+vendorOf(d.party).paymentTermsDays||30));
+ const due=new Date();due.setDate(due.getDate()+(+vendorOf(d.party).paymentTermsDays||+ms("purch").paymentTermsDays||30));
  const bill={id:uid(),no:"BILL-"+(S.purch.filter(x=>x.kind==="فاتورة").length+1).toString().padStart(4,"0"),
   kind:"فاتورة",date:today(),dueDate:due.toISOString().slice(0,10),party:d.party,pay:"آجل",
-  discount:d.discount||0,vat:15,posted:false,sourcePoId:d.id,lines};
+  discount:d.discount||0,vat:taxRate(),posted:false,sourcePoId:d.id,lines};
  S.purch.push(bill);refreshPOState(d);save();closeModal();view="acc";accTab="bills";render();
  alert("تم إنشاء فاتورة المورد "+bill.no+" من الكميات المستلمة — هتلاقيها في المحاسبة ← فواتير الموردين للترحيل");}
 function purchVendors(){
@@ -2448,13 +2489,13 @@ function purchAgreements(){
  </div>`;}
 let agrLines=[];
 function editAgreement(){
- agrLines=S.items.length?[{id:uid(),item:S.items[0].id,qty:1,unitKind:"base",price:+S.items[0].cost||0,discount:0,tax:15,expectedDate:today()}]:[];
+ agrLines=S.items.length?[{id:uid(),item:S.items[0].id,qty:1,unitKind:"base",price:+S.items[0].cost||0,discount:0,tax:taxRate(),expectedDate:today()}]:[];
  openModal(`<h3>اتفاقية شراء جديدة</h3><div class="grid2">
   <div class="f"><label>المورد</label><select id="ag_party">${S.suppliers.map(v=>`<option value="${v.id}">${esc(v.name)}</option>`).join("")}</select></div>
   <div class="f"><label>من</label><input id="ag_start" type="date" value="${today()}"></div>
   <div class="f"><label>إلى</label><input id="ag_end" type="date" value="${today()}"></div>
  </div><div id="ag_lines"></div>
- <div class="bar"><button class="btn sec sm" onclick="agrLines.push({id:uid(),item:S.items[0].id,qty:1,unitKind:'base',price:+S.items[0].cost||0,discount:0,tax:15,expectedDate:today()});drawAgrLines()">+ إضافة صنف</button></div>
+ <div class="bar"><button class="btn sec sm" onclick="agrLines.push({id:uid(),item:S.items[0].id,qty:1,unitKind:'base',price:+S.items[0].cost||0,discount:0,tax:taxRate(),expectedDate:today()});drawAgrLines()">+ إضافة صنف</button></div>
  <div class="foot"><button class="btn" onclick="saveAgreement()">حفظ</button>
  <button class="btn sec" onclick="closeModal()">إلغاء</button></div>`,true);
  drawAgrLines();}
@@ -2476,7 +2517,7 @@ function rfqFromAgreement(id){
  const a=S.purchaseAgreements.find(x=>x.id===id);
  const d={id:uid(),no:"RFQ-"+(S.purch.filter(x=>x.kind==="طلب عرض سعر").length+1).toString().padStart(4,"0"),
   kind:"طلب عرض سعر",state:"draft",posted:false,date:today(),expectedDate:a.end,party:a.party,
-  pay:"آجل",discount:0,vat:15,agreementId:a.id,
+  pay:"آجل",discount:0,vat:taxRate(),agreementId:a.id,
   lines:a.lines.map(l=>({...l,id:uid()}))};
  S.purch.push(d);save();purchTab="orders";render();alert("تم إنشاء "+d.no);}
 function purchAnalysis(){
@@ -2604,7 +2645,7 @@ let soLines=[];
 function soLineFromItem(customerId,itemId){
  const i=itemOf(itemId),cp=customerPrice(customerId,itemId,1);
  return{id:uid(),item:itemId,qty:1,unitKind:"base",
-  price:cp!==null?cp:(+i.price||0),discount:0,tax:15,cost:+i.cost||0};}
+  price:cp!==null?cp:(+i.price||0),discount:0,tax:taxRate(),cost:+i.cost||0};}
 function editSO(id){
  const d=id?S.sales.find(x=>x.id===id):null;
  const customerId=d?d.party:(S.customers[0]||{}).id;
@@ -2614,14 +2655,14 @@ function editSO(id){
   <div class="f"><label>العميل</label><select id="so_party" onchange="soCustomerChanged()">
    ${S.customers.map(c=>`<option value="${c.id}" ${customerId===c.id?"selected":""}>${esc(c.name)}</option>`).join("")}</select></div>
   <div class="f"><label>التاريخ</label><input id="so_date" type="date" value="${d?d.date:today()}"></div>
-  <div class="f"><label>صلاحية العرض حتى</label><input id="so_validity" type="date" value="${d?d.validityDate||"":""}"></div>
-  <div class="f"><label>تاريخ التسليم</label><input id="so_delivery" type="date" value="${d?d.deliveryDate||"":""}"></div>
+  <div class="f"><label>صلاحية العرض حتى</label><input id="so_validity" type="date" value="${d?d.validityDate||"":addDays(today(),ms("sales").quotationValidityDays)}"></div>
+  <div class="f"><label>تاريخ التسليم</label><input id="so_delivery" type="date" value="${d?d.deliveryDate||"":addDays(today(),ms("sales").deliveryLeadDays)}"></div>
   <div class="f"><label>مندوب المبيعات</label><select id="so_salesperson">
    <option value="">—</option>
-   ${salespeople.map(n=>`<option ${d&&d.salesperson===n?"selected":""}>${esc(n)}</option>`).join("")}</select></div>
+   ${[...new Set(salespeople.concat(ms("sales").defaultSalesperson?[ms("sales").defaultSalesperson]:[]))].map(n=>`<option ${((d&&d.salesperson)||ms("sales").defaultSalesperson)===n?"selected":""}>${esc(n)}</option>`).join("")}</select></div>
   <div class="f"><label>سياسة الفوترة</label><select id="so_policy">
-   <option value="delivered" ${!d||d.invoicePolicy!=="ordered"?"selected":""}>حسب الكمية المسلمة</option>
-   <option value="ordered" ${d&&d.invoicePolicy==="ordered"?"selected":""}>حسب الكمية المطلوبة</option></select></div>
+   <option value="delivered" ${(d?d.invoicePolicy:ms("sales").invoicingPolicy)!=="ordered"?"selected":""}>حسب الكمية المسلمة</option>
+   <option value="ordered" ${(d?d.invoicePolicy:ms("sales").invoicingPolicy)==="ordered"?"selected":""}>حسب الكمية المطلوبة</option></select></div>
   <div class="f"><label>خصم إجمالي %</label><input id="so_disc" type="number" step="any" value="${d?d.discount||0:0}" oninput="soTot()"></div>
  </div><div id="so_credit"></div><div id="so_lines"></div>
  <div class="bar"><button class="btn sec sm" onclick="soLines.push(soLineFromItem(document.getElementById('so_party').value,S.items[0].id));drawSOLines()">+ إضافة صنف</button>
@@ -2657,7 +2698,7 @@ function drawSOLines(){
  soTot();}
 function soTot(){
  soLines.forEach((l,i)=>{const e=document.getElementById("sol_"+i);if(e)e.textContent=fmt(lineNetAmount(l));});
- const t=calcDoc(soLines,parseFloat((document.getElementById("so_disc")||{}).value)||0,15);
+ const t=calcDoc(soLines,parseFloat((document.getElementById("so_disc")||{}).value)||0,taxRate());
  const e=document.getElementById("so_tot");
  if(e)e.textContent=`قبل الضريبة ${fmt(t.net)} + ضريبة ${fmt(t.vat)} = ${fmt(t.total)} ر.س`;
  const partyEl=document.getElementById("so_party"),cr=document.getElementById("so_credit");
@@ -2666,6 +2707,9 @@ function soTot(){
    حد الائتمان ${fmt(chk.limit)} · التعرض الحالي ${fmt(chk.exposure.total)} · بعد هذا المستند ${fmt(chk.projected)}
    ${chk.over?`· <b>تجاوز بمقدار ${fmt(chk.excess)}</b>`:""}</div>`:"";}}
 function saveSO(id){
+ const maxDisc=+ms("sales").maxDiscountPct||0;
+ if(maxDisc>0&&(parseFloat(document.getElementById("so_disc").value)||0)>maxDisc
+  &&!(ME&&(ME.super||ME.role==="admin"))){alert("الخصم أكبر من الحد المسموح في الإعدادات ("+maxDisc+"%) — يحتاج مدير المنشأة");return;}
  if(!soLines.length||soLines.some(l=>!(+l.qty>0))){alert("أدخل أصنافًا بكميات صحيحة");return;}
  const d=id?S.sales.find(x=>x.id===id):{id:uid(),kind:"عرض سعر",state:"draft",posted:false,
   no:"QT-"+(S.sales.filter(x=>x.kind==="عرض سعر").length+1).toString().padStart(4,"0")};
@@ -2675,8 +2719,8 @@ function saveSO(id){
  d.deliveryDate=document.getElementById("so_delivery").value||d.date;
  d.salesperson=document.getElementById("so_salesperson").value;
  d.invoicePolicy=document.getElementById("so_policy").value;
- d.discount=parseFloat(document.getElementById("so_disc").value)||0;d.vat=15;d.pay="آجل";
- const due=new Date(d.date+"T00:00:00");due.setDate(due.getDate()+(+customerOf(d.party).paymentTermsDays||30));
+ d.discount=parseFloat(document.getElementById("so_disc").value)||0;d.vat=taxRate();d.pay="آجل";
+ const due=new Date(d.date+"T00:00:00");due.setDate(due.getDate()+(+customerOf(d.party).paymentTermsDays||+ms("sales").paymentTermsDays||30));
  d.dueDate=due.toISOString().slice(0,10);
  d.lines=JSON.parse(JSON.stringify(soLines));
  if(!id)S.sales.push(d);
@@ -2687,7 +2731,8 @@ function confirmSO(id){
  const avail=stockAvailability(S,d);
  if(!avail.ok&&!confirm("تنبيه مخزون:\n"+avail.warnings.join("\n")+"\n\nتأكيد أمر البيع رغم ذلك؟"))return;
  const chk=creditCheck(S,d.party,calcDoc(d.lines,d.discount,d.vat).total);
- if(chk.over&&!confirm(`تنبيه ائتمان: تعرض العميل سيصبح ${fmt(chk.projected)} وحد الائتمان ${fmt(chk.limit)} (تجاوز ${fmt(chk.excess)}).\n\nتأكيد أمر البيع رغم ذلك؟`))return;
+ if(chk.over&&ms("sales").creditWarning==="block"){alert(`تجاوز حد الائتمان: التعرض سيصبح ${fmt(chk.projected)} والحد ${fmt(chk.limit)} — التأكيد ممنوع من الإعدادات`);return;}
+ if(chk.over&&ms("sales").creditWarning!=="off"&&!confirm(`تنبيه ائتمان: تعرض العميل سيصبح ${fmt(chk.projected)} وحد الائتمان ${fmt(chk.limit)} (تجاوز ${fmt(chk.excess)}).\n\nتأكيد أمر البيع رغم ذلك؟`))return;
  if(d.kind==="عرض سعر"){d.kind="أمر بيع";
   d.no="SO-"+(S.sales.filter(x=>x.kind==="أمر بيع").length+1).toString().padStart(4,"0");}
  d.state="confirmed";d.confirmDate=today();
@@ -2760,7 +2805,7 @@ function saveDeliverySO(id){
  const val=Math.round(lines.reduce((t,l)=>t+l.qty*l.cost,0)*100)/100;
  if(val>0)S.journals.push({id:uid(),date,ref:d.no,journal:"مبيعات",state:"posted",partner:d.party,
   desc:"تكلفة بضاعة مسلمة "+d.no,
-  lines:[{account:"a9",debit:val,credit:0},{account:"a4",debit:0,credit:val}]});
+  lines:[{account:da("cogs"),debit:val,credit:0},{account:da("inventory"),debit:0,credit:val}]});
  refreshSOState(d);save();closeModal();render();
  alert("تم التسليم "+op.no);}
 function invoiceFromSO(id){
@@ -2771,10 +2816,10 @@ function invoiceFromSO(id){
    unitKind:l.unitKind,price:l.price,discount:l.discount||0,tax:l.tax===undefined?15:l.tax,
    cost:+l.cost||0});}
  if(!lines.length){alert(d.invoicePolicy==="ordered"?"لا توجد كمية مطلوبة غير مفوترة":"لا توجد كمية مسلمة غير مفوترة — سلّم أولًا أو غيّر سياسة الفوترة");return;}
- const due=new Date();due.setDate(due.getDate()+(+customerOf(d.party).paymentTermsDays||30));
+ const due=new Date();due.setDate(due.getDate()+(+customerOf(d.party).paymentTermsDays||+ms("sales").paymentTermsDays||30));
  const inv={id:uid(),no:(gs().invoicePrefix||"INV")+"-"+(S.sales.filter(x=>x.kind==="فاتورة").length+1).toString().padStart(4,"0"),
   kind:"فاتورة",date:today(),dueDate:due.toISOString().slice(0,10),party:d.party,pay:"آجل",
-  discount:d.discount||0,vat:15,posted:false,sourceSoId:d.id,salesperson:d.salesperson||"",lines};
+  discount:d.discount||0,vat:taxRate(),posted:false,sourceSoId:d.id,salesperson:d.salesperson||"",lines};
  /* deduct posted down payments not yet deducted */
  let dpTotal=0,dpNet=0,dpVat=0;
  for(const dp of S.sales)if(dp.downPayment&&dp.sourceSoId===d.id&&dp.posted&&!dp.deductedIn){
@@ -2800,12 +2845,12 @@ function saveDownPaymentSO(id){
  const amt=parseFloat(document.getElementById("dp_amt").value)||0;
  const net=amt>0?amt:Math.round(t.net*pct)/100;
  if(!(net>0)){alert("أدخل نسبة أو مبلغًا صحيحًا");return;}
- const due=new Date();due.setDate(due.getDate()+(+customerOf(d.party).paymentTermsDays||30));
+ const due=new Date();due.setDate(due.getDate()+(+customerOf(d.party).paymentTermsDays||+ms("sales").paymentTermsDays||30));
  const inv={id:uid(),no:(gs().invoicePrefix||"INV")+"-"+(S.sales.filter(x=>x.kind==="فاتورة").length+1).toString().padStart(4,"0"),
   kind:"فاتورة",downPayment:true,date:today(),dueDate:due.toISOString().slice(0,10),
-  party:d.party,pay:"آجل",discount:0,vat:15,posted:false,sourceSoId:d.id,
+  party:d.party,pay:"آجل",discount:0,vat:taxRate(),posted:false,sourceSoId:d.id,
   salesperson:d.salesperson||"",
-  lines:[{id:uid(),item:"",qty:1,unitKind:"base",price:net,discount:0,tax:15,cost:0,
+  lines:[{id:uid(),item:"",qty:1,unitKind:"base",price:net,discount:0,tax:taxRate(),cost:0,
    desc:"دفعة مقدمة عن "+d.no}]};
  S.sales.push(inv);save();closeModal();view="acc";accTab="invoices";render();
  alert("تم إنشاء فاتورة الدفعة المقدمة "+inv.no+" — رحّلها من المحاسبة ← فواتير العملاء");}
@@ -2837,7 +2882,7 @@ function saveReturnSO(id){
  if(!lines.length){alert("أدخل كمية مرتجع");return;}
  const cn={id:uid(),no:"CN-"+(S.sales.filter(x=>x.kind==="إشعار دائن").length+1).toString().padStart(4,"0"),
   kind:"إشعار دائن",date:today(),dueDate:today(),party:d.party,pay:"آجل",
-  discount:d.discount||0,vat:15,posted:false,sourceSoId:d.id,salesperson:d.salesperson||"",lines};
+  discount:d.discount||0,vat:taxRate(),posted:false,sourceSoId:d.id,salesperson:d.salesperson||"",lines};
  const op={id:uid(),no:"WH/"+(S.stockOps.length+1).toString().padStart(4,"0"),type:"receipt",
   date:today(),state:"done",fromLoc:"customer",toLoc:defaultLocId(),ref:cn.no,soId:d.id,
   fromInvoice:true,lines:opLines};
@@ -2845,7 +2890,7 @@ function saveReturnSO(id){
  const val=Math.round(opLines.reduce((t,l)=>t+l.qty*l.cost,0)*100)/100;
  if(val>0)S.journals.push({id:uid(),date:today(),ref:cn.no,journal:"مبيعات",state:"posted",partner:d.party,
   desc:"عكس تكلفة مرتجع "+d.no,
-  lines:[{account:"a4",debit:val,credit:0},{account:"a9",debit:0,credit:val}]});
+  lines:[{account:da("inventory"),debit:val,credit:0},{account:da("cogs"),debit:0,credit:val}]});
  S.sales.push(cn);save();closeModal();view="acc";accTab="invoices";render();
  alert("تم استلام المرتجع وإنشاء الإشعار الدائن "+cn.no+" — رحّله من المحاسبة ← فواتير العملاء");}
 function salesCustomers(){
@@ -2992,9 +3037,9 @@ function editDoc(kind,id){
   <div class="f"><label>التاريخ</label><input id="d_date" type="date" value="${d?d.date:today()}"></div>
   <div class="f"><label>${m.partyLabel}</label><select id="d_party">${S[m.party].map(p=>`<option value="${p.id}" ${d&&d.party===p.id?"selected":""}>${esc(p.name)}</option>`).join("")}</select></div>
   <div class="f"><label>الدفع</label><select id="d_pay"><option ${d&&d.pay==="نقدي"?"selected":""}>نقدي</option><option ${d&&d.pay==="آجل"?"selected":""}>آجل</option></select></div>
-  <div class="f"><label>تاريخ الاستحقاق</label><input id="d_due" type="date" value="${d&&d.dueDate?d.dueDate:""}"></div>
+  <div class="f"><label>تاريخ الاستحقاق</label><input id="d_due" type="date" value="${d&&d.dueDate?d.dueDate:addDays(today(),ms("acc").paymentTermsDays)}"></div>
   <div class="f"><label>خصم %</label><input id="d_disc" type="number" value="${d?d.discount:0}" oninput="dTot()"></div>
-  <div class="f"><label>ضريبة %</label><input id="d_vat" type="number" value="${d?d.vat:15}" oninput="dTot()"></div>
+  <div class="f"><label>ضريبة %</label><input id="d_vat" type="number" value="${d?d.vat:taxRate()}" oninput="dTot()"></div>
  </div>
  <div id="d_lines"></div>
  <div class="bar"><button class="btn sec sm" onclick="addLine()">+ إضافة صنف</button>
@@ -3058,22 +3103,22 @@ function postDoc(kind,id){
  }
  const lines=[];
  if(kind==="sales"&&d.kind==="إشعار دائن"){
-  lines.push({account:"a8",debit:t.net,credit:0});
-  if(t.vat)lines.push({account:"a6",debit:t.vat,credit:0,taxRate:d.vat});
-  lines.push({account:"a3",debit:0,credit:t.total,partner:d.party});
-  if(t.cost&&!d.returnOpId){lines.push({account:"a4",debit:t.cost,credit:0});lines.push({account:"a9",debit:0,credit:t.cost});}
+  lines.push({account:da("revenue"),debit:t.net,credit:0});
+  if(t.vat)lines.push({account:da("vat"),debit:t.vat,credit:0,taxRate:d.vat});
+  lines.push({account:da("receivable"),debit:0,credit:t.total,partner:d.party});
+  if(t.cost&&!d.returnOpId){lines.push({account:da("inventory"),debit:t.cost,credit:0});lines.push({account:da("cogs"),debit:0,credit:t.cost});}
  }else if(kind==="sales"&&d.downPayment){
-  lines.push({account:"a3",debit:t.total,credit:0,partner:d.party});
-  lines.push({account:"a14",debit:0,credit:t.net});
-  if(t.vat)lines.push({account:"a6",debit:0,credit:t.vat,taxRate:d.vat});
+  lines.push({account:da("receivable"),debit:t.total,credit:0,partner:d.party});
+  lines.push({account:da("advances"),debit:0,credit:t.net});
+  if(t.vat)lines.push({account:da("vat"),debit:0,credit:t.vat,taxRate:d.vat});
  }else if(kind==="sales"){
   const dpTotal=+d.deductedDownPayment||0,dpNet=+d.deductedDownPaymentNet||0,dpVat=+d.deductedDownPaymentVat||0;
-  lines.push({account:"a3",debit:Math.round((t.total-dpTotal)*100)/100,credit:0,partner:d.party});
-  if(dpNet)lines.push({account:"a14",debit:dpNet,credit:0});
-  if(dpVat)lines.push({account:"a6",debit:dpVat,credit:0});
-  lines.push({account:"a8",debit:0,credit:t.net});
-  if(t.vat)lines.push({account:"a6",debit:0,credit:t.vat,taxRate:d.vat});
-  if(t.cost&&!d.sourceSoId){lines.push({account:"a9",debit:t.cost,credit:0});lines.push({account:"a4",debit:0,credit:t.cost});}
+  lines.push({account:da("receivable"),debit:Math.round((t.total-dpTotal)*100)/100,credit:0,partner:d.party});
+  if(dpNet)lines.push({account:da("advances"),debit:dpNet,credit:0});
+  if(dpVat)lines.push({account:da("vat"),debit:dpVat,credit:0});
+  lines.push({account:da("revenue"),debit:0,credit:t.net});
+  if(t.vat)lines.push({account:da("vat"),debit:0,credit:t.vat,taxRate:d.vat});
+  if(t.cost&&!d.sourceSoId){lines.push({account:da("cogs"),debit:t.cost,credit:0});lines.push({account:da("inventory"),debit:0,credit:t.cost});}
  }else if(d.sourcePoId){
   const po=S.purch.find(x=>x.id===d.sourcePoId);
   let grni=0;
@@ -3081,15 +3126,15 @@ function postDoc(kind,id){
    grni+=(+l.qty||0)*(pl?+pl.price||0:+l.price||0)*(1-((pl?+pl.discount||0:+l.discount||0)/100));}
   grni=Math.round(grni*(1-(+d.discount||0)/100)*100)/100;
   const diff=Math.round((t.net-grni)*100)/100;
-  lines.push({account:"a12",debit:grni,credit:0});
-  if(diff>0)lines.push({account:"a13",debit:diff,credit:0});
-  if(diff<0)lines.push({account:"a13",debit:0,credit:-diff});
-  if(t.vat)lines.push({account:"a6",debit:t.vat,credit:0,taxRate:d.vat});
-  lines.push({account:"a5",debit:0,credit:t.total,partner:d.party});
+  lines.push({account:da("grni"),debit:grni,credit:0});
+  if(diff>0)lines.push({account:da("scrap"),debit:diff,credit:0});
+  if(diff<0)lines.push({account:da("scrap"),debit:0,credit:-diff});
+  if(t.vat)lines.push({account:da("vat"),debit:t.vat,credit:0,taxRate:d.vat});
+  lines.push({account:da("payable"),debit:0,credit:t.total,partner:d.party});
  }else{
-  lines.push({account:"a4",debit:t.net,credit:0});
-  if(t.vat)lines.push({account:"a6",debit:t.vat,credit:0,taxRate:d.vat});
-  lines.push({account:"a5",debit:0,credit:t.total,partner:d.party});
+  lines.push({account:da("inventory"),debit:t.net,credit:0});
+  if(t.vat)lines.push({account:da("vat"),debit:t.vat,credit:0,taxRate:d.vat});
+  lines.push({account:da("payable"),debit:0,credit:t.total,partner:d.party});
  }
  S.journals.push({id:uid(),date:d.date,ref:d.no,journal:kind==="sales"?"مبيعات":"مشتريات",
   state:"posted",partner:d.party,
@@ -3105,8 +3150,8 @@ function postDoc(kind,id){
   S.journals.push({id:uid(),date:d.date,ref:no,journal:"صندوق",state:"posted",partner:d.party,
    desc:(kind==="sales"?"قبض نقدي ":"صرف نقدي ")+d.no,
    lines:kind==="sales"
-    ?[{account:"a1",debit:t.total,credit:0},{account:"a3",debit:0,credit:t.total}]
-    :[{account:"a5",debit:t.total,credit:0},{account:"a1",debit:0,credit:t.total}]});
+    ?[{account:da("cash"),debit:t.total,credit:0},{account:da("receivable"),debit:0,credit:t.total}]
+    :[{account:da("payable"),debit:t.total,credit:0},{account:da("cash"),debit:0,credit:t.total}]});
  }
  save();render();
 }
@@ -3147,7 +3192,7 @@ function vHr(){
 }
 function hrDash(){
  const active=S.employees.filter(e=>e.active!==false);
- const alerts=expiryAlerts(S,today(),60);
+ const alerts=docExpiryAlerts(S,today(),+ms("hr").docExpiryAlertDays||60);
  const pending=S.leaveRequests.filter(r=>r.state==="draft").length;
  const lastRun=S.payrollRuns.slice().sort((a,b)=>a.month<b.month?-1:1).pop();
  const payrollTotal=active.reduce((t,e)=>t+(+e.basic||+e.salary||0)+(+e.housing||0)+(+e.transport||0)+(+e.otherAllowance||0),0);
@@ -3360,8 +3405,8 @@ function postPayroll(id){
 function payPayroll(id){
  const r=S.payrollRuns.find(x=>x.id===id),t=payrollTotals(r.lines);
  const method=prompt("الدفع من: اكتب bank للبنك أو cash للصندوق","bank");if(!method)return;
- const acc=method.trim()==="cash"?"a1":"a2",date=today();if(lockGuard(date))return;
- S.journals.push({id:uid(),date,ref:"PAY-SAL-"+r.month,journal:acc==="a2"?"بنك":"صندوق",state:"posted",
+ const acc=method.trim()==="cash"?da("cash"):da("bank"),date=today();if(lockGuard(date))return;
+ S.journals.push({id:uid(),date,ref:"PAY-SAL-"+r.month,journal:acc===da("bank")?"بنك":"صندوق",state:"posted",
   partner:"",desc:"دفع رواتب "+r.month,
   lines:[{account:"a15",debit:t.net,credit:0},{account:acc,debit:0,credit:t.net}]});
  r.state="paid";save();render();}
@@ -3411,12 +3456,12 @@ function saveLoan(){
  S.employeeLoans.push(loan);
  const lj={id:uid(),date:today(),ref:"LOAN-"+loan.id.slice(-4),journal:"بنك",state:"posted",partner:"",
   desc:loan.kind+" — "+empOf(loan.employee).name,
-  lines:[{account:"a17",debit:amount,credit:0},{account:"a2",debit:0,credit:amount}]};
+  lines:[{account:"a17",debit:amount,credit:0},{account:da("bank"),debit:0,credit:amount}]};
  loan.journalId=lj.id;S.journals.push(lj);
  save();closeModal();render();}
 function delLoan(id){const l=S.employeeLoans.find(x=>x.id===id);if(l)singleDelete("employeeLoans",id,"سلفة "+empOf(l.employee).name,true);}
 function hrReports(){
- const alerts=expiryAlerts(S,today(),90);
+ const alerts=docExpiryAlerts(S,today(),Math.max(+ms("hr").docExpiryAlertDays||60,90));
  $("#hrBody").innerHTML=`
  <div class="panel"><div class="bar"><h3 style="margin:0">الموظفون حسب القسم</h3><div class="sp"></div>
  <button class="btn sec sm" onclick="exportHeadcount()">تصدير CSV</button></div>
@@ -3448,21 +3493,30 @@ function hrSettingsView(){
  <div class="f"><label>بداية الدوام</label><input id="hs_start" type="time" value="${c.workStart}"></div>
  <div class="f"><label>ساعات الدوام اليومية</label><input id="hs_hours" type="number" step="0.5" value="${c.standardHours}"></div>
  <div class="f"><label>معامل العمل الإضافي</label><input id="hs_ot" type="number" step="0.1" value="${c.overtimeMultiplier}"></div>
- <div class="f"><label>أيام الشهر لحساب اليومية</label><input id="hs_days" type="number" value="${c.workDaysPerMonth}"></div></div>
+ <div class="f"><label>أيام الشهر لحساب اليومية</label><input id="hs_days" type="number" value="${c.workDaysPerMonth}"></div>
+ <div class="f"><label>نهاية الدوام</label><input id="hs_end" type="time" value="${ms("hr").workEnd||"16:00"}"></div>
+ <div class="f"><label>سماح التأخير (دقيقة)</label><input id="hs_grace" type="number" value="${+ms("hr").lateGraceMinutes||0}"></div>
+ <div class="f"><label>تنبيه انتهاء المستندات قبل (يوم)</label><input id="hs_docexp" type="number" value="${+ms("hr").docExpiryAlertDays||60}"></div>
+ <div class="f"><label>عطلة نهاية الأسبوع</label><input id="hs_weekend" value="${esc(ms("hr").weekend||"")}"></div></div>
+ <div style="color:#7a8794;font-size:13px;margin-bottom:12px">أنواع الإجازات وأيامها تُدار من تبويب الإجازات، وتنعكس فورًا على الأرصدة والرواتب.</div>
  <div style="color:#a35b06;font-size:13px;margin-bottom:12px">النسب الافتراضية 9.75% موظف و11.75% شركة للسعودي الخاضع، وقاعدة الاشتراك هنا الأساسي + بدل السكن. تحقق من النسب والحدود الحالية في التأمينات الاجتماعية قبل الاعتماد، فهي تختلف بالجنسية ونوع الاشتراك.</div>
  <button class="btn" onclick="saveHrSettings()">حفظ</button></div>`;
 }
 function saveHrSettings(){
  S.hrSettings={gosiEmpRate:parseFloat($("#hs_emp").value)||0,gosiEmployerRate:parseFloat($("#hs_er").value)||0,
   workStart:$("#hs_start").value||"08:00",standardHours:parseFloat($("#hs_hours").value)||8,
-  overtimeMultiplier:parseFloat($("#hs_ot").value)||1.5,workDaysPerMonth:parseFloat($("#hs_days").value)||30};
+  overtimeMultiplier:parseFloat($("#hs_ot").value)||1.5,workDaysPerMonth:parseFloat($("#hs_days").value)||30,
+  lateGraceMinutes:parseFloat($("#hs_grace").value)||0};
+ S.moduleSettings.hr={...ms("hr"),workEnd:$("#hs_end").value||"16:00",
+  lateGraceMinutes:parseFloat($("#hs_grace").value)||0,
+  docExpiryAlertDays:parseFloat($("#hs_docexp").value)||60,weekend:$("#hs_weekend").value.trim()};
  save();render();}
 
 function vRep(){
  const pl=profitLoss(S),tb=trialBalance(S);
  const salesTotal=S.sales.filter(d=>d.kind==="فاتورة"&&d.posted&&!d.downPayment).reduce((t,d)=>t+calcDoc(d.lines,d.discount,d.vat).net-(+d.deductedDownPaymentNet||0),0);
  const purchTotal=S.purch.filter(d=>d.kind==="فاتورة"&&d.posted).reduce((t,d)=>t+calcDoc(d.lines,d.discount,d.vat).net,0);
- const recv=accountBalance(S,"a3").bal,pay=accountBalance(S,"a5").bal;
+ const recv=accountBalance(S,da("receivable")).bal,pay=accountBalance(S,da("payable")).bal;
  $("#main").innerHTML=`<h2>التقارير</h2>
  <div class="cards">
   <div class="card"><div class="t">الإيرادات</div><div class="v num">${fmt(pl.rev)}</div></div>
@@ -3482,8 +3536,8 @@ function vRep(){
  ${tbl(["البند","الرصيد"],[
   `<tr><td>العملاء (مدين)</td><td class="num">${fmt(recv)}</td></tr>`,
   `<tr><td>الموردون (دائن)</td><td class="num">${fmt(-pay)}</td></tr>`,
-  `<tr><td>الصندوق</td><td class="num">${fmt(accountBalance(S,"a1").bal)}</td></tr>`,
-  `<tr><td>البنك</td><td class="num">${fmt(accountBalance(S,"a2").bal)}</td></tr>`,
+  `<tr><td>الصندوق</td><td class="num">${fmt(accountBalance(S,da("cash")).bal)}</td></tr>`,
+  `<tr><td>البنك</td><td class="num">${fmt(accountBalance(S,da("bank")).bal)}</td></tr>`,
   `<tr><td>ميزان المراجعة</td><td>${tb.balanced?'<span class="badge ok">متوازن</span>':'<span class="badge warn">غير متوازن</span>'}</td></tr>`])}
  </div>
  <div class="panel"><div class="bar"><h3 style="margin:0">أرصدة المخزون</h3><div class="sp"></div>
@@ -3617,6 +3671,8 @@ function vSet(){
  <div class="f"><label>شروط الفاتورة (تظهر أسفل الفاتورة المطبوعة)</label>
   <textarea id="g_terms" rows="3">${esc(g.invoiceTerms||"")}</textarea></div>
  <button class="btn" onclick="saveCompany()">حفظ الإعدادات</button></div>
+
+ ${isAdmin?moduleSettingsPanels():""}
  ${isSuper?`<div class="panel"><h3>المنشآت</h3><div id="companiesBox">جارٍ التحميل…</div></div>`:""}
  ${isAdmin?`<div class="panel"><h3>المستخدمون والصلاحيات — ${esc(ME.company?ME.company.name:"")}</h3><div id="usersBox">جارٍ التحميل…</div></div>`:""}
  <div class="panel"><h3>البيانات</h3>
@@ -3734,7 +3790,116 @@ async function saveUserPerms(username){
   role:$("#eu_role").value,perms})){closeModal();alert("تم حفظ الصلاحيات");}
 }
 function closeModal(){$("#modal").classList.remove("open");}
+
+function accOptions(sel){return S.accounts.map(a=>`<option value="${a.id}" ${sel===a.id?"selected":""}>${esc(a.code)} — ${esc(a.name)}</option>`).join("");}
+function chkField(id,label,val){return `<div class="f"><label><input type="checkbox" id="${id}" ${val?"checked":""} style="width:auto"> ${label}</label></div>`;}
+function moduleSettingsPanels(){
+ const a=ms("acc"),iv=ms("inv"),sa=ms("sales"),pu=ms("purch"),hr=ms("hr");
+ const accF=(id,label,key)=>`<div class="f"><label>${label}</label><select id="${id}">${accOptions(a.accounts[key])}</select></div>`;
+ return `
+ <div class="panel"><h3>إعدادات المحاسبة</h3><div class="grid2">
+  <div class="f"><label>نسبة ضريبة القيمة المضافة الافتراضية %</label><input id="ms_tax" type="number" step="any" value="${a.taxRate}"></div>
+  <div class="f"><label>شروط الدفع الافتراضية (يوم)</label><input id="ms_acc_terms" type="number" value="${a.paymentTermsDays}"></div>
+  <div class="f"><label>الدفتر الافتراضي للقيود</label><select id="ms_journal">
+   ${JOURNALS.map(j=>`<option ${a.defaultJournal===j?"selected":""}>${j}</option>`).join("")}</select></div>
+  <div class="f"><label>قفل الفترة حتى تاريخ</label><input id="ms_lock" type="date" value="${S.lockDate||""}"></div>
+  ${chkField("ms_analytic","تفعيل الحسابات التحليلية",a.analyticEnabled!==false)}
+  ${chkField("ms_allowdel","السماح بحذف القيود المرحّلة",a.allowDeletePosted)}
+  ${accF("ms_acc_cash","حساب الصندوق الافتراضي","cash")}
+  ${accF("ms_acc_bank","حساب البنك الافتراضي","bank")}
+  ${accF("ms_acc_recv","حساب العملاء الافتراضي","receivable")}
+  ${accF("ms_acc_pay","حساب الموردين الافتراضي","payable")}
+  ${accF("ms_acc_rev","حساب إيرادات المبيعات","revenue")}
+  ${accF("ms_acc_exp","حساب المصروفات الافتراضي","expense")}
+  ${accF("ms_acc_vat","حساب ضريبة القيمة المضافة","vat")}
+  ${accF("ms_acc_inv","حساب المخزون","inventory")}
+  ${accF("ms_acc_cogs","حساب تكلفة البضاعة المباعة","cogs")}
+  ${accF("ms_acc_grni","حساب وسيط استلام المخزون","grni")}
+  ${accF("ms_acc_scrap","حساب الإتلاف وتسويات المخزون","scrap")}
+  ${accF("ms_acc_adv","حساب دفعات العملاء المقدمة","advances")}
+ </div>
+ <div style="color:#7a8794;font-size:13px">الحسابات الافتراضية تُستخدم في القيود الجديدة فقط، ولا تغيّر القيود المرحّلة. بداية السنة المالية وبادئة الفاتورة وشروطها في الإعدادات العامة أعلاه.</div></div>
+ <div class="panel"><h3>إعدادات المخزون</h3><div class="grid2">
+  <div class="f"><label>طريقة التقييم</label><select id="ms_valuation">
+   <option value="average" ${iv.valuation!=="fifo"?"selected":""}>متوسط التكلفة</option>
+   <option value="fifo" ${iv.valuation==="fifo"?"selected":""}>FIFO — الوارد أولًا يصرف أولًا</option></select></div>
+  <div class="f"><label>الموقع الافتراضي</label><select id="ms_defloc">
+   ${S.locations.map(l=>`<option value="${l.id}" ${iv.defaultLocation===l.id?"selected":""}>${esc(l.name)}</option>`).join("")}</select></div>
+  <div class="f"><label>تنبيه انتهاء الصلاحية قبل (يوم)</label><input id="ms_expiry" type="number" value="${iv.expiryAlertDays}"></div>
+  <div class="f"><label>المخزون السالب</label><select id="ms_negative">
+   <option value="warn" ${iv.negativeStock==="warn"?"selected":""}>تنبيه قبل الاعتماد</option>
+   <option value="block" ${iv.negativeStock==="block"?"selected":""}>منع الاعتماد</option>
+   <option value="allow" ${iv.negativeStock==="allow"?"selected":""}>السماح بدون تنبيه</option></select></div>
+  ${chkField("ms_lowstock","تنبيه الأصناف المنخفضة",iv.lowStockAlert!==false)}
+  ${chkField("ms_reorder","تفعيل مقترحات إعادة الطلب",iv.reorderEnabled!==false)}
+  ${chkField("ms_tracking","تفعيل تتبع اللوت/السيريال",iv.trackingEnabled!==false)}
+  ${chkField("ms_barcode","تفعيل الباركود في المنتجات",iv.barcodeEnabled!==false)}
+ </div>
+ <div style="color:#7a8794;font-size:13px">المستودعات والمواقع تُدار من المخزون ← المستودعات والمواقع. تغيير طريقة التقييم يسوّي فرق قيمة المخزون مع الميزانية فورًا.</div></div>
+ <div class="panel"><h3>إعدادات المبيعات</h3><div class="grid2">
+  <div class="f"><label>صلاحية عرض السعر الافتراضية (يوم)</label><input id="ms_qtvalid" type="number" value="${sa.quotationValidityDays}"></div>
+  <div class="f"><label>مهلة التسليم الافتراضية (يوم)</label><input id="ms_deliverylead" type="number" value="${sa.deliveryLeadDays}"></div>
+  <div class="f"><label>سياسة الفوترة الافتراضية</label><select id="ms_invpolicy">
+   <option value="delivered" ${sa.invoicingPolicy!=="ordered"?"selected":""}>حسب الكمية المسلمة</option>
+   <option value="ordered" ${sa.invoicingPolicy==="ordered"?"selected":""}>حسب الكمية المطلوبة</option></select></div>
+  <div class="f"><label>تجاوز حد الائتمان عند التأكيد</label><select id="ms_credit">
+   <option value="warn" ${sa.creditWarning==="warn"?"selected":""}>تنبيه مع إمكانية التأكيد</option>
+   <option value="block" ${sa.creditWarning==="block"?"selected":""}>منع التأكيد</option>
+   <option value="off" ${sa.creditWarning==="off"?"selected":""}>بدون تنبيه</option></select></div>
+  <div class="f"><label>مندوب المبيعات الافتراضي</label><input id="ms_salesperson" value="${esc(sa.defaultSalesperson||"")}"></div>
+  <div class="f"><label>شروط الدفع الافتراضية (يوم)</label><input id="ms_sales_terms" type="number" value="${sa.paymentTermsDays}"></div>
+  <div class="f"><label>أقصى خصم إجمالي % لغير المدير (0 = بدون حد)</label><input id="ms_maxdisc" type="number" step="any" value="${sa.maxDiscountPct}"></div>
+ </div></div>
+ <div class="panel"><h3>إعدادات المشتريات</h3><div class="grid2">
+  <div class="f"><label>صلاحية طلب عرض السعر (يوم)</label><input id="ms_rfqvalid" type="number" value="${pu.rfqValidityDays}"></div>
+  <div class="f"><label>مهلة التوريد الافتراضية (يوم)</label><input id="ms_lead" type="number" value="${pu.leadTimeDays}"></div>
+  <div class="f"><label>حد اعتماد أمر الشراء لغير المدير (0 = بدون حد)</label><input id="ms_approval" type="number" step="any" value="${pu.approvalThreshold}"></div>
+  <div class="f"><label>شروط الدفع الافتراضية (يوم)</label><input id="ms_purch_terms" type="number" value="${pu.paymentTermsDays}"></div>
+  ${chkField("ms_3way","تفعيل المطابقة الثلاثية (أمر/استلام/فاتورة)",pu.threeWayMatch!==false)}
+  <div class="f"><label>سماح اختلاف سعر الفاتورة عن الأمر %</label><input id="ms_pricetol" type="number" step="any" value="${pu.priceTolerancePct}"></div>
+ </div></div>
+ <div class="panel"><h3>إعدادات الموارد البشرية</h3><div class="grid2">
+  <div class="f"><label>تنبيه انتهاء المستندات قبل (يوم)</label><input id="ms_docexp" type="number" value="${hr.docExpiryAlertDays}"></div>
+  <div class="f"><label>سماح التأخير (دقيقة)</label><input id="ms_grace" type="number" value="${hr.lateGraceMinutes}"></div>
+  <div class="f"><label>نهاية الدوام</label><input id="ms_workend" type="time" value="${esc(hr.workEnd||"16:00")}"></div>
+  <div class="f"><label>عطلة نهاية الأسبوع</label><input id="ms_weekend" value="${esc(hr.weekend||"")}"></div>
+ </div>
+ <div style="color:#7a8794;font-size:13px">نسب التأمينات وساعات العمل ومعامل الإضافي في الموارد البشرية ← إعدادات الرواتب، وأنواع الإجازات في تبويب الإجازات.</div></div>
+ <div class="panel"><button class="btn" onclick="saveModuleSettings()">حفظ إعدادات الوحدات</button></div>`;
+}
+function saveModuleSettings(){
+ if(!(ME&&(ME.super||ME.role==="admin"))){alert("الإعدادات لمدير المنشأة فقط");return;}
+ const num=id=>parseFloat(document.getElementById(id).value)||0;
+ const chk=id=>document.getElementById(id).checked;
+ const val=id=>document.getElementById(id).value;
+ S.moduleSettings={
+  acc:{taxRate:num("ms_tax"),paymentTermsDays:num("ms_acc_terms"),analyticEnabled:chk("ms_analytic"),
+   allowDeletePosted:chk("ms_allowdel"),defaultJournal:val("ms_journal"),
+   accounts:{cash:val("ms_acc_cash"),bank:val("ms_acc_bank"),receivable:val("ms_acc_recv"),
+    payable:val("ms_acc_pay"),revenue:val("ms_acc_rev"),expense:val("ms_acc_exp"),vat:val("ms_acc_vat"),
+    inventory:val("ms_acc_inv"),cogs:val("ms_acc_cogs"),grni:val("ms_acc_grni"),
+    scrap:val("ms_acc_scrap"),advances:val("ms_acc_adv")}},
+  inv:{valuation:val("ms_valuation"),defaultLocation:val("ms_defloc"),expiryAlertDays:num("ms_expiry"),
+   negativeStock:val("ms_negative"),lowStockAlert:chk("ms_lowstock"),reorderEnabled:chk("ms_reorder"),
+   trackingEnabled:chk("ms_tracking"),barcodeEnabled:chk("ms_barcode")},
+  sales:{quotationValidityDays:num("ms_qtvalid"),deliveryLeadDays:num("ms_deliverylead"),
+   invoicingPolicy:val("ms_invpolicy"),creditWarning:val("ms_credit"),
+   defaultSalesperson:val("ms_salesperson").trim(),paymentTermsDays:num("ms_sales_terms"),
+   maxDiscountPct:num("ms_maxdisc")},
+  purch:{rfqValidityDays:num("ms_rfqvalid"),leadTimeDays:num("ms_lead"),
+   approvalThreshold:num("ms_approval"),paymentTermsDays:num("ms_purch_terms"),
+   threeWayMatch:chk("ms_3way"),priceTolerancePct:num("ms_pricetol")},
+  hr:{docExpiryAlertDays:num("ms_docexp"),lateGraceMinutes:num("ms_grace"),
+   workEnd:val("ms_workend")||"16:00",weekend:val("ms_weekend").trim()}};
+ S.lockDate=val("ms_lock");
+ S.journalSettings.allowDeletePosted=S.moduleSettings.acc.allowDeletePosted;
+ S.invSettings.valuation=S.moduleSettings.inv.valuation;
+ if(S.hrSettings)S.hrSettings.lateGraceMinutes=S.moduleSettings.hr.lateGraceMinutes;
+ reconcileInventory();
+ save();render();alert("تم حفظ إعدادات الوحدات");
+}
 function saveCompany(){
+ if(!(ME&&(ME.super||ME.role==="admin"))){alert("الإعدادات لمدير المنشأة فقط");return;}
  S.company={name:$("#c_name").value.trim()||"اسم المنشأة",vat:$("#c_vat").value.trim(),
   phone:$("#c_phone").value.trim(),logoText:$("#c_logo").value.trim()};
  S.generalSettings={currency:$("#g_currency").value.trim()||"ر.س",

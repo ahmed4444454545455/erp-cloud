@@ -429,7 +429,7 @@ COLLECTION_MODULE = {
     "payrollRuns": "hr",
 }
 SETTINGS_KEYS = ["company", "generalSettings", "journalSettings",
-                 "invSettings", "hrSettings", "lockDate"]
+                 "invSettings", "hrSettings", "lockDate", "moduleSettings"]
 # side-effect collections created by posting in another module
 SIDE_EFFECT = {"journals", "payments", "stockOps", "movements"}
 
