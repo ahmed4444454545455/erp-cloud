@@ -92,14 +92,16 @@ const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 function defaultModuleSettings(){return{
  acc:{taxRate:15,paymentTermsDays:30,analyticEnabled:true,allowDeletePosted:false,defaultJournal:"عام",
   accounts:{cash:"a1",bank:"a2",receivable:"a3",payable:"a5",revenue:"a8",expense:"a10",vat:"a6",
-   inventory:"a4",cogs:"a9",grni:"a12",scrap:"a13",advances:"a14"}},
+   inventory:"a4",cogs:"a9",grni:"a12",scrap:"a13",advances:"a14",wip:"a20",card:"a21"}},
  inv:{valuation:"average",expiryAlertDays:30,lowStockAlert:true,reorderEnabled:true,trackingEnabled:true,
   negativeStock:"warn",defaultLocation:"loc1",barcodeEnabled:true},
  sales:{quotationValidityDays:30,deliveryLeadDays:0,invoicingPolicy:"delivered",creditWarning:"warn",
   defaultSalesperson:"",paymentTermsDays:30,maxDiscountPct:0},
  purch:{rfqValidityDays:30,leadTimeDays:3,approvalThreshold:0,threeWayMatch:true,priceTolerancePct:0,
   paymentTermsDays:30},
- hr:{docExpiryAlertDays:60,lateGraceMinutes:0,workEnd:"16:00",weekend:"الجمعة والسبت"}};}
+ hr:{docExpiryAlertDays:60,lateGraceMinutes:0,workEnd:"16:00",weekend:"الجمعة والسبت",wpsEmployerIban:"",wpsEstablishmentId:"",wpsBank:""},
+ pos:{defaultLocation:"loc1",receiptHeader:"",receiptFooter:"شكرًا لزيارتكم",allowNegativeStock:false},
+ mfg:{defaultLocation:"loc1",allowNegativeStock:false}};}
 function mergeSettings(base,over){const out=JSON.parse(JSON.stringify(base));
  for(const k in (over||{})){if(over[k]&&typeof over[k]==="object"&&!Array.isArray(over[k])
    &&out[k]&&typeof out[k]==="object")out[k]=mergeSettings(out[k],over[k]);else out[k]=over[k];}
@@ -128,7 +130,9 @@ function seed(){const d=today();return{
   {id:"a16",code:"2106",name:"تأمينات اجتماعية مستحقة",type:"خصوم"},
   {id:"a17",code:"1105",name:"سلف وقروض موظفين",type:"أصول"},
   {id:"a18",code:"5105",name:"تأمينات اجتماعية — حصة الشركة",type:"مصروفات"},
-  {id:"a19",code:"3102",name:"رصيد افتتاحي — مخزون",type:"حقوق ملكية"}],
+  {id:"a19",code:"3102",name:"رصيد افتتاحي — مخزون",type:"حقوق ملكية"},
+  {id:"a20",code:"1106",name:"إنتاج تحت التشغيل",type:"أصول"},
+  {id:"a21",code:"1107",name:"وسيط مدفوعات الشبكة",type:"أصول"}],
  journals:[{id:"j1",date:d,ref:"افتتاحي",desc:"رأس المال الافتتاحي",journal:"عام",state:"posted",partner:"",lines:[{account:"a2",debit:100000,credit:0},{account:"a7",debit:0,credit:100000}]},
   {id:"j2",date:d,ref:"افتتاحي-مخزون",desc:"مخزون افتتاحي",journal:"عام",state:"posted",partner:"",lines:[{account:"a4",debit:6186,credit:0},{account:"a19",debit:0,credit:6186}]}],
  analytic:[{id:"an1",name:"المبيعات"},{id:"an2",name:"التشغيل"}],
@@ -158,10 +162,11 @@ function seed(){const d=today();return{
  hrSettings:{gosiEmpRate:9.75,gosiEmployerRate:11.75,workStart:"08:00",standardHours:8,overtimeMultiplier:1.5,workDaysPerMonth:30},
  leaveTypes:[{id:"lt1",name:"إجازة سنوية",daysPerYear:21,paid:true},{id:"lt2",name:"إجازة مرضية",daysPerYear:30,paid:true},{id:"lt3",name:"إجازة بدون راتب",daysPerYear:0,paid:false}],
  attendance:[],leaveRequests:[],employeeLoans:[],payrollRuns:[],
- employees:[{id:"e1",name:"موظف تجريبي",job:"محاسب",department:"dep1",manager:"",salary:5000,basic:5000,housing:0,transport:0,otherAllowance:0,phone:"",hire:d,contractStart:d,contractEnd:"",nationality:"",iqamaNo:"",iqamaExpiry:"",passportNo:"",passportExpiry:"",healthExpiry:"",gosiApplicable:true,active:true}]
+ posSessions:[],posOrders:[],boms:[],workCenters:[{id:"wc1",name:"مركز الإنتاج الرئيسي",code:"WC01",costPerHour:50,capacity:8}],manufacturingOrders:[],
+ employees:[{id:"e1",name:"موظف تجريبي",job:"محاسب",department:"dep1",manager:"",salary:5000,basic:5000,housing:0,transport:0,otherAllowance:0,phone:"",hire:d,contractStart:d,contractEnd:"",nationality:"",iqamaNo:"",iqamaExpiry:"",passportNo:"",passportExpiry:"",healthExpiry:"",gosiApplicable:true,active:true,iban:"",bankName:""}]
 };}
 let S=null,view="dash",saveTimer=null,ME=null,permWarned=false;
-const MODULE_NAMES={dash:"الرئيسية",acc:"المحاسبة",inv:"المخزون",sales:"المبيعات",purch:"المشتريات",hr:"الموارد البشرية",set:"الإعدادات"};
+const MODULE_NAMES={dash:"الرئيسية",acc:"المحاسبة",inv:"المخزون",sales:"المبيعات",purch:"المشتريات",pos:"نقطة البيع",mfg:"التصنيع",hr:"الموارد البشرية",set:"الإعدادات"};
 const ACTION_NAMES={view:"عرض",create:"إنشاء",edit:"تعديل",delete:"حذف",post:"ترحيل/اعتماد"};
 function isAdminUser(){return !!(ME&&(ME.super||ME.role==="admin"));}
 function can(module,action){if(!ME)return true;if(ME.super)return true;
@@ -690,7 +695,7 @@ function canDeleteJournal(state,j){
   return{ok:false,reason:"حذف القيود المرحّلة ممنوع من الإعدادات"};
  return{ok:true};}
 
-const TX_KEYS=["journals","payments","sales","purch","purchaseAgreements","stockOps","movements","attendance","leaveRequests","employeeLoans","payrollRuns"];
+const TX_KEYS=["journals","payments","sales","purch","purchaseAgreements","stockOps","movements","attendance","leaveRequests","employeeLoans","payrollRuns","posSessions","posOrders","manufacturingOrders"];
 function txCounts(state){const o={};for(const k of TX_KEYS)o[k]=(state[k]||[]).length;return o;}
 function resetState(state,mode,seedFn){
  const counts=txCounts(state);let out;
@@ -699,6 +704,7 @@ function resetState(state,mode,seedFn){
   out.journals=[];out.payments=[];out.sales=[];out.purch=[];out.purchaseAgreements=[];
   out.stockOps=[];out.movements=[];out.items=[];out.customers=[];out.suppliers=[];
   out.employees=[];out.attendance=[];out.leaveRequests=[];out.employeeLoans=[];out.payrollRuns=[];
+  out.posSessions=[];out.posOrders=[];out.boms=[];out.workCenters=[];out.manufacturingOrders=[];
   out.company={name:"اسم المنشأة",vat:"",phone:""};}
  else{out=JSON.parse(JSON.stringify(state));
   for(const k of TX_KEYS)out[k]=[];
@@ -878,6 +884,11 @@ function migrate(){
   if(!e.contractStart)e.contractStart=e.hire||"";
   if(e.gosiApplicable===undefined)e.gosiApplicable=true;
   if(e.active===undefined)e.active=true;}
+ for(const c of ["posSessions","posOrders","boms","workCenters","manufacturingOrders"])if(!S[c])S[c]=[];
+ if(!S.workCenters.length)S.workCenters=[{id:"wc1",name:"مركز الإنتاج الرئيسي",code:"WC01",costPerHour:50,capacity:8}];
+ for(const [id,code,name] of [["a20","1106","إنتاج تحت التشغيل"],["a21","1107","وسيط مدفوعات الشبكة"]])
+  if(!S.accounts.find(a=>a.id===id))S.accounts.push({id,code,name,type:"أصول",parent:""});
+ for(const e of S.employees){if(e.iban===undefined)e.iban="";if(e.bankName===undefined)e.bankName="";}
  syncConfirmedOrderOps();
  reconcileInventory();
 }
@@ -896,8 +907,10 @@ const ICONS={
  sales:'<path d="M4 5h16l-1.5 9h-13zM8 20a1.6 1.6 0 100-3.2A1.6 1.6 0 008 20zM17 20a1.6 1.6 0 100-3.2A1.6 1.6 0 0017 20z"/>',
  purch:'<path d="M3 7h13v10H3zM16 10h3l2 3v4h-5M7 20a1.8 1.8 0 100-3.6A1.8 1.8 0 007 20zM17 20a1.8 1.8 0 100-3.6A1.8 1.8 0 0017 20z"/>',
  hr:'<path d="M9 11a3.5 3.5 0 100-7 3.5 3.5 0 000 7zM3 20c0-3.3 2.7-5 6-5s6 1.7 6 5M16 5a3.5 3.5 0 010 6.6M21 20c0-2.8-1.9-4.4-4.5-4.9"/>',
+ pos:'<path d="M4 5h16v11H4zM8 20h8M12 16v4M7 9h4M7 12h7"/>',
+ mfg:'<path d="M3 21V10l6 4v-4l6 4V6h6v15z"/>',
  set:'<path d="M12 15a3 3 0 100-6 3 3 0 000 6zM12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/>'};
-const NAV=[["dash","الرئيسية"],["acc","المحاسبة"],["inv","المخزون"],["sales","المبيعات"],["purch","المشتريات"],["hr","الموارد البشرية"],["set","الإعدادات"]];
+const NAV=[["dash","الرئيسية"],["acc","المحاسبة"],["inv","المخزون"],["sales","المبيعات"],["purch","المشتريات"],["pos","نقطة البيع"],["mfg","التصنيع"],["hr","الموارد البشرية"],["set","الإعدادات"]];
 function renderNav(){
  $("#nav").innerHTML=NAV.filter(([k])=>can(k,"view"))
   .map(([k,t])=>`<button class="${view===k?"on":""}" onclick="go('${k}')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${ICONS[k]}</svg><span>${t}</span></button>`).join("");
@@ -914,7 +927,7 @@ function render(){
    ${ME.companies.map(c=>`<option value="${esc(c.id)}" ${ME.company&&c.id===ME.company.id?"selected":""}>${esc(c.name)} (${esc(c.code)})${c.active?"":" — موقوفة"}</option>`).join("")}</select></label>`;
  else if(csb)csb.innerHTML="";
  renderNav();
- ({dash:vDash,acc:vAcc,inv:vInv,sales:vSales,purch:vPurch,hr:vHr,set:vSet}[view]||vDash)();
+ ({dash:vDash,acc:vAcc,inv:vInv,sales:vSales,purch:vPurch,pos:vPos,mfg:vMfg,hr:vHr,set:vSet}[view]||vDash)();
  applyPermUI();
 }
 function applyPermUI(){
@@ -1096,6 +1109,17 @@ function deleteMasterCore(scope,r,reason){
   if(S.leaveRequests.some(x=>x.type===id))links.push("طلبات إجازة");
  }else if(scope==="purchaseAgreements"){
   if(S.purch.some(d=>d.agreementId===id))links.push("طلبات عرض سعر منشأة منها");
+ }else if(scope==="posOrders"){
+  links.push("طلب مرحّل — استخدم المرتجع بدل الحذف");
+ }else if(scope==="posSessions"){
+  if(r.state==="open")links.push("جلسة مفتوحة");
+  if((S.posOrders||[]).some(o=>o.sessionId===id))links.push("طلبات بيع");
+ }else if(scope==="boms"){
+  if((S.manufacturingOrders||[]).some(m=>m.bom===id))links.push("أوامر تصنيع");
+ }else if(scope==="workCenters"){
+  if((S.manufacturingOrders||[]).some(m=>m.workCenter===id))links.push("أوامر تصنيع");
+ }else if(scope==="manufacturingOrders"){
+  if(r.state==="done")links.push("أمر منتهي مرحّل مخزونًا ومحاسبة");
  }
  if(links.length)return delNo("لا يمكن حذف «"+(r.name||r.no||id)+"»: مرتبط بـ"+links.join("، ")+" — احذف المرتبط أولًا");
  auditDel("حذف "+DEL_LABELS[scope],r.no||r.code||"",r.name||"",0,0,reason,r);
@@ -1131,7 +1155,8 @@ const DEL_LABELS={journals:"قيد يومية",payments:"دفعة",sales:"مست
  purchaseAgreements:"اتفاقية شراء",stockOps:"عملية مخزون",items:"منتج",customers:"عميل",
  suppliers:"مورد",employees:"موظف",accounts:"حساب",analytic:"حساب تحليلي",warehouses:"مستودع",
  locations:"موقع",departments:"قسم",leaveTypes:"نوع إجازة",attendance:"حضور",
- leaveRequests:"طلب إجازة",employeeLoans:"سلفة/قرض",payrollRuns:"مسير رواتب",bankJournals:"حركة بنك/صندوق"};
+ leaveRequests:"طلب إجازة",employeeLoans:"سلفة/قرض",payrollRuns:"مسير رواتب",bankJournals:"حركة بنك/صندوق",
+ posSessions:"جلسة نقطة بيع",posOrders:"طلب نقطة بيع",boms:"قائمة مواد",workCenters:"مركز عمل",manufacturingOrders:"أمر تصنيع"};
 function delScopeItems(scope){
  if(scope==="salesInv")return S.sales.filter(d=>d.kind==="فاتورة"||d.kind==="إشعار دائن");
  if(scope==="salesOrd")return S.sales.filter(d=>d.kind==="عرض سعر"||d.kind==="أمر بيع");
@@ -3329,6 +3354,7 @@ function editEmployee(id){
  ${F("iqamaNo","رقم الإقامة")}${F("iqamaExpiry","انتهاء الإقامة","date")}
  ${F("passportNo","رقم الجواز")}${F("passportExpiry","انتهاء الجواز","date")}
  ${F("healthExpiry","انتهاء الشهادة الصحية","date")}
+ ${F("iban","الآيبان SA")}${F("bankName","البنك")}
  <div class="f"><label>خاضع للتأمينات</label><select id="e_gosi"><option value="1" ${e.gosiApplicable!==false?"selected":""}>نعم</option><option value="0" ${e.gosiApplicable===false?"selected":""}>لا</option></select></div>
  <div class="f"><label>الحالة</label><select id="e_active"><option value="1" ${e.active!==false?"selected":""}>نشط</option><option value="0" ${e.active===false?"selected":""}>غير نشط</option></select></div>
  </div><div class="foot"><button class="btn" onclick="saveEmployee('${id||""}')">حفظ</button>
@@ -3336,11 +3362,13 @@ function editEmployee(id){
 }
 function saveEmployee(id){
  const e=id?S.employees.find(x=>x.id===id):{id:uid()};
- for(const k of ["name","job","phone","nationality","hire","contractEnd","iqamaNo","iqamaExpiry","passportNo","passportExpiry","healthExpiry"])
+ for(const k of ["name","job","phone","nationality","hire","contractEnd","iqamaNo","iqamaExpiry","passportNo","passportExpiry","healthExpiry","iban","bankName"])
   e[k]=$("#e_"+k).value.trim();
  for(const k of ["basic","housing","transport","otherAllowance"])e[k]=parseFloat($("#e_"+k).value)||0;
  e.salary=e.basic;e.department=$("#e_department").value;e.manager=$("#e_manager").value;
  e.contractStart=e.hire;e.gosiApplicable=$("#e_gosi").value==="1";e.active=$("#e_active").value==="1";
+ e.iban=String(e.iban||"").replace(/\s/g,"").toUpperCase();
+ if(e.iban&&typeof ibanValid==="function"&&!ibanValid(e.iban)){alert("الآيبان غير صالح: يجب أن يبدأ SA ويتكون من 24 خانة");return;}
  if(!e.name){alert("اسم الموظف مطلوب");return;}
  if(!id)S.employees.push(e);
  save();closeModal();render();
@@ -3451,6 +3479,8 @@ function hrPayroll(){
    <td><button class="btn sec sm" onclick="viewPayroll('${r.id}')">عرض</button>
    ${r.state==="draft"?`<button class="btn sm" onclick="postPayroll('${r.id}')">ترحيل قيد</button>`:""}
    ${r.state==="posted"?`<button class="btn sm" onclick="payPayroll('${r.id}')">دفع الرواتب</button>`:""}
+   <button class="btn sec sm" onclick="exportWPS('${r.id}','csv')">ملف WPS CSV</button>
+   <button class="btn sec sm" onclick="exportWPS('${r.id}','txt')">ملف WPS TXT</button>
    <button class="btn danger sm" onclick="delPayroll('${r.id}')">حذف</button></td></tr>`;}))}</div>`;
 }
 function createPayroll(){
@@ -3472,6 +3502,7 @@ function viewPayroll(id){
   <td><button class="btn sec sm" onclick="printPayslip('${r.id}','${l.employee}')">قسيمة</button></td></tr>`))}
  <div class="tot" style="margin-top:12px">الصافي ${fmt(t.net)} ر.س · تكلفة الشركة ${fmt(t.employerCost)} ر.س</div>
  <div class="foot"><button class="btn sec" onclick="exportPayroll('${r.id}')">تصدير CSV</button>
+ <button class="btn sec" onclick="exportWPS('${r.id}','csv')">ملف حماية الأجور WPS</button>
  <button class="btn sec" onclick="closeModal()">إغلاق</button></div>`,true);}
 function exportPayroll(id){const r=S.payrollRuns.find(x=>x.id===id);
  csvExport("مسير رواتب "+r.month,["الموظف","أساسي","بدلات","إضافي","خصم غياب","خصم سلف","تأمينات موظف","تأمينات شركة","إجمالي","صافي"],
@@ -3828,7 +3859,7 @@ function accOptions(sel){return S.accounts.map(a=>`<option value="${a.id}" ${sel
 function chkField(id,label,val){return `<div class="f"><label><input type="checkbox" id="${id}" ${val?"checked":""} style="width:auto"> ${label}</label></div>`;}
 function moduleSettingsPanel(mod){
  if(!isAdminUser())return `<div class="panel"><div class="empty">الإعدادات لمدير المنشأة فقط</div></div>`;
- const a=ms("acc"),iv=ms("inv"),sa=ms("sales"),pu=ms("purch"),hr=ms("hr");
+ const a=ms("acc"),iv=ms("inv"),sa=ms("sales"),pu=ms("purch"),hr=ms("hr"),ps=ms("pos"),mf=ms("mfg");
  const accF=(id,label,key)=>`<div class="f"><label>${label}</label><select id="${id}">${accOptions(a.accounts[key])}</select></div>`;
  const panels={
  acc:`<div class="panel"><h3>إعدادات المحاسبة</h3><div class="grid2">
@@ -3851,6 +3882,8 @@ function moduleSettingsPanel(mod){
   ${accF("ms_acc_grni","حساب وسيط استلام المخزون","grni")}
   ${accF("ms_acc_scrap","حساب الإتلاف وتسويات المخزون","scrap")}
   ${accF("ms_acc_adv","حساب دفعات العملاء المقدمة","advances")}
+  ${accF("ms_acc_wip","حساب إنتاج تحت التشغيل WIP","wip")}
+  ${accF("ms_acc_card","حساب وسيط مدفوعات الشبكة","card")}
  </div>
  <div style="color:#7a8794;font-size:13px">الحسابات الافتراضية تُستخدم في القيود الجديدة فقط، ولا تغيّر القيود المرحّلة. بداية السنة المالية وبادئة الفاتورة وشروطها في الإعدادات العامة.</div></div>
 `,
@@ -3901,9 +3934,24 @@ function moduleSettingsPanel(mod){
   <div class="f"><label>سماح التأخير (دقيقة)</label><input id="ms_grace" type="number" value="${hr.lateGraceMinutes}"></div>
   <div class="f"><label>نهاية الدوام</label><input id="ms_workend" type="time" value="${esc(hr.workEnd||"16:00")}"></div>
   <div class="f"><label>عطلة نهاية الأسبوع</label><input id="ms_weekend" value="${esc(hr.weekend||"")}"></div>
+  <div class="f"><label>آيبان المنشأة لملف حماية الأجور WPS</label><input id="ms_wps_iban" value="${esc(hr.wpsEmployerIban||"")}" dir="ltr"></div>
+  <div class="f"><label>رقم المنشأة في حماية الأجور</label><input id="ms_wps_est" value="${esc(hr.wpsEstablishmentId||"")}"></div>
+  <div class="f"><label>بنك الرواتب</label><input id="ms_wps_bank" value="${esc(hr.wpsBank||"")}"></div>
  </div>
  <div style="color:#7a8794;font-size:13px">نسب التأمينات وساعات العمل ومعامل الإضافي أسفل هذه الشاشة، وأنواع الإجازات في تبويب الإجازات.</div></div>
-`};
+`,
+ pos:`<div class="panel"><h3>إعدادات نقطة البيع</h3><div class="grid2">
+  <div class="f"><label>موقع البيع الافتراضي</label><select id="ms_pos_loc">
+   ${S.locations.map(l=>`<option value="${l.id}" ${ps.defaultLocation===l.id?"selected":""}>${esc(l.name)}</option>`).join("")}</select></div>
+  ${chkField("ms_pos_neg","السماح بالبيع بمخزون سالب",ps.allowNegativeStock)}
+  <div class="f"><label>ترويسة الإيصال</label><input id="ms_pos_head" value="${esc(ps.receiptHeader||"")}"></div>
+  <div class="f"><label>تذييل الإيصال</label><input id="ms_pos_foot" value="${esc(ps.receiptFooter||"")}"></div>
+ </div><div style="color:#7a8794;font-size:13px">الأسعار قبل ضريبة القيمة المضافة، والنقدي يدخل الصندوق والشبكة تدخل وسيط مدفوعات الشبكة.</div></div>`,
+ mfg:`<div class="panel"><h3>إعدادات التصنيع</h3><div class="grid2">
+  <div class="f"><label>موقع الإنتاج الافتراضي</label><select id="ms_mfg_loc">
+   ${S.locations.map(l=>`<option value="${l.id}" ${mf.defaultLocation===l.id?"selected":""}>${esc(l.name)}</option>`).join("")}</select></div>
+  ${chkField("ms_mfg_neg","السماح بالإنتاج بمخزون مكونات سالب",mf.allowNegativeStock)}
+ </div><div style="color:#7a8794;font-size:13px">تكلفة المنتج = المكونات المستهلكة + ساعات العمل × تكلفة ساعة مركز العمل، وتُرحّل عبر حساب إنتاج تحت التشغيل WIP.</div></div>`};
  return (panels[mod]||"")+`<div class="panel"><button class="btn" onclick="saveModuleSettings('${mod}')">حفظ الإعدادات</button></div>`;
 }
 function saveModuleSettings(mod){
@@ -3917,7 +3965,7 @@ function saveModuleSettings(mod){
    accounts:{cash:val("ms_acc_cash"),bank:val("ms_acc_bank"),receivable:val("ms_acc_recv"),
     payable:val("ms_acc_pay"),revenue:val("ms_acc_rev"),expense:val("ms_acc_exp"),vat:val("ms_acc_vat"),
     inventory:val("ms_acc_inv"),cogs:val("ms_acc_cogs"),grni:val("ms_acc_grni"),
-    scrap:val("ms_acc_scrap"),advances:val("ms_acc_adv")}};
+    scrap:val("ms_acc_scrap"),advances:val("ms_acc_adv"),wip:val("ms_acc_wip"),card:val("ms_acc_card")}};
  if(mod==="inv")S.moduleSettings.inv={valuation:val("ms_valuation"),defaultLocation:val("ms_defloc"),expiryAlertDays:num("ms_expiry"),
    negativeStock:val("ms_negative"),lowStockAlert:chk("ms_lowstock"),reorderEnabled:chk("ms_reorder"),
    trackingEnabled:chk("ms_tracking"),barcodeEnabled:chk("ms_barcode")};
@@ -3929,7 +3977,12 @@ function saveModuleSettings(mod){
    approvalThreshold:num("ms_approval"),paymentTermsDays:num("ms_purch_terms"),
    threeWayMatch:chk("ms_3way"),priceTolerancePct:num("ms_pricetol")};
  if(mod==="hr")S.moduleSettings.hr={docExpiryAlertDays:num("ms_docexp"),lateGraceMinutes:num("ms_grace"),
-   workEnd:val("ms_workend")||"16:00",weekend:val("ms_weekend").trim()};
+   workEnd:val("ms_workend")||"16:00",weekend:val("ms_weekend").trim(),
+   wpsEmployerIban:val("ms_wps_iban").replace(/\s/g,"").toUpperCase(),
+   wpsEstablishmentId:val("ms_wps_est").trim(),wpsBank:val("ms_wps_bank").trim()};
+ if(mod==="pos")S.moduleSettings.pos={defaultLocation:val("ms_pos_loc"),allowNegativeStock:chk("ms_pos_neg"),
+   receiptHeader:val("ms_pos_head").trim(),receiptFooter:val("ms_pos_foot").trim()};
+ if(mod==="mfg")S.moduleSettings.mfg={defaultLocation:val("ms_mfg_loc"),allowNegativeStock:chk("ms_mfg_neg")};
  if(mod==="acc"){S.lockDate=val("ms_lock");S.journalSettings.allowDeletePosted=S.moduleSettings.acc.allowDeletePosted;}
  if(mod==="inv"){S.invSettings.valuation=S.moduleSettings.inv.valuation;reconcileInventory();}
  if(mod==="hr"&&S.hrSettings)S.hrSettings.lateGraceMinutes=S.moduleSettings.hr.lateGraceMinutes;
@@ -3983,6 +4036,693 @@ async function resetSystem(){
  view="dash";render();
  alert("تم تصفير النظام. النسخة الاحتياطية قبل التصفير نزلت على جهازك.");}
 function resetData(){view="set";render();}
+/* ===== Odoo-gap batch: advanced tools per module ===== */
+const ADV_COLLS=["activities","attachmentsMeta","bankStatements","recurringEntries","assets","budgets","currencies","pricelistRules","landedCosts","approvals","recurringInvoices","sequences","fiscalClosings","emailTemplates","portalTokens","crmLeads","vendorQuotes","qualityChecks","expenseClaims","reservations","stockRoutes"];
+function ensureAdv(){if(!S)return;for(const c of ADV_COLLS)if(!Array.isArray(S[c]))S[c]=[];
+ if(!S.currencies.length)S.currencies=[{id:"cur1",code:"SAR",name:"ريال سعودي",rate:1},{id:"cur2",code:"USD",name:"دولار أمريكي",rate:3.75},{id:"cur3",code:"EGP",name:"جنيه مصري",rate:0.08}];
+ if(!S.emailTemplates.length)S.emailTemplates=[{id:"et1",name:"إرسال فاتورة",subject:"فاتورة {no} من {company}",body:"مرحبًا {partner}،\nفاتورتكم رقم {no} بقيمة {total} {currency}، وتستحق في {due}.\nشكرًا لتعاملكم معنا."},{id:"et2",name:"تذكير بالسداد",subject:"تذكير بسداد فاتورة {no}",body:"مرحبًا {partner}،\nنذكّركم بسداد الفاتورة {no} بقيمة {total} {currency} المستحقة في {due}."}];
+ if(!S.sequences.length)S.sequences=[["INV","فواتير العملاء"],["BILL","فواتير الموردين"],["SO","أوامر البيع"],["PO","أوامر الشراء"],["PAY","الدفعات"],["WH","عمليات المخزون"]].map(([p,n])=>({id:"seq"+p,prefix:p,name:n,next:1,padding:4}));}
+function advSave(){ensureAdv();save();render();}
+function advDel(coll,id){if(!confirm("حذف هذا السجل؟"))return;S[coll]=S[coll].filter(x=>x.id!==id);auditDel("حذف متقدم",coll,id,0,0,"",null);advSave();}
+function advTable(coll,heads,rowFn){const rows=S[coll].map(r=>rowFn(r)+`<td><button class="btn danger sm" onclick="advDel('${coll}','${r.id}')">حذف</button></td></tr>`);
+ return tbl([...heads,""],rows);}
+function fld(id,label,type,val){return `<div class="f"><label>${label}</label><input id="${id}" type="${type||"text"}" value="${esc(val??"")}"></div>`;}
+function selFld(id,label,opts){return `<div class="f"><label>${label}</label><select id="${id}">${opts}</select></div>`;}
+const gv=id=>{const e=document.getElementById(id);return e?e.value.trim():"";};
+const gn=id=>+gv(id)||0;
+function advModal(title,body,saveFn){openModal(`<h3>${title}</h3>${body}<div class="foot"><button class="btn" onclick="${saveFn}">حفظ</button><button class="btn sec" onclick="closeModal()">إلغاء</button></div>`,true);}
+/* chatter + activities + attachments */
+function advActivity(){advModal("نشاط / ملاحظة على سجل",fld("a_ref","مرجع السجل (رقم فاتورة/أمر/عميل)")+fld("a_title","العنوان")+selFld("a_type","النوع",["ملاحظة","مكالمة","اجتماع","مهمة","متابعة سداد"].map(x=>`<option>${x}</option>`).join(""))+fld("a_due","تاريخ الاستحقاق","date",today())+fld("a_note","التفاصيل"),"advActivitySave()");}
+function advActivitySave(){S.activities.unshift({id:uid(),ref:gv("a_ref"),title:gv("a_title"),type:gv("a_type"),due:gv("a_due"),note:gv("a_note"),state:"مفتوح",user:actorName(),at:new Date().toISOString().slice(0,16).replace("T"," ")});closeModal();advSave();}
+function advActDone(id){const a=S.activities.find(x=>x.id===id);if(a)a.state=a.state==="مفتوح"?"منجز":"مفتوح";advSave();}
+function advAttach(){advModal("مرفق (بيانات ورابط)",fld("at_ref","مرجع السجل")+fld("at_name","اسم الملف")+fld("at_url","رابط الملف (Drive وغيره)")+fld("at_size","الحجم/ملاحظة"),"advAttachSave()");}
+function advAttachSave(){S.attachmentsMeta.unshift({id:uid(),ref:gv("at_ref"),name:gv("at_name"),url:gv("at_url"),size:gv("at_size"),user:actorName(),at:today()});closeModal();advSave();}
+/* bank reconciliation */
+function advBankImport(){advModal("استيراد كشف بنك CSV",`<div class="f"><label>الصق سطور CSV: التاريخ,البيان,المبلغ,المرجع</label><textarea id="bs_csv" rows="8" placeholder="2026-12-24,تحويل عميل,1150,INV-0001"></textarea></div>`,"advBankImportSave()");}
+function advBankImportSave(){let n=0;for(const line of gv("bs_csv").split(/\n/)){const p=line.split(",").map(x=>x.trim());if(p.length<3||isNaN(+p[2]))continue;
+ S.bankStatements.push({id:uid(),date:p[0],desc:p[1],amount:+p[2],ref:p[3]||"",state:"غير مسوّى",matched:""});n++;}
+ closeModal();advBankAutoMatch();alert("تم استيراد "+n+" سطر ومحاولة التسوية التلقائية");}
+function advBankAutoMatch(){ensureAdv();let m=0;for(const b of S.bankStatements){if(b.state==="مسوّى")continue;
+ const pay=S.payments.find(p=>Math.abs(Math.abs(+p.amount)-Math.abs(b.amount))<0.01&&(!b.ref||(p.allocations||[]).some(a=>{const d=[...S.sales,...S.purch].find(x=>x.id===a.docId);return d&&d.no===b.ref;})));
+ const jr=S.journals.find(j=>j.state==="posted"&&j.lines.some(l=>l.account===da("bank")&&Math.abs((+l.debit||0)-(+l.credit||0)-b.amount)<0.01));
+ if(pay||jr){b.state="مسوّى";b.matched=pay?pay.no:(jr.ref||jr.desc);m++;}}
+ save();render();return m;}
+/* recurring entries + assets + budgets + currencies */
+function advRecurring(){advModal("قيد متكرر / مصروف مؤجل",fld("r_name","الاسم")+selFld("r_freq","التكرار",["شهري","ربع سنوي","سنوي"].map(x=>`<option>${x}</option>`).join(""))+fld("r_next","التاريخ القادم","date",today())+selFld("r_dr","حساب مدين",accOptions())+selFld("r_cr","حساب دائن",accOptions())+fld("r_amt","المبلغ","number"),"advRecurringSave()");}
+function advRecurringSave(){S.recurringEntries.push({id:uid(),name:gv("r_name"),freq:gv("r_freq"),next:gv("r_next"),debit:gv("r_dr"),credit:gv("r_cr"),amount:gn("r_amt"),lastRun:""});closeModal();advSave();}
+function advRunRecurring(id){const r=S.recurringEntries.find(x=>x.id===id);if(!r)return;if(lockGuard(r.next))return;
+ S.journals.push({id:uid(),date:r.next,ref:"REC-"+r.name,desc:"قيد متكرر: "+r.name,journal:"عام",state:"draft",partner:"",lines:[{account:r.debit,debit:r.amount,credit:0},{account:r.credit,debit:0,credit:r.amount}]});
+ r.lastRun=r.next;const d=new Date(r.next+"T00:00:00");d.setMonth(d.getMonth()+(r.freq==="شهري"?1:r.freq==="ربع سنوي"?3:12));r.next=d.toISOString().slice(0,10);advSave();alert("تم إنشاء قيد مسودة للمراجعة والترحيل");}
+function advAsset(){advModal("أصل ثابت",fld("as_name","اسم الأصل")+fld("as_date","تاريخ الشراء","date",today())+fld("as_cost","التكلفة","number")+fld("as_salvage","قيمة الخردة","number","0")+fld("as_life","العمر بالشهور","number","60")+selFld("as_exp","حساب مصروف الإهلاك",accOptions())+selFld("as_acc","حساب مجمع الإهلاك",accOptions()),"advAssetSave()");}
+function advAssetSave(){S.assets.push({id:uid(),name:gv("as_name"),date:gv("as_date"),cost:gn("as_cost"),salvage:gn("as_salvage"),life:Math.max(gn("as_life"),1),exp:gv("as_exp"),acc:gv("as_acc"),depreciated:0,lastRun:""});closeModal();advSave();}
+function advDepreciate(id){const a=S.assets.find(x=>x.id===id);if(!a)return;const monthly=Math.round((a.cost-a.salvage)/a.life*100)/100;
+ const amt=Math.min(monthly,Math.max(a.cost-a.salvage-a.depreciated,0));if(amt<=0){alert("الأصل مهلك بالكامل");return;}
+ S.journals.push({id:uid(),date:today(),ref:"DEP-"+a.name,desc:"إهلاك شهري: "+a.name,journal:"عام",state:"draft",partner:"",lines:[{account:a.exp,debit:amt,credit:0},{account:a.acc,debit:0,credit:amt}]});
+ a.depreciated=Math.round((a.depreciated+amt)*100)/100;a.lastRun=today();advSave();alert("تم إنشاء قيد إهلاك مسودة "+fmt(amt));}
+function advBudget(){advModal("موازنة",fld("b_name","الاسم")+fld("b_period","الفترة (yyyy-mm)")+selFld("b_acc","الحساب",accOptions())+fld("b_amt","المبلغ المخطط","number"),"advBudgetSave()");}
+function advBudgetSave(){S.budgets.push({id:uid(),name:gv("b_name"),period:gv("b_period"),account:gv("b_acc"),amount:gn("b_amt")});closeModal();advSave();}
+function budgetActual(b){let t=0;for(const j of S.journals){if(j.state!=="posted"||!String(j.date).startsWith(b.period))continue;
+ for(const l of j.lines)if(l.account===b.account)t+=(+l.debit||0)-(+l.credit||0);}return Math.round(t*100)/100;}
+function advCurrency(){advModal("عملة وسعر صرف",fld("cu_code","الكود (USD)")+fld("cu_name","الاسم")+fld("cu_rate","السعر مقابل الريال","number"),"advCurrencySave()");}
+function advCurrencySave(){S.currencies.push({id:uid(),code:gv("cu_code").toUpperCase(),name:gv("cu_name"),rate:gn("cu_rate")});closeModal();advSave();}
+/* fiscal closing */
+function advFiscalClose(){const y=prompt("سنة الإقفال (مثال 2026)");if(!y)return;
+ if(S.fiscalClosings.some(f=>f.year===y)){alert("السنة مقفلة بالفعل");return;}
+ let rev=0,exp=0;const lines=[];
+ for(const a of S.accounts){if(!["إيرادات","مصروفات"].includes(a.type))continue;
+  let bal=0;for(const j of S.journals){if(j.state!=="posted"||!String(j.date).startsWith(y))continue;
+   for(const l of j.lines)if(l.account===a.id)bal+=(+l.debit||0)-(+l.credit||0);}
+  if(Math.abs(bal)<0.01)continue;if(a.type==="إيرادات")rev+=-bal;else exp+=bal;
+  lines.push(bal>0?{account:a.id,debit:0,credit:Math.round(bal*100)/100}:{account:a.id,debit:Math.round(-bal*100)/100,credit:0});}
+ const profit=Math.round((rev-exp)*100)/100;const re=S.accounts.find(a=>a.name.includes("أرباح محتجزة"))||S.accounts.find(a=>a.id==="a7");
+ lines.push(profit>=0?{account:re.id,debit:0,credit:profit}:{account:re.id,debit:-profit,credit:0});
+ if(!confirm("إقفال "+y+": إيرادات "+fmt(rev)+" مصروفات "+fmt(exp)+" صافي "+fmt(profit)+"\nسيُنشأ قيد إقفال مسودة وقفل الفترة حتى "+y+"-12-31"))return;
+ S.journals.push({id:uid(),date:y+"-12-31",ref:"CLOSE-"+y,desc:"قيد إقفال السنة المالية "+y,journal:"عام",state:"draft",partner:"",lines});
+ S.fiscalClosings.push({id:uid(),year:y,revenue:Math.round(rev*100)/100,expenses:Math.round(exp*100)/100,profit,at:today(),user:actorName()});
+ S.lockDate=y+"-12-31";advSave();alert("تم إنشاء قيد الإقفال مسودة — راجعه ورحّله من القيود اليومية");}
+/* sequences */
+function advSeqRepair(){ensureAdv();const all=[...S.sales,...S.purch,...S.payments,...S.stockOps];let report=[];
+ for(const s of S.sequences){let mx=0;for(const d of all){const m=String(d.no||"").match(new RegExp("^"+s.prefix+"-(\\d+)$"));if(m)mx=Math.max(mx,+m[1]);}
+  s.next=mx+1;report.push(s.prefix+" التالي "+s.next);}
+ const nos=all.map(d=>d.no).filter(Boolean);const dup=[...new Set(nos.filter((x,i)=>nos.indexOf(x)!==i))];
+ advSave();alert(report.join("\n")+(dup.length?"\nأرقام مكررة موجودة: "+dup.join(", "):"\nلا توجد أرقام مكررة"));}
+/* sales: CRM, pricelist rules, recurring invoices, portal, templates */
+function advLead(){advModal("فرصة بيع CRM",fld("l_name","العميل المحتمل")+fld("l_phone","الجوال")+fld("l_value","القيمة المتوقعة","number")+selFld("l_stage","المرحلة",["جديد","مؤهل","عرض سعر","تفاوض","فاز","خسر"].map(x=>`<option>${x}</option>`).join(""))+fld("l_next","الخطوة التالية"),"advLeadSave()");}
+function advLeadSave(){S.crmLeads.unshift({id:uid(),name:gv("l_name"),phone:gv("l_phone"),value:gn("l_value"),stage:gv("l_stage"),next:gv("l_next"),user:actorName()});closeModal();advSave();}
+function advLeadStage(id){const l=S.crmLeads.find(x=>x.id===id);const stages=["جديد","مؤهل","عرض سعر","تفاوض","فاز","خسر"];
+ if(l)l.stage=stages[Math.min(stages.indexOf(l.stage)+1,stages.length-1)];advSave();}
+function advPriceRule(){advModal("قاعدة قائمة أسعار",fld("pr_name","الاسم")+selFld("pr_item","الصنف",S.items.map(i=>`<option value="${i.id}">${esc(i.name)}</option>`).join(""))+fld("pr_min","من كمية","number","1")+selFld("pr_type","النوع",["خصم %","سعر ثابت"].map(x=>`<option>${x}</option>`).join(""))+fld("pr_val","القيمة","number"),"advPriceRuleSave()");}
+function advPriceRuleSave(){S.pricelistRules.push({id:uid(),name:gv("pr_name"),item:gv("pr_item"),minQty:gn("pr_min"),type:gv("pr_type"),value:gn("pr_val")});closeModal();advSave();}
+function rulePrice(itemId,qty){const i=itemOf(itemId);let p=+i.price||0;
+ for(const r of S.pricelistRules.filter(x=>x.item===itemId&&qty>=+x.minQty).sort((a,b)=>b.minQty-a.minQty)){
+  p=r.type==="خصم %"?p*(1-r.value/100):r.value;break;}return Math.round(p*100)/100;}
+function advRecInv(){advModal("فاتورة متكررة / اشتراك",selFld("ri_cust","العميل",S.customers.map(c=>`<option value="${c.id}">${esc(c.name)}</option>`).join(""))+selFld("ri_item","الصنف/الخدمة",S.items.map(i=>`<option value="${i.id}">${esc(i.name)}</option>`).join(""))+fld("ri_qty","الكمية","number","1")+fld("ri_price","السعر","number")+selFld("ri_freq","التكرار",["شهري","ربع سنوي","سنوي"].map(x=>`<option>${x}</option>`).join(""))+fld("ri_next","التاريخ القادم","date",today()),"advRecInvSave()");}
+function advRecInvSave(){S.recurringInvoices.push({id:uid(),customer:gv("ri_cust"),item:gv("ri_item"),qty:gn("ri_qty"),price:gn("ri_price"),freq:gv("ri_freq"),next:gv("ri_next"),lastRun:""});closeModal();advSave();}
+function advRunRecInv(id){const r=S.recurringInvoices.find(x=>x.id===id);if(!r)return;const i=itemOf(r.item);
+ const no=(gs().invoicePrefix||"INV")+"-"+String(S.sales.filter(x=>x.kind==="فاتورة").length+1).padStart(4,"0");
+ S.sales.push({id:uid(),no,kind:"فاتورة",party:r.customer,date:r.next,dueDate:addDays(r.next,30),posted:false,state:"draft",discount:0,vat:taxRate(),lines:[{item:r.item,qty:r.qty,price:r.price||i.price,cost:i.cost||0,discount:0,tax:taxRate(),unitKind:"base"}]});
+ r.lastRun=r.next;const d=new Date(r.next+"T00:00:00");d.setMonth(d.getMonth()+(r.freq==="شهري"?1:r.freq==="ربع سنوي"?3:12));r.next=d.toISOString().slice(0,10);advSave();alert("تم إنشاء فاتورة مسودة "+no);}
+function advPortal(){const inv=S.sales.filter(d=>d.kind==="فاتورة");if(!inv.length){alert("لا توجد فواتير");return;}
+ advModal("رابط بوابة عميل (قراءة فقط)",selFld("pt_inv","الفاتورة",inv.map(d=>`<option value="${d.id}">${esc(d.no)} — ${esc(customerOf(d.party).name)}</option>`).join(""))+fld("pt_exp","ينتهي في","date",addDays(today(),30)),"advPortalSave()");}
+function advPortalSave(){const token=uid()+uid();S.portalTokens.push({id:uid(),docId:gv("pt_inv"),token,expires:gv("pt_exp"),at:today()});
+ closeModal();save();const co=(ME&&ME.company&&ME.company.code)||"main";
+ prompt("رابط البوابة للعميل (قراءة فقط):",location.origin+"/api/portal/"+co+"/"+token);render();}
+function advTemplate(){advModal("قالب رسالة",fld("et_name","الاسم")+fld("et_subject","الموضوع")+`<div class="f"><label>النص — متغيرات: {no} {partner} {total} {currency} {due} {company}</label><textarea id="et_body" rows="5"></textarea></div>`,"advTemplateSave()");}
+function advTemplateSave(){S.emailTemplates.push({id:uid(),name:gv("et_name"),subject:gv("et_subject"),body:gv("et_body")});closeModal();advSave();}
+function advSendTemplate(){const inv=S.sales.filter(d=>d.kind==="فاتورة");if(!inv.length){alert("لا توجد فواتير");return;}
+ advModal("إرسال بقالب",selFld("st_tpl","القالب",S.emailTemplates.map(t=>`<option value="${t.id}">${esc(t.name)}</option>`).join(""))+selFld("st_inv","الفاتورة",inv.map(d=>`<option value="${d.id}">${esc(d.no)}</option>`).join("")),"advSendTemplateGo()");}
+function advSendTemplateGo(){const t=S.emailTemplates.find(x=>x.id===gv("st_tpl")),d=S.sales.find(x=>x.id===gv("st_inv"));if(!t||!d)return;
+ const fill=s=>s.replaceAll("{no}",d.no).replaceAll("{partner}",customerOf(d.party).name).replaceAll("{total}",fmt(calcDoc(d.lines,d.discount,d.vat).total)).replaceAll("{currency}",cur()).replaceAll("{due}",d.dueDate||"").replaceAll("{company}",S.company.name);
+ closeModal();const phone=(customerOf(d.party).phone||"").replace(/\D/g,"");
+ if(phone)window.open("https://wa.me/"+phone+"?text="+encodeURIComponent(fill(t.subject)+"\n"+fill(t.body)),"_blank");
+ else prompt("نص الرسالة:",fill(t.subject)+"\n"+fill(t.body));}
+/* inventory/purchase: variants, reservations, routes, quality, landed, vendor quotes, approvals */
+function advVariant(){advModal("متغير منتج",selFld("v_item","المنتج الأساسي",S.items.map(i=>`<option value="${i.id}">${esc(i.name)}</option>`).join(""))+fld("v_attr","الخاصية (مثال: الحجم: كبير)")+fld("v_price","سعر إضافي/سعر البيع","number"),"advVariantSave()");}
+function advVariantSave(){const base=itemOf(gv("v_item"));const v=JSON.parse(JSON.stringify(base));
+ v.id=uid();v.name=base.name+" — "+gv("v_attr");v.code=(base.code||"")+"-"+gv("v_attr").replace(/\s+/g,"");v.barcode="";v.parentItem=base.id;v.variant=gv("v_attr");
+ if(gn("v_price"))v.price=gn("v_price");S.items.push(v);closeModal();advSave();alert("تم إنشاء المتغير كصنف مستقل برصيد وسعر خاص");}
+function advReserve(){advModal("حجز مخزون",selFld("rs_item","الصنف",S.items.map(i=>`<option value="${i.id}">${esc(i.name)} (متاح ${stockOf(S,i.id)})</option>`).join(""))+fld("rs_qty","الكمية","number")+fld("rs_ref","لأمر/عميل")+fld("rs_until","حتى تاريخ","date",addDays(today(),7)),"advReserveSave()");}
+function advReserveSave(){S.reservations.push({id:uid(),item:gv("rs_item"),qty:gn("rs_qty"),ref:gv("rs_ref"),until:gv("rs_until"),state:"محجوز"});closeModal();advSave();}
+function advRoute(){advModal("قاعدة مسار مخزون",fld("rt_name","الاسم")+selFld("rt_from","من موقع",S.locations.map(l=>`<option value="${l.id}">${esc(l.name)}</option>`).join(""))+selFld("rt_to","إلى موقع",S.locations.map(l=>`<option value="${l.id}">${esc(l.name)}</option>`).join(""))+fld("rt_trigger","المحفز (استلام/تسليم)") ,"advRouteSave()");}
+function advRouteSave(){S.stockRoutes.push({id:uid(),name:gv("rt_name"),fromLoc:gv("rt_from"),toLoc:gv("rt_to"),trigger:gv("rt_trigger")});closeModal();advSave();}
+function advRouteRun(id){const r=S.stockRoutes.find(x=>x.id===id);if(!r)return;
+ S.stockOps.push({id:uid(),no:"WH/"+String(S.stockOps.length+1).padStart(4,"0"),type:"transfer",date:today(),state:"draft",fromLoc:r.fromLoc,toLoc:r.toLoc,ref:"مسار: "+r.name,lines:[]});
+ advSave();alert("تم إنشاء تحويل داخلي مسودة — أكمل سطوره من العمليات");}
+function advQuality(){advModal("فحص جودة",selFld("q_item","الصنف",S.items.map(i=>`<option value="${i.id}">${esc(i.name)}</option>`).join(""))+fld("q_ref","مرجع الاستلام")+selFld("q_result","النتيجة",["ناجح","فاشل","قيد الفحص"].map(x=>`<option>${x}</option>`).join(""))+fld("q_note","ملاحظة"),"advQualitySave()");}
+function advQualitySave(){S.qualityChecks.unshift({id:uid(),item:gv("q_item"),ref:gv("q_ref"),result:gv("q_result"),note:gv("q_note"),date:today(),user:actorName()});closeModal();advSave();}
+function advLanded(){advModal("تكلفة إضافية على الاستلام (شحن/جمارك)",fld("lc_ref","مرجع أمر الشراء/الاستلام")+fld("lc_desc","الوصف")+fld("lc_amt","المبلغ","number")+selFld("lc_item","توزيع على صنف",S.items.map(i=>`<option value="${i.id}">${esc(i.name)}</option>`).join(""))+fld("lc_qty","كمية الاستلام","number","1")+selFld("lc_acc","حساب التكلفة/المصروف",accOptions()),"advLandedSave()");}
+function advLandedSave(){const amt=gn("lc_amt"),qty=Math.max(gn("lc_qty"),1),i=S.items.find(x=>x.id===gv("lc_item"));
+ const per=Math.round(amt/qty*100)/100;if(i)i.cost=Math.round(((+i.cost||0)+per)*100)/100;
+ S.landedCosts.push({id:uid(),ref:gv("lc_ref"),desc:gv("lc_desc"),amount:amt,item:gv("lc_item"),qty,perUnit:per,date:today()});
+ S.journals.push({id:uid(),date:today(),ref:"LC-"+gv("lc_ref"),desc:"تكلفة إضافية: "+gv("lc_desc"),journal:"عام",state:"draft",partner:"",lines:[{account:da("inventory"),debit:amt,credit:0},{account:gv("lc_acc"),debit:0,credit:amt}]});
+ closeModal();advSave();alert("زادت تكلفة الصنف "+fmt(per)+" للوحدة وأُنشئ قيد مسودة");}
+function advVendorQuote(){advModal("عرض مورد للمقارنة",fld("vq_req","طلب/صنف")+selFld("vq_vendor","المورد",S.suppliers.map(v=>`<option value="${v.id}">${esc(v.name)}</option>`).join(""))+fld("vq_price","السعر","number")+fld("vq_lead","مدة التوريد بالأيام","number")+fld("vq_valid","صالح حتى","date",addDays(today(),30)),"advVendorQuoteSave()");}
+function advVendorQuoteSave(){S.vendorQuotes.push({id:uid(),req:gv("vq_req"),vendor:gv("vq_vendor"),price:gn("vq_price"),lead:gn("vq_lead"),valid:gv("vq_valid")});closeModal();advSave();}
+function advApproval(){advModal("طلب اعتماد",fld("ap_ref","مرجع المستند")+fld("ap_title","العنوان")+fld("ap_amt","المبلغ","number")+fld("ap_to","المعتمد"),"advApprovalSave()");}
+function advApprovalSave(){S.approvals.unshift({id:uid(),ref:gv("ap_ref"),title:gv("ap_title"),amount:gn("ap_amt"),approver:gv("ap_to"),state:"بانتظار الاعتماد",user:actorName(),at:today()});closeModal();advSave();}
+function advApprove(id,ok){const a=S.approvals.find(x=>x.id===id);if(a){a.state=ok?"معتمد":"مرفوض";a.decidedBy=actorName();a.decidedAt=today();}advSave();}
+/* HR expenses */
+function advExpense(){advModal("مطالبة مصروف موظف",selFld("ex_emp","الموظف",S.employees.map(e=>`<option value="${e.id}">${esc(e.name)}</option>`).join(""))+fld("ex_desc","الوصف")+fld("ex_amt","المبلغ","number")+selFld("ex_acc","حساب المصروف",accOptions()),"advExpenseSave()");}
+function advExpenseSave(){S.expenseClaims.unshift({id:uid(),employee:gv("ex_emp"),desc:gv("ex_desc"),amount:gn("ex_amt"),account:gv("ex_acc"),state:"بانتظار الاعتماد",date:today()});closeModal();advSave();}
+function advExpenseApprove(id){const e=S.expenseClaims.find(x=>x.id===id);if(!e||e.state!=="بانتظار الاعتماد")return;
+ e.state="معتمد";S.journals.push({id:uid(),date:today(),ref:"EXP-"+empOf(e.employee).name,desc:"مصروف موظف: "+e.desc,journal:"عام",state:"draft",partner:empOf(e.employee).name,lines:[{account:e.account,debit:e.amount,credit:0},{account:da("cash"),debit:0,credit:e.amount}]});advSave();}
+/* panels */
+function advPanelAcc(){return `<div class="panel"><h3>أدوات متقدمة — المحاسبة</h3>
+ <div class="bar"><button class="btn sec sm" onclick="advBankImport()">استيراد كشف بنك</button>
+ <button class="btn sec sm" onclick="advBankAutoMatch();alert('تمت التسوية التلقائية')">تسوية تلقائية</button>
+ <button class="btn sec sm" onclick="advRecurring()">+ قيد متكرر</button>
+ <button class="btn sec sm" onclick="advAsset()">+ أصل ثابت</button>
+ <button class="btn sec sm" onclick="advBudget()">+ موازنة</button>
+ <button class="btn sec sm" onclick="advCurrency()">+ عملة</button>
+ <button class="btn sec sm" onclick="advFiscalClose()">إقفال سنة مالية</button>
+ <button class="btn sec sm" onclick="advSeqRepair()">فحص التسلسلات</button></div>
+ <h4>كشف البنك والتسوية</h4>${advTable("bankStatements",["التاريخ","البيان","المبلغ","المرجع","الحالة","سوّي مع"],b=>`<tr><td>${b.date}</td><td>${esc(b.desc)}</td><td class="num">${fmt(b.amount)}</td><td>${esc(b.ref)}</td><td>${esc(b.state)}</td><td>${esc(b.matched||"—")}</td>`)}
+ <h4>القيود المتكررة والمؤجلة</h4>${advTable("recurringEntries",["الاسم","التكرار","القادم","المبلغ",""],r=>`<tr><td>${esc(r.name)}</td><td>${r.freq}</td><td>${r.next}</td><td class="num">${fmt(r.amount)}</td><td><button class="btn sec sm" onclick="advRunRecurring('${r.id}')">تشغيل الآن</button></td>`)}
+ <h4>الأصول الثابتة والإهلاك</h4>${advTable("assets",["الأصل","التكلفة","المهلك","القيمة الدفترية",""],a=>`<tr><td>${esc(a.name)}</td><td class="num">${fmt(a.cost)}</td><td class="num">${fmt(a.depreciated)}</td><td class="num">${fmt(a.cost-a.depreciated)}</td><td><button class="btn sec sm" onclick="advDepreciate('${a.id}')">إهلاك شهر</button></td>`)}
+ <h4>الموازنات مقابل الفعلي</h4>${advTable("budgets",["الموازنة","الفترة","الحساب","المخطط","الفعلي","الفرق"],b=>`<tr><td>${esc(b.name)}</td><td>${b.period}</td><td>${esc(accName(b.account))}</td><td class="num">${fmt(b.amount)}</td><td class="num">${fmt(budgetActual(b))}</td><td class="num">${fmt(b.amount-budgetActual(b))}</td>`)}
+ <h4>العملات وأسعار الصرف</h4>${advTable("currencies",["الكود","الاسم","السعر مقابل الريال"],c=>`<tr><td>${esc(c.code)}</td><td>${esc(c.name)}</td><td class="num">${c.rate}</td>`)}
+ <h4>التسلسلات</h4>${advTable("sequences",["البادئة","المستند","التالي"],s=>`<tr><td>${esc(s.prefix)}</td><td>${esc(s.name)}</td><td class="num">${s.next}</td>`)}
+ </div>`;}
+function advPanelSales(){return `<div class="panel"><h3>أدوات متقدمة — المبيعات</h3>
+ <div class="bar"><button class="btn sec sm" onclick="advLead()">+ فرصة CRM</button>
+ <button class="btn sec sm" onclick="advPriceRule()">+ قاعدة أسعار</button>
+ <button class="btn sec sm" onclick="advRecInv()">+ فاتورة متكررة</button>
+ <button class="btn sec sm" onclick="advPortal()">رابط بوابة عميل</button>
+ <button class="btn sec sm" onclick="advTemplate()">+ قالب رسالة</button>
+ <button class="btn sec sm" onclick="advSendTemplate()">إرسال بقالب</button></div>
+ <h4>فرص CRM</h4>${advTable("crmLeads",["العميل المحتمل","الجوال","القيمة","المرحلة","الخطوة التالية",""],l=>`<tr><td>${esc(l.name)}</td><td>${esc(l.phone)}</td><td class="num">${fmt(l.value)}</td><td>${esc(l.stage)}</td><td>${esc(l.next)}</td><td><button class="btn sec sm" onclick="advLeadStage('${l.id}')">المرحلة التالية</button></td>`)}
+ <h4>قواعد قوائم الأسعار</h4>${advTable("pricelistRules",["القاعدة","الصنف","من كمية","النوع","القيمة"],r=>`<tr><td>${esc(r.name)}</td><td>${esc(itemOf(r.item).name)}</td><td class="num">${r.minQty}</td><td>${r.type}</td><td class="num">${r.value}</td>`)}
+ <h4>الفواتير المتكررة والاشتراكات</h4>${advTable("recurringInvoices",["العميل","الصنف","الكمية","السعر","التكرار","القادم",""],r=>`<tr><td>${esc(customerOf(r.customer).name)}</td><td>${esc(itemOf(r.item).name)}</td><td class="num">${r.qty}</td><td class="num">${fmt(r.price)}</td><td>${r.freq}</td><td>${r.next}</td><td><button class="btn sec sm" onclick="advRunRecInv('${r.id}')">إنشاء الآن</button></td>`)}
+ <h4>روابط بوابة العملاء</h4>${advTable("portalTokens",["الفاتورة","ينتهي","أُنشئ"],p=>`<tr><td>${esc((S.sales.find(d=>d.id===p.docId)||{}).no||"—")}</td><td>${p.expires}</td><td>${p.at}</td>`)}
+ </div>`;}
+function advPanelInv(){const avail=i=>stockOf(S,i.id)-S.reservations.filter(r=>r.item===i.id&&r.state==="محجوز").reduce((t,r)=>t+ +r.qty,0);
+ return `<div class="panel"><h3>أدوات متقدمة — المخزون</h3>
+ <div class="bar"><button class="btn sec sm" onclick="advVariant()">+ متغير منتج</button>
+ <button class="btn sec sm" onclick="advReserve()">حجز مخزون</button>
+ <button class="btn sec sm" onclick="advRoute()">+ قاعدة مسار</button>
+ <button class="btn sec sm" onclick="advQuality()">فحص جودة</button>
+ <button class="btn sec sm" onclick="advLanded()">تكلفة إضافية</button></div>
+ <h4>المتاح بعد الحجز</h4>${tbl(["الصنف","الرصيد","المحجوز","المتاح"],S.items.map(i=>`<tr><td>${esc(i.name)}</td><td class="num">${stockOf(S,i.id)}</td><td class="num">${stockOf(S,i.id)-avail(i)}</td><td class="num">${avail(i)}</td></tr>`))}
+ <h4>الحجوزات</h4>${advTable("reservations",["الصنف","الكمية","لأمر/عميل","حتى","الحالة"],r=>`<tr><td>${esc(itemOf(r.item).name)}</td><td class="num">${r.qty}</td><td>${esc(r.ref)}</td><td>${r.until}</td><td>${r.state}</td>`)}
+ <h4>قواعد المسارات</h4>${advTable("stockRoutes",["المسار","من","إلى","المحفز",""],r=>`<tr><td>${esc(r.name)}</td><td>${esc(locName(r.fromLoc))}</td><td>${esc(locName(r.toLoc))}</td><td>${esc(r.trigger)}</td><td><button class="btn sec sm" onclick="advRouteRun('${r.id}')">تنفيذ</button></td>`)}
+ <h4>فحوص الجودة</h4>${advTable("qualityChecks",["التاريخ","الصنف","المرجع","النتيجة","ملاحظة"],q=>`<tr><td>${q.date}</td><td>${esc(itemOf(q.item).name)}</td><td>${esc(q.ref)}</td><td>${q.result}</td><td>${esc(q.note)}</td>`)}
+ <h4>التكاليف الإضافية</h4>${advTable("landedCosts",["التاريخ","المرجع","الوصف","المبلغ","للوحدة"],l=>`<tr><td>${l.date}</td><td>${esc(l.ref)}</td><td>${esc(l.desc)}</td><td class="num">${fmt(l.amount)}</td><td class="num">${fmt(l.perUnit)}</td>`)}
+ </div>`;}
+function advPanelPurch(){const best={};for(const q of S.vendorQuotes){if(!best[q.req]||q.price<best[q.req].price)best[q.req]=q;}
+ return `<div class="panel"><h3>أدوات متقدمة — المشتريات</h3>
+ <div class="bar"><button class="btn sec sm" onclick="advVendorQuote()">+ عرض مورد</button>
+ <button class="btn sec sm" onclick="advApproval()">طلب اعتماد</button>
+ <button class="btn sec sm" onclick="advLanded()">تكلفة إضافية</button></div>
+ <h4>مقارنة عروض الموردين</h4>${advTable("vendorQuotes",["الطلب/الصنف","المورد","السعر","التوريد","صالح حتى","الأفضل"],q=>`<tr><td>${esc(q.req)}</td><td>${esc(vendorOf(q.vendor).name)}</td><td class="num">${fmt(q.price)}</td><td class="num">${q.lead} يوم</td><td>${q.valid}</td><td>${best[q.req]===q?'<span class="badge ok">الأقل سعرًا</span>':""}</td>`)}
+ <h4>الاعتمادات</h4>${advTable("approvals",["المرجع","العنوان","المبلغ","المعتمد","الحالة",""],a=>`<tr><td>${esc(a.ref)}</td><td>${esc(a.title)}</td><td class="num">${fmt(a.amount)}</td><td>${esc(a.approver)}</td><td>${esc(a.state)}</td><td><button class="btn sec sm" onclick="advApprove('${a.id}',true)">اعتماد</button> <button class="btn sec sm" onclick="advApprove('${a.id}',false)">رفض</button></td>`)}
+ </div>`;}
+function advPanelHr(){return `<div class="panel"><h3>أدوات متقدمة — الموارد البشرية</h3>
+ <div class="bar"><button class="btn sec sm" onclick="advExpense()">مطالبة مصروف</button>
+ <button class="btn sec sm" onclick="advApproval()">طلب اعتماد</button></div>
+ <h4>مطالبات مصروفات الموظفين</h4>${advTable("expenseClaims",["التاريخ","الموظف","الوصف","المبلغ","الحالة",""],e=>`<tr><td>${e.date}</td><td>${esc(empOf(e.employee).name)}</td><td>${esc(e.desc)}</td><td class="num">${fmt(e.amount)}</td><td>${e.state}</td><td><button class="btn sec sm" onclick="advExpenseApprove('${e.id}')">اعتماد</button></td>`)}
+ </div>`;}
+function advPanelCommon(){const open=S.activities.filter(a=>a.state==="مفتوح");
+ return `<div class="panel"><h3>الأنشطة والمرفقات</h3>
+ <div class="bar"><button class="btn sec sm" onclick="advActivity()">+ نشاط/ملاحظة</button>
+ <button class="btn sec sm" onclick="advAttach()">+ مرفق</button>
+ <span class="badge ${open.length?"warn":"ok"}">أنشطة مفتوحة: ${open.length}</span></div>
+ ${advTable("activities",["المرجع","العنوان","النوع","الاستحقاق","الحالة","المستخدم",""],a=>`<tr><td>${esc(a.ref)}</td><td>${esc(a.title)}<div style="color:#7a8794;font-size:12px">${esc(a.note||"")}</div></td><td>${a.type}</td><td>${a.due}</td><td>${a.state}</td><td>${esc(a.user)}</td><td><button class="btn sec sm" onclick="advActDone('${a.id}')">${a.state==="مفتوح"?"إنجاز":"إعادة فتح"}</button></td>`)}
+ <h4>المرفقات</h4>${advTable("attachmentsMeta",["المرجع","الملف","الرابط","ملاحظة"],a=>`<tr><td>${esc(a.ref)}</td><td>${esc(a.name)}</td><td>${a.url?`<a href="${esc(a.url)}" target="_blank" rel="noopener">فتح</a>`:"—"}</td><td>${esc(a.size)}</td>`)}
+ </div>`;}
+const _origRender=render;
+render=function(){_origRender();if(!S)return;ensureAdv();
+ const panels={acc:advPanelAcc,sales:advPanelSales,inv:advPanelInv,purch:advPanelPurch,hr:advPanelHr};
+ const main=document.getElementById("main");if(!main)return;
+ if(panels[view])main.insertAdjacentHTML("beforeend",panels[view]());
+ if(["acc","sales","inv","purch","hr","dash"].includes(view))main.insertAdjacentHTML("beforeend",advPanelCommon());
+ applyPermUI();};
+
+
+/* ===== POS + Manufacturing + WPS ===== */
+function ensureNewModules(){if(!S)return;
+ for(const c of ["posSessions","posOrders","boms","workCenters","manufacturingOrders"])if(!Array.isArray(S[c]))S[c]=[];
+ if(!S.workCenters.length)S.workCenters=[{id:"wc1",name:"مركز الإنتاج الرئيسي",code:"WC01",costPerHour:50,capacity:8}];
+ if(!S.accounts.find(a=>a.id==="a20"))S.accounts.push({id:"a20",code:"1106",name:"إنتاج تحت التشغيل",type:"أصول",parent:""});
+ if(!S.accounts.find(a=>a.id==="a21"))S.accounts.push({id:"a21",code:"1107",name:"وسيط مدفوعات الشبكة",type:"أصول",parent:""});
+ for(const e of S.employees){if(e.iban===undefined)e.iban="";if(e.bankName===undefined)e.bankName="";}}
+function nextNo(prefix,coll){let mx=0;for(const r of S[coll]||[]){const m=new RegExp("^"+prefix+"-(\\d+)").exec(r.no||"");if(m)mx=Math.max(mx,+m[1]);}
+ return prefix+"-"+String(mx+1).padStart(4,"0");}
+function posTotals(lines,discountPct,vatPct){return calcDoc(lines,discountPct||0,vatPct===undefined?taxRate():vatPct);}
+function ibanValid(v){const s=String(v||"").replace(/\s/g,"").toUpperCase();
+ if(!/^SA\d{22}$/.test(s))return false;
+ const rearr=s.slice(4)+s.slice(0,4);let rem=0;
+ for(const ch of rearr){const n=/[A-Z]/.test(ch)?String(ch.charCodeAt(0)-55):ch;
+  for(const d of n)rem=(rem*10+(+d))%97;}
+ return rem===1;}
+function wpsRows(run){return (run.lines||[]).map(l=>{const e=empOf(l.employee);
+ return{employee:l.employee,name:e.name||"",idNo:e.iqamaNo||e.passportNo||e.id||"",
+  iban:String(e.iban||"").replace(/\s/g,"").toUpperCase(),bank:e.bankName||"",amount:Math.round((+l.net||0)*100)/100};});}
+function wpsValidate(run){const rows=wpsRows(run),errors=[];
+ rows.forEach((r,i)=>{if(!r.name)errors.push("سطر "+(i+1)+": اسم الموظف مفقود");
+  if(!r.idNo)errors.push(r.name+": رقم الهوية/الإقامة مفقود");
+  if(!r.iban)errors.push(r.name+": الآيبان مفقود");
+  else if(!ibanValid(r.iban))errors.push(r.name+": آيبان غير صالح (يجب SA + 22 رقمًا)");
+  if(!(r.amount>0))errors.push(r.name+": صافي الراتب غير موجب");});
+ const seen={};for(const r of rows){if(r.iban&&seen[r.iban])errors.push("آيبان مكرر: "+r.iban);seen[r.iban]=1;}
+ return{rows,errors,total:Math.round(rows.reduce((t,r)=>t+r.amount,0)*100)/100};}
+function exportWPS(id,format){ensureNewModules();const r=S.payrollRuns.find(x=>x.id===id);if(!r)return;
+ const v=wpsValidate(r);
+ if(v.errors.length){openModal(`<h3>ملف حماية الأجور — أخطاء يجب إصلاحها</h3>
+  <div class="empty" style="text-align:right;color:#b3261e">${v.errors.map(esc).join("<br>")}</div>
+  <div>عدّل بيانات الموظفين (الآيبان والبنك ورقم الإقامة) ثم أعد التصدير. لم يتم إنشاء ملف.</div>
+  <div class="foot"><button class="btn sec" onclick="closeModal()">إغلاق</button></div>`);return;}
+ const hr=ms("hr"),empIban=String(hr.wpsEmployerIban||"").replace(/\s/g,"").toUpperCase();
+ const head=["Employee ID","Employee Name","IBAN","Bank","Amount","Currency","Salary Month","Employer IBAN","Establishment ID"];
+ const rows=v.rows.map(x=>[x.idNo,x.name,x.iban,x.bank,x.amount.toFixed(2),"SAR",r.month,empIban,hr.wpsEstablishmentId||""]);
+ if(format==="txt"){
+  const lines=["WPS|"+r.month+"|"+(hr.wpsEstablishmentId||"")+"|"+empIban+"|"+v.rows.length+"|"+v.total.toFixed(2)+"|SAR",
+   ...rows.map(x=>x.join("|")),"TOTAL|"+v.rows.length+"|"+v.total.toFixed(2)];
+  const a=document.createElement("a");a.href=URL.createObjectURL(new Blob(["\ufeff"+lines.join("\r\n")],{type:"text/plain;charset=utf-8"}));
+  a.download="WPS-"+r.month+".txt";a.click();URL.revokeObjectURL(a.href);
+ }else csvExport("WPS-"+r.month,head,rows);
+ r.wpsExportedAt=new Date().toISOString();save();render();
+ alert("تم إنشاء ملف حماية الأجور: "+v.rows.length+" موظف، الإجمالي "+fmt(v.total)+" ر.س. راجع قالب بنكك قبل الرفع، فبعض البنوك تطلب ترتيب أعمدة خاصًا بها.");}
+
+/* ---------- POS ---------- */
+let posTab="sell",posCart=[],posSearch="",posCustomer="",posDiscount=0;
+const POS_TABS=[["sell","البيع"],["orders","الطلبات والمرتجعات"],["sessions","الجلسات"],["reports","التقارير"]];
+function openPosSession(){return (S.posSessions||[]).find(s=>s.state==="open");}
+function vPos(){ensureNewModules();
+ const tabs=isAdminUser()?[...POS_TABS,["settings","إعدادات نقطة البيع"]]:POS_TABS;
+ $("#main").innerHTML=`<h2>نقطة البيع</h2><div class="bar">${tabs.map(([k,t])=>
+  `<button class="btn ${posTab===k?"":"sec"} sm" onclick="posTab='${k}';render()">${t}</button>`).join("")}</div><div id="posBody"></div>`;
+ ({sell:posSell,orders:posOrdersView,sessions:posSessionsView,reports:posReports,
+   settings:()=>{$("#posBody").innerHTML=moduleSettingsPanel("pos");}}[posTab]||posSell)();}
+function posSessionTotals(sess){const orders=S.posOrders.filter(o=>o.sessionId===sess.id);
+ const sales=orders.filter(o=>o.kind==="sale"),rets=orders.filter(o=>o.kind==="return");
+ const sum=(arr,f)=>Math.round(arr.reduce((t,o)=>t+f(o),0)*100)/100;
+ const cashSales=sum(sales,o=>+o.cash||0),cardSales=sum(sales,o=>+o.card||0);
+ const cashRets=sum(rets,o=>+o.cash||0),cardRets=sum(rets,o=>+o.card||0);
+ return{orders:sales.length,returns:rets.length,
+  gross:sum(sales,o=>o.total),returnsTotal:sum(rets,o=>o.total),
+  net:Math.round((sum(sales,o=>o.total)-sum(rets,o=>o.total))*100)/100,
+  cash:Math.round((cashSales-cashRets)*100)/100,card:Math.round((cardSales-cardRets)*100)/100,
+  expectedCash:Math.round(((+sess.openingCash||0)+cashSales-cashRets)*100)/100};}
+function posSell(){const sess=openPosSession();
+ if(!sess){$("#posBody").innerHTML=`<div class="panel"><h3>لا توجد جلسة مفتوحة</h3>
+  <div class="bar"><label>نقدية الافتتاح <input id="pos_open_cash" type="number" value="0"></label>
+  <button class="btn" onclick="posOpenSession()">فتح جلسة</button></div></div>`;return;}
+ const q=posSearch.trim().toLowerCase();
+ const items=S.items.filter(i=>!q||i.name.toLowerCase().includes(q)||String(i.code||"").toLowerCase().includes(q)||String(i.barcode||"").toLowerCase()===q);
+ const t=posTotals(posCart,posDiscount);
+ $("#posBody").innerHTML=`
+ <div class="cards"><div class="card"><div class="t">الجلسة</div><div class="v">${esc(sess.no)}</div></div>
+ <div class="card"><div class="t">مبيعات الجلسة</div><div class="v num">${fmt(posSessionTotals(sess).net)} <small>${cur()}</small></div></div>
+ <div class="card"><div class="t">النقدية المتوقعة</div><div class="v num">${fmt(posSessionTotals(sess).expectedCash)} <small>${cur()}</small></div></div></div>
+ <div class="panel"><div class="bar">
+  <input id="pos_search" placeholder="ابحث بالاسم أو الكود أو امسح الباركود ثم Enter" value="${esc(posSearch)}" style="min-width:280px"
+   oninput="posSearch=this.value;posDrawGrid()" onkeydown="if(event.key==='Enter')posBarcodeEnter()">
+  <select onchange="posCustomer=this.value"><option value="">عميل نقدي</option>
+   ${S.customers.map(c=>`<option value="${c.id}" ${posCustomer===c.id?"selected":""}>${esc(c.name)}</option>`).join("")}</select>
+  <div class="sp"></div><button class="btn danger sm" onclick="posCloseSession()">إغلاق الجلسة</button></div>
+  <div id="posGrid"></div></div>
+ <div class="panel"><h3>السلة</h3><div id="posCartBox"></div>
+  <div class="bar"><label>خصم إجمالي % <input id="pos_disc" type="number" step="any" value="${posDiscount}" onchange="posDiscount=parseFloat(this.value)||0;render()"></label>
+  <span class="tot">قبل الضريبة ${fmt(t.net)} · ضريبة ${fmt(t.vat)} · الإجمالي ${fmt(t.total)} ${cur()}</span></div>
+  <div class="bar"><label>نقدي <input id="pos_cash" type="number" step="any" value="${t.total}"></label>
+  <label>شبكة/بطاقة <input id="pos_card" type="number" step="any" value="0"></label>
+  <label>المستلم <input id="pos_tendered" type="number" step="any" value="${t.total}"></label>
+  <button class="btn sec" onclick="posSplit()">تقسيم الدفع</button>
+  <button class="btn" onclick="posCheckout()">إتمام البيع وطباعة الإيصال</button>
+  <button class="btn danger sm" onclick="posCart=[];render()">إفراغ السلة</button></div></div>`;
+ posDrawGrid();posDrawCart();}
+function posDrawGrid(){const q=posSearch.trim().toLowerCase();
+ const items=S.items.filter(i=>!q||i.name.toLowerCase().includes(q)||String(i.code||"").toLowerCase().includes(q)||String(i.barcode||"").toLowerCase()===q);
+ const box=$("#posGrid");if(!box)return;
+ box.innerHTML=items.length?`<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px">${
+  items.map(i=>`<button class="btn sec" style="height:auto;padding:14px;text-align:right" onclick="posAdd('${i.id}')">
+   <b>${esc(i.name)}</b><br><span class="num">${fmt(i.price)} ${cur()}</span><br>
+   <small>المخزون ${stockOf(S,i.id)} ${esc(i.unit)}${i.barcode?" · "+esc(i.barcode):""}</small></button>`).join("")}</div>`
+  :'<div class="empty">لا توجد منتجات مطابقة</div>';}
+function posDrawCart(){const box=$("#posCartBox");if(!box)return;
+ box.innerHTML=tbl(["المنتج","الكمية","السعر","خصم %","الإجمالي",""],
+  posCart.map((l,k)=>`<tr><td>${esc(itemOf(l.item).name)}</td>
+  <td><button class="btn sec sm" onclick="posQty(${k},-1)">−</button>
+  <input type="number" step="any" value="${l.qty}" style="width:80px" onchange="posSetQty(${k},this.value)">
+  <button class="btn sec sm" onclick="posQty(${k},1)">+</button></td>
+  <td><input type="number" step="any" value="${l.price}" style="width:100px" onchange="posCart[${k}].price=parseFloat(this.value)||0;render()"></td>
+  <td><input type="number" step="any" value="${l.discount||0}" style="width:80px" onchange="posCart[${k}].discount=parseFloat(this.value)||0;render()"></td>
+  <td class="num">${fmt(lineNetAmount(l))}</td>
+  <td><button class="btn danger sm" onclick="posCart.splice(${k},1);render()">حذف</button></td></tr>`));}
+function posBarcodeEnter(){const q=posSearch.trim().toLowerCase();
+ const i=S.items.find(x=>String(x.barcode||"").toLowerCase()===q||String(x.code||"").toLowerCase()===q);
+ if(i){posAdd(i.id);posSearch="";}else alert("لم يتم العثور على منتج بهذا الباركود/الكود");}
+function posAdd(id){const i=itemOf(id);const l=posCart.find(x=>x.item===id);
+ if(l)l.qty++;else posCart.push({item:id,qty:1,price:+i.price||0,discount:0,tax:taxRate(),cost:+i.cost||0});
+ render();}
+function posQty(k,d){posCart[k].qty=Math.max(0,(+posCart[k].qty||0)+d);if(!posCart[k].qty)posCart.splice(k,1);render();}
+function posSetQty(k,v){posCart[k].qty=Math.max(0,parseFloat(v)||0);if(!posCart[k].qty)posCart.splice(k,1);render();}
+function posSplit(){const t=posTotals(posCart,posDiscount);
+ const cash=Math.min(t.total,Math.max(0,parseFloat($("#pos_cash").value)||0));
+ $("#pos_card").value=Math.round((t.total-cash)*100)/100;$("#pos_tendered").value=t.total;}
+function posOpenSession(){ensureNewModules();
+ if(openPosSession()){alert("توجد جلسة مفتوحة بالفعل");return;}
+ S.posSessions.push({id:uid(),no:nextNo("POS", "posSessions"),date:today(),openedAt:new Date().toISOString(),
+  user:actorName(),openingCash:parseFloat($("#pos_open_cash").value)||0,state:"open"});
+ save();render();}
+function posCloseSession(){const sess=openPosSession();if(!sess)return;const t=posSessionTotals(sess);
+ openModal(`<h3>إغلاق الجلسة ${esc(sess.no)} — تقرير Z</h3>
+ ${tbl(["البند","المبلغ"],[["نقدية الافتتاح",sess.openingCash],["مبيعات",t.gross],["مرتجعات",-t.returnsTotal],
+  ["صافي المبيعات",t.net],["نقدي",t.cash],["شبكة/بطاقة",t.card],["النقدية المتوقعة بالدرج",t.expectedCash]]
+  .map(r=>`<tr><td>${r[0]}</td><td class="num">${fmt(r[1])}</td></tr>`))}
+ <div class="f" style="margin-top:12px"><label>النقدية المعدودة فعليًا</label>
+ <input id="pos_counted" type="number" step="any" value="${t.expectedCash}"></div>
+ <div class="foot"><button class="btn" onclick="posDoClose()">إغلاق وطباعة Z</button>
+ <button class="btn sec" onclick="closeModal()">إلغاء</button></div>`);}
+function posDoClose(){const sess=openPosSession();const t=posSessionTotals(sess);
+ sess.countedCash=parseFloat($("#pos_counted").value)||0;
+ sess.variance=Math.round((sess.countedCash-t.expectedCash)*100)/100;
+ sess.state="closed";sess.closedAt=new Date().toISOString();sess.zReport=t;
+ save();closeModal();posPrintZ(sess);render();}
+function posPrintZ(sess){const t=sess.zReport||posSessionTotals(sess);const w=window.open("","_blank");if(!w)return;
+ w.document.write(`<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>تقرير Z</title>
+ <style>body{font-family:Tajawal,system-ui,sans-serif;padding:24px}table{width:100%;border-collapse:collapse}td,th{border:1px solid #ddd;padding:8px;text-align:right}</style></head><body>
+ <h2>${esc(S.company.name)} — تقرير Z</h2><div>الجلسة ${esc(sess.no)} · ${esc(sess.date)} · ${esc(sess.user||"")}</div>
+ <table><tr><th>البند</th><th>المبلغ</th></tr>
+ ${[["طلبات",t.orders],["مرتجعات",t.returns],["صافي المبيعات",t.net],["نقدي",t.cash],["شبكة",t.card],
+ ["متوقع بالدرج",t.expectedCash],["معدود",sess.countedCash],["الفرق",sess.variance]]
+ .map(r=>`<tr><td>${r[0]}</td><td>${fmt(r[1])}</td></tr>`).join("")}</table>
+ <script>window.onload=()=>window.print()<\/script></body></html>`);w.document.close();}
+function posCheckout(){const sess=openPosSession();if(!sess){alert("افتح جلسة أولًا");return;}
+ if(lockGuard(today()))return;
+ if(!posCart.length){alert("السلة فارغة");return;}
+ const t=posTotals(posCart,posDiscount);
+ let cash=Math.round((parseFloat($("#pos_cash").value)||0)*100)/100;
+ let card=Math.round((parseFloat($("#pos_card").value)||0)*100)/100;
+ const tendered=parseFloat($("#pos_tendered").value)||0;
+ if(Math.abs(cash+card-t.total)>0.01){alert("مجموع النقدي والشبكة يجب أن يساوي الإجمالي "+fmt(t.total));return;}
+ if(tendered<cash){alert("المبلغ المستلم أقل من النقدي المطلوب");return;}
+ const loc=ms("pos").defaultLocation||defaultLocId();
+ for(const l of posCart){const avail=stockOf(S,l.item,loc);
+  if(avail<l.qty&&ms("pos").allowNegativeStock!==true){
+   alert("مخزون غير كافٍ: "+itemOf(l.item).name+" المتاح "+avail);return;}}
+ const lines=posCart.map(l=>({...l,cost:inventoryUnitCost(S,l.item,l.qty,S.invSettings.valuation)}));
+ const cogs=Math.round(lines.reduce((s,l)=>s+l.qty*l.cost,0)*100)/100;
+ const order={id:uid(),no:nextNo("POSORD","posOrders"),kind:"sale",sessionId:sess.id,date:today(),
+  at:new Date().toISOString(),customer:posCustomer,lines,discount:posDiscount,
+  net:t.net,vat:t.vat,total:t.total,cash,card,tendered,change:Math.round((tendered-cash)*100)/100,
+  cogs,user:actorName(),state:"done"};
+ const op={id:uid(),no:nextOpNo(),type:"delivery",date:today(),state:"done",fromLoc:loc,toLoc:"customer",
+  ref:order.no,lines:lines.map(l=>({item:l.item,qty:l.qty,unitKind:"base",cost:l.cost,lot:"",expiry:""}))};
+ S.stockOps.push(op);order.stockOpId=op.id;
+ for(const l of lines)S.movements.push({id:uid(),opId:op.id,date:today(),item:l.item,warehouse:(S.locations.find(x=>x.id===loc)||{}).warehouse||"w1",
+  type:"منصرف",qty:l.qty,cost:l.cost,lot:"",expiry:"",fromLoc:loc,toLoc:"customer",state:"done",opType:"delivery",ref:op.no,note:"نقطة بيع "+order.no});
+ const jl=[];
+ if(cash)jl.push({account:da("cash"),debit:cash,credit:0});
+ if(card)jl.push({account:da("card")||"a21",debit:card,credit:0});
+ jl.push({account:da("revenue"),debit:0,credit:t.net});
+ if(t.vat)jl.push({account:da("vat"),debit:0,credit:t.vat});
+ if(cogs){jl.push({account:da("cogs"),debit:cogs,credit:0});jl.push({account:da("inventory"),debit:0,credit:cogs});}
+ const j={id:uid(),date:today(),ref:order.no,journal:"مبيعات",state:"posted",partner:posCustomer||"",
+  desc:"بيع نقطة بيع "+order.no,lines:jl};
+ S.journals.push(j);order.journalId=j.id;S.posOrders.push(order);
+ posCart=[];posDiscount=0;save();posPrintReceipt(order);render();}
+function posPrintReceipt(o){const w=window.open("","_blank");if(!w)return;const ps=ms("pos");
+ w.document.write(`<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>إيصال ${esc(o.no)}</title>
+ <style>body{font-family:Tajawal,system-ui,sans-serif;width:320px;margin:16px auto;color:#1c2733}table{width:100%;border-collapse:collapse}td,th{padding:6px;border-bottom:1px dashed #bbb;text-align:right}.c{text-align:center}</style></head><body>
+ <div class="c"><h2>${esc(S.company.name)}</h2>${S.company.vat?`<div>الرقم الضريبي ${esc(S.company.vat)}</div>`:""}
+ ${ps.receiptHeader?`<div>${esc(ps.receiptHeader)}</div>`:""}<div>${o.kind==="return"?"إيصال مرتجع":"إيصال بيع"} ${esc(o.no)}</div><div>${esc(o.date)}</div></div>
+ <table><tr><th>الصنف</th><th>كمية</th><th>سعر</th><th>إجمالي</th></tr>
+ ${o.lines.map(l=>`<tr><td>${esc(itemOf(l.item).name)}</td><td>${l.qty}</td><td>${fmt(l.price)}</td><td>${fmt(lineNetAmount(l))}</td></tr>`).join("")}
+ <tr><td colspan="3">قبل الضريبة</td><td>${fmt(o.net)}</td></tr>
+ <tr><td colspan="3">ضريبة القيمة المضافة</td><td>${fmt(o.vat)}</td></tr>
+ <tr><th colspan="3">الإجمالي</th><th>${fmt(o.total)} ${cur()}</th></tr>
+ <tr><td colspan="3">نقدي / شبكة</td><td>${fmt(o.cash)} / ${fmt(o.card)}</td></tr>
+ ${o.change?`<tr><td colspan="3">الباقي</td><td>${fmt(o.change)}</td></tr>`:""}</table>
+ <div class="c">${esc(ps.receiptFooter||"شكرًا لزيارتكم")}</div>
+ <script>window.onload=()=>window.print()<\/script></body></html>`);w.document.close();}
+function posOrdersView(){const sess=openPosSession();
+ $("#posBody").innerHTML=`<div class="panel"><div class="bar"><h3 style="margin:0">طلبات نقطة البيع</h3><div class="sp"></div>
+ ${bulkBar("posOrders")}<button class="btn sec sm" onclick="exportPosOrders()">تصدير CSV</button></div>
+ ${tbl([chkHead("posOrders"),"الرقم","التاريخ","النوع","الجلسة","الإجمالي","نقدي","شبكة","المستخدم",""],
+  S.posOrders.slice().reverse().map(o=>`<tr><td>${delChk("posOrders",o.id)}</td><td>${esc(o.no)}</td><td>${o.date}</td>
+  <td>${o.kind==="return"?'<span class="badge warn">مرتجع</span>':'<span class="badge ok">بيع</span>'}</td>
+  <td>${esc((S.posSessions.find(s=>s.id===o.sessionId)||{}).no||"—")}</td>
+  <td class="num">${fmt(o.total)}</td><td class="num">${fmt(o.cash)}</td><td class="num">${fmt(o.card)}</td><td>${esc(o.user||"")}</td>
+  <td><button class="btn sec sm" onclick="posPrintReceipt(S.posOrders.find(x=>x.id==='${o.id}'))">إيصال</button>
+  ${o.kind==="sale"&&sess?`<button class="btn sec sm" onclick="posReturn('${o.id}')">مرتجع</button>`:""}
+  <button class="btn danger sm" onclick="singleDelete('posOrders','${o.id}','طلب نقطة بيع ${esc(o.no)}',true)">حذف</button></td></tr>`))}</div>`;}
+function exportPosOrders(){csvExport("طلبات نقطة البيع",["الرقم","التاريخ","النوع","الإجمالي","ضريبة","نقدي","شبكة","المستخدم"],
+ S.posOrders.map(o=>[o.no,o.date,o.kind,o.total,o.vat,o.cash,o.card,o.user]));}
+function posReturnedQty(orderId,itemId){return S.posOrders.filter(o=>o.kind==="return"&&o.originalId===orderId)
+ .reduce((t,o)=>t+o.lines.filter(l=>l.item===itemId).reduce((s,l)=>s+(+l.qty||0),0),0);}
+function posReturn(id){const o=S.posOrders.find(x=>x.id===id);if(!openPosSession()){alert("افتح جلسة لتنفيذ المرتجع");return;}
+ openModal(`<h3>مرتجع من ${esc(o.no)}</h3>
+ ${tbl(["المنتج","المباع","المرتجع سابقًا","كمية المرتجع"],o.lines.map((l,k)=>{
+  const ret=posReturnedQty(id,l.item);
+  return `<tr><td>${esc(itemOf(l.item).name)}</td><td class="num">${l.qty}</td><td class="num">${ret}</td>
+  <td><input id="posret_${k}" type="number" step="any" min="0" max="${l.qty-ret}" value="0" style="width:90px"></td></tr>`;}))}
+ <div class="f"><label>طريقة رد المبلغ</label><select id="posret_method"><option value="cash">نقدي</option><option value="card">شبكة/بطاقة</option></select></div>
+ <div class="foot"><button class="btn" onclick="posDoReturn('${id}')">تنفيذ المرتجع</button>
+ <button class="btn sec" onclick="closeModal()">إلغاء</button></div>`);}
+function posDoReturn(id){const o=S.posOrders.find(x=>x.id===id),sess=openPosSession();if(lockGuard(today()))return;
+ const lines=[];
+ o.lines.forEach((l,k)=>{const qty=parseFloat($("#posret_"+k).value)||0;
+  if(qty<0||qty>l.qty-posReturnedQty(id,l.item)){lines.invalid=true;return;}
+  if(qty>0)lines.push({...l,qty});});
+ if(lines.invalid){alert("كمية مرتجع أكبر من المتبقي القابل للإرجاع");return;}
+ if(!lines.length){alert("ادخل كمية مرتجع");return;}
+ const t=posTotals(lines,o.discount);const method=$("#posret_method").value;
+ const cogs=Math.round(lines.reduce((s,l)=>s+l.qty*(+l.cost||0),0)*100)/100;
+ const ret={id:uid(),no:nextNo("POSRET","posOrders"),kind:"return",originalId:id,sessionId:sess.id,date:today(),
+  at:new Date().toISOString(),customer:o.customer,lines,discount:o.discount,net:t.net,vat:t.vat,total:t.total,
+  cash:method==="cash"?t.total:0,card:method==="card"?t.total:0,cogs,user:actorName(),state:"done"};
+ const loc=ms("pos").defaultLocation||defaultLocId();
+ const op={id:uid(),no:nextOpNo(),type:"receipt",date:today(),state:"done",fromLoc:"customer",toLoc:loc,ref:ret.no,
+  lines:lines.map(l=>({item:l.item,qty:l.qty,unitKind:"base",cost:l.cost,lot:"",expiry:""}))};
+ S.stockOps.push(op);ret.stockOpId=op.id;
+ for(const l of lines)S.movements.push({id:uid(),opId:op.id,date:today(),item:l.item,
+  warehouse:(S.locations.find(x=>x.id===loc)||{}).warehouse||"w1",type:"وارد",qty:l.qty,cost:l.cost,lot:"",expiry:"",
+  fromLoc:"customer",toLoc:loc,state:"done",opType:"receipt",ref:op.no,note:"مرتجع نقطة بيع "+ret.no});
+ const jl=[{account:da("revenue"),debit:t.net,credit:0}];
+ if(t.vat)jl.push({account:da("vat"),debit:t.vat,credit:0});
+ jl.push({account:method==="cash"?da("cash"):(da("card")||"a21"),debit:0,credit:t.total});
+ if(cogs){jl.push({account:da("inventory"),debit:cogs,credit:0});jl.push({account:da("cogs"),debit:0,credit:cogs});}
+ const j={id:uid(),date:today(),ref:ret.no,journal:"مبيعات",state:"posted",partner:o.customer||"",
+  desc:"مرتجع نقطة بيع "+ret.no+" من "+o.no,lines:jl};
+ S.journals.push(j);ret.journalId=j.id;S.posOrders.push(ret);
+ save();closeModal();posPrintReceipt(ret);render();}
+function posSessionsView(){$("#posBody").innerHTML=`<div class="panel"><div class="bar"><h3 style="margin:0">جلسات نقطة البيع</h3><div class="sp"></div>
+ ${bulkBar("posSessions")}</div>
+ ${tbl([chkHead("posSessions"),"الجلسة","التاريخ","المستخدم","افتتاح","صافي مبيعات","متوقع","معدود","فرق","الحالة",""],
+  S.posSessions.slice().reverse().map(s=>{const t=posSessionTotals(s);
+  return `<tr><td>${delChk("posSessions",s.id)}</td><td>${esc(s.no)}</td><td>${s.date}</td><td>${esc(s.user||"")}</td>
+  <td class="num">${fmt(s.openingCash)}</td><td class="num">${fmt(t.net)}</td><td class="num">${fmt(t.expectedCash)}</td>
+  <td class="num">${s.countedCash===undefined?"—":fmt(s.countedCash)}</td>
+  <td class="num">${s.variance===undefined?"—":fmt(s.variance)}</td>
+  <td>${s.state==="open"?'<span class="badge ok">مفتوحة</span>':'<span class="badge">مغلقة</span>'}</td>
+  <td><button class="btn sec sm" onclick="posPrintZ(S.posSessions.find(x=>x.id==='${s.id}'))">تقرير Z</button>
+  <button class="btn danger sm" onclick="singleDelete('posSessions','${s.id}','جلسة ${esc(s.no)}',true)">حذف</button></td></tr>`;}))}</div>`;}
+function posReports(){const byProduct={},byDay={};
+ for(const o of S.posOrders){const sign=o.kind==="return"?-1:1;
+  byDay[o.date]=(byDay[o.date]||0)+sign*o.total;
+  for(const l of o.lines){byProduct[l.item]=byProduct[l.item]||{qty:0,amount:0};
+   byProduct[l.item].qty+=sign*l.qty;byProduct[l.item].amount+=sign*lineNetAmount(l);}}
+ const cash=S.posOrders.reduce((t,o)=>t+(o.kind==="return"?-1:1)*(+o.cash||0),0);
+ const card=S.posOrders.reduce((t,o)=>t+(o.kind==="return"?-1:1)*(+o.card||0),0);
+ $("#posBody").innerHTML=`<div class="cards">
+ <div class="card"><div class="t">صافي مبيعات نقطة البيع</div><div class="v num">${fmt(Object.values(byDay).reduce((a,b)=>a+b,0))} <small>${cur()}</small></div></div>
+ <div class="card"><div class="t">نقدي</div><div class="v num">${fmt(cash)}</div></div>
+ <div class="card"><div class="t">شبكة/بطاقة</div><div class="v num">${fmt(card)}</div></div></div>
+ <div class="panel"><div class="bar"><h3 style="margin:0">المبيعات حسب المنتج</h3><div class="sp"></div>
+ <button class="btn sec sm" onclick="exportPosReport()">تصدير CSV</button></div>
+ ${tbl(["المنتج","الكمية","القيمة قبل الضريبة"],Object.entries(byProduct).map(([id,r])=>
+  `<tr><td>${esc(itemOf(id).name)}</td><td class="num">${r.qty}</td><td class="num">${fmt(r.amount)}</td></tr>`))}</div>
+ <div class="panel"><h3>المبيعات اليومية</h3>
+ ${tbl(["اليوم","الصافي"],Object.entries(byDay).sort().reverse().map(([d,v])=>
+  `<tr><td>${d}</td><td class="num">${fmt(v)}</td></tr>`))}</div>`;}
+function exportPosReport(){const by={};
+ for(const o of S.posOrders){const s=o.kind==="return"?-1:1;for(const l of o.lines){
+  by[l.item]=by[l.item]||{qty:0,amount:0};by[l.item].qty+=s*l.qty;by[l.item].amount+=s*lineNetAmount(l);}}
+ csvExport("تقرير نقطة البيع",["المنتج","الكمية","القيمة"],Object.entries(by).map(([id,r])=>[itemOf(id).name,r.qty,Math.round(r.amount*100)/100]));}
+
+/* ---------- Manufacturing ---------- */
+let mfgTab="orders",bomLines=[],moLines=[];
+const MFG_TABS=[["orders","أوامر التصنيع"],["boms","قوائم المواد BOM"],["centers","مراكز العمل"],["reports","التقارير"]];
+function vMfg(){ensureNewModules();
+ const tabs=isAdminUser()?[...MFG_TABS,["settings","إعدادات التصنيع"]]:MFG_TABS;
+ $("#main").innerHTML=`<h2>التصنيع</h2><div class="bar">${tabs.map(([k,t])=>
+  `<button class="btn ${mfgTab===k?"":"sec"} sm" onclick="mfgTab='${k}';render()">${t}</button>`).join("")}</div><div id="mfgBody"></div>`;
+ ({orders:mfgOrders,boms:mfgBoms,centers:mfgCenters,reports:mfgReports,
+   settings:()=>{$("#mfgBody").innerHTML=moduleSettingsPanel("mfg");}}[mfgTab]||mfgOrders)();}
+function bomOf(id){return S.boms.find(b=>b.id===id)||{lines:[],qty:1};}
+function wcOf(id){return S.workCenters.find(w=>w.id===id)||{name:"—",costPerHour:0};}
+function manufacturingCost(mo){const comp=(mo.components||[]).reduce((t,l)=>t+(+l.qty||0)*(+l.cost||0),0);
+ const labor=(+mo.laborHours||0)*(+mo.laborRate||0);
+ return{components:Math.round(comp*100)/100,labor:Math.round(labor*100)/100,
+  total:Math.round((comp+labor)*100)/100,
+  unit:(+mo.qtyProduced||+mo.qty||0)?Math.round((comp+labor)/(+mo.qtyProduced||+mo.qty)*10000)/10000:0};}
+function mfgOrders(){const wip=accountBalance(S,da("wip")||"a20").bal;
+ $("#mfgBody").innerHTML=`<div class="cards">
+ <div class="card"><div class="t">أوامر مفتوحة</div><div class="v num">${S.manufacturingOrders.filter(m=>["draft","confirmed"].includes(m.state)).length}</div></div>
+ <div class="card"><div class="t">إنتاج تحت التشغيل WIP</div><div class="v num">${fmt(wip)} <small>${cur()}</small></div></div>
+ <div class="card"><div class="t">أوامر منتهية</div><div class="v num">${S.manufacturingOrders.filter(m=>m.state==="done").length}</div></div></div>
+ <div class="panel"><div class="bar"><h3 style="margin:0">أوامر التصنيع</h3><div class="sp"></div>
+ ${bulkBar("manufacturingOrders")}<button class="btn sm" onclick="editMO()">+ أمر تصنيع</button></div>
+ ${tbl([chkHead("manufacturingOrders"),"الرقم","المنتج","الكمية","المنتج فعليًا","مركز العمل","تكلفة الإنتاج","الحالة",""],
+  S.manufacturingOrders.slice().reverse().map(m=>{const c=manufacturingCost(m);
+  return `<tr><td>${delChk("manufacturingOrders",m.id)}</td><td>${esc(m.no)}</td><td>${esc(itemOf(m.product).name)}</td>
+  <td class="num">${m.qty}</td><td class="num">${m.qtyProduced||0}</td><td>${esc(wcOf(m.workCenter).name)}</td>
+  <td class="num">${m.state==="done"?fmt(c.total):"—"}</td>
+  <td>${{draft:'<span class="badge warn">مسودة</span>',confirmed:'<span class="badge">مؤكد</span>',done:'<span class="badge ok">منتهي</span>',cancelled:'<span class="badge">ملغي</span>'}[m.state]||m.state}</td>
+  <td><button class="btn sec sm" onclick="viewMO('${m.id}')">عرض</button>
+  ${m.state==="draft"?`<button class="btn sec sm" onclick="editMO('${m.id}')">تعديل</button>
+   <button class="btn sm" onclick="confirmMO('${m.id}')">تأكيد</button>`:""}
+  ${m.state==="confirmed"?`<button class="btn sm" onclick="produceMO('${m.id}')">إنتاج</button>`:""}
+  ${["draft","confirmed"].includes(m.state)?`<button class="btn danger sm" onclick="cancelMO('${m.id}')">إلغاء</button>`:""}
+  <button class="btn danger sm" onclick="singleDelete('manufacturingOrders','${m.id}','أمر تصنيع ${esc(m.no)}',true)">حذف</button></td></tr>`;}))}</div>`;}
+function editMO(id){const m=id?S.manufacturingOrders.find(x=>x.id===id):
+ {product:(S.boms[0]||{}).product||(S.items[0]||{}).id,bom:(S.boms[0]||{}).id,qty:1,
+  workCenter:(S.workCenters[0]||{}).id,laborHours:0,date:today(),dueDate:today()};
+ openModal(`<h3>${id?"تعديل":"إنشاء"} أمر تصنيع</h3><div class="grid2">
+ <div class="f"><label>قائمة المواد BOM</label><select id="mo_bom" onchange="moBomChanged()">
+  <option value="">بدون BOM — مكونات يدوية لاحقًا</option>
+  ${S.boms.map(b=>`<option value="${b.id}" ${m.bom===b.id?"selected":""}>${esc(b.name)} — ${esc(itemOf(b.product).name)}</option>`).join("")}</select></div>
+ <div class="f"><label>المنتج النهائي</label><select id="mo_product">${S.items.map(i=>
+  `<option value="${i.id}" ${m.product===i.id?"selected":""}>${esc(i.name)}</option>`).join("")}</select></div>
+ <div class="f"><label>الكمية المطلوبة</label><input id="mo_qty" type="number" step="any" value="${m.qty||1}"></div>
+ <div class="f"><label>مركز العمل</label><select id="mo_wc">${S.workCenters.map(w=>
+  `<option value="${w.id}" ${m.workCenter===w.id?"selected":""}>${esc(w.name)} — ${fmt(w.costPerHour)}/ساعة</option>`).join("")}</select></div>
+ <div class="f"><label>ساعات العمل المخططة</label><input id="mo_labor" type="number" step="any" value="${m.laborHours||0}"></div>
+ <div class="f"><label>تاريخ الاستحقاق</label><input id="mo_due" type="date" value="${m.dueDate||today()}"></div></div>
+ <div id="moComp"></div>
+ <div class="foot"><button class="btn" onclick="saveMO('${id||""}')">حفظ</button>
+ <button class="btn sec" onclick="closeModal()">إلغاء</button></div>`,true);moBomChanged();}
+function moComponentsFromBom(bomId,qty){const b=bomOf(bomId);if(!b.id)return[];
+ const factor=(+qty||0)/(+b.qty||1);
+ return b.lines.map(l=>({item:l.item,qty:Math.round((+l.qty||0)*factor*1000)/1000,
+  cost:inventoryUnitCost(S,l.item,(+l.qty||0)*factor,S.invSettings.valuation)}));}
+function moBomChanged(){const bom=$("#mo_bom").value,qty=parseFloat($("#mo_qty").value)||1;
+ const b=bomOf(bom);if(b.id)$("#mo_product").value=b.product;
+ const comps=moComponentsFromBom(bom,qty);
+ $("#moComp").innerHTML=comps.length?`<h4>المكونات المطلوبة</h4>${tbl(["المكون","الكمية","المخزون","التكلفة التقديرية"],
+  comps.map(l=>`<tr><td>${esc(itemOf(l.item).name)}</td><td class="num">${l.qty}</td>
+  <td class="num">${stockOf(S,l.item)}</td><td class="num">${fmt(l.qty*l.cost)}</td></tr>`))}`:
+  '<div class="empty">اختر BOM أو أنشئ واحدة من تبويب قوائم المواد</div>';}
+function saveMO(id){const bom=$("#mo_bom").value,qty=parseFloat($("#mo_qty").value)||0;
+ if(qty<=0){alert("الكمية مطلوبة");return;}
+ if(!bom&&!id){alert("اختر قائمة مواد BOM أولًا");return;}
+ const wc=wcOf($("#mo_wc").value);
+ const m=id?S.manufacturingOrders.find(x=>x.id===id):{id:uid(),no:nextNo("MO","manufacturingOrders"),state:"draft",date:today()};
+ m.bom=bom;m.product=$("#mo_product").value;m.qty=qty;m.workCenter=wc.id;
+ m.laborHours=parseFloat($("#mo_labor").value)||0;m.laborRate=+wc.costPerHour||0;
+ m.dueDate=$("#mo_due").value||today();m.components=moComponentsFromBom(bom,qty);
+ if(!id)S.manufacturingOrders.push(m);
+ save();closeModal();render();}
+function viewMO(id){const m=S.manufacturingOrders.find(x=>x.id===id),c=manufacturingCost(m);
+ openModal(`<h3>أمر تصنيع ${esc(m.no)}</h3>
+ <div>المنتج: ${esc(itemOf(m.product).name)} · الكمية ${m.qty} · المنتج فعليًا ${m.qtyProduced||0} · الحالة ${m.state}</div>
+ <h4>المكونات</h4>${tbl(["المكون","الكمية","تكلفة الوحدة","الإجمالي"],(m.components||[]).map(l=>
+  `<tr><td>${esc(itemOf(l.item).name)}</td><td class="num">${l.qty}</td><td class="num">${fmt(l.cost)}</td><td class="num">${fmt(l.qty*l.cost)}</td></tr>`))}
+ <div class="tot" style="margin-top:12px">مكونات ${fmt(c.components)} · عمل ${fmt(c.labor)} · إجمالي ${fmt(c.total)} · تكلفة الوحدة ${fmt(c.unit)}</div>
+ <div class="foot"><button class="btn sec" onclick="closeModal()">إغلاق</button></div>`,true);}
+function confirmMO(id){const m=S.manufacturingOrders.find(x=>x.id===id);
+ for(const l of m.components||[]){if(stockOf(S,l.item)<l.qty&&
+   !confirm("مخزون "+itemOf(l.item).name+" غير كافٍ ("+stockOf(S,l.item)+" من "+l.qty+"). تأكيد رغم ذلك؟"))return;}
+ m.state="confirmed";save();render();}
+function cancelMO(id){const m=S.manufacturingOrders.find(x=>x.id===id);
+ if(m.state==="done"){alert("لا يمكن إلغاء أمر منتهي");return;}
+ if(confirm("إلغاء أمر التصنيع "+m.no+"؟")){m.state="cancelled";save();render();}}
+function produceMO(id){const m=S.manufacturingOrders.find(x=>x.id===id);
+ openModal(`<h3>إنتاج ${esc(m.no)}</h3><div class="grid2">
+ <div class="f"><label>الكمية المنتجة فعليًا</label><input id="mo_produced" type="number" step="any" value="${m.qty}"></div>
+ <div class="f"><label>هالك/خردة (لا تدخل المخزون)</label><input id="mo_scrap" type="number" step="any" value="0"></div>
+ <div class="f"><label>ساعات العمل الفعلية</label><input id="mo_actual_labor" type="number" step="any" value="${m.laborHours||0}"></div></div>
+ <div>المكونات تُستهلك بنسبة الكمية المنتجة + الهالك إلى الكمية المخططة، وتكلفة المنتج النهائي = المكونات + العمل.</div>
+ <div class="foot"><button class="btn" onclick="doProduceMO('${id}')">اعتماد الإنتاج</button>
+ <button class="btn sec" onclick="closeModal()">إلغاء</button></div>`);}
+function doProduceMO(id){const m=S.manufacturingOrders.find(x=>x.id===id);if(lockGuard(today()))return;
+ const produced=parseFloat($("#mo_produced").value)||0,scrap=parseFloat($("#mo_scrap").value)||0;
+ if(produced<=0){alert("الكمية المنتجة مطلوبة");return;}
+ const factor=(produced+scrap)/(+m.qty||1),loc=ms("mfg").defaultLocation||defaultLocId();
+ const comps=(m.components||[]).map(l=>({item:l.item,qty:Math.round(l.qty*factor*1000)/1000,
+  cost:inventoryUnitCost(S,l.item,l.qty*factor,S.invSettings.valuation)}));
+ for(const l of comps)if(stockOf(S,l.item,loc)<l.qty&&ms("mfg").allowNegativeStock!==true){
+  alert("مخزون غير كافٍ للمكون "+itemOf(l.item).name);return;}
+ m.components=comps;m.qtyProduced=produced;m.scrapQty=scrap;
+ m.laborHours=parseFloat($("#mo_actual_labor").value)||0;
+ const c=manufacturingCost(m);
+ const consumeOp={id:uid(),no:nextOpNo(),type:"delivery",date:today(),state:"done",fromLoc:loc,toLoc:"production",
+  ref:m.no,lines:comps.map(l=>({item:l.item,qty:l.qty,unitKind:"base",cost:l.cost,lot:"",expiry:""}))};
+ const produceOp={id:uid(),no:nextOpNo(),type:"receipt",date:today(),state:"done",fromLoc:"production",toLoc:loc,
+  ref:m.no,lines:[{item:m.product,qty:produced,unitKind:"base",cost:c.unit,lot:"",expiry:""}]};
+ S.stockOps.push(consumeOp,produceOp);m.consumeOpId=consumeOp.id;m.produceOpId=produceOp.id;
+ for(const l of comps)S.movements.push({id:uid(),opId:consumeOp.id,date:today(),item:l.item,
+  warehouse:(S.locations.find(x=>x.id===loc)||{}).warehouse||"w1",type:"منصرف",qty:l.qty,cost:l.cost,lot:"",expiry:"",
+  fromLoc:loc,toLoc:"production",state:"done",opType:"delivery",ref:consumeOp.no,note:"استهلاك تصنيع "+m.no});
+ S.movements.push({id:uid(),opId:produceOp.id,date:today(),item:m.product,
+  warehouse:(S.locations.find(x=>x.id===loc)||{}).warehouse||"w1",type:"وارد",qty:produced,cost:c.unit,lot:"",expiry:"",
+  fromLoc:"production",toLoc:loc,state:"done",opType:"receipt",ref:produceOp.no,note:"إنتاج "+m.no});
+ const wip=da("wip")||"a20";
+ const jl=[{account:wip,debit:c.total,credit:0}];
+ if(c.components)jl.push({account:da("inventory"),debit:0,credit:c.components});
+ if(c.labor)jl.push({account:"a15",debit:0,credit:c.labor});
+ jl.push({account:da("inventory"),debit:c.total,credit:0});
+ jl.push({account:wip,debit:0,credit:c.total});
+ const j={id:uid(),date:today(),ref:m.no,journal:"عام",state:"posted",partner:"",
+  desc:"إنتاج "+m.no+" — "+itemOf(m.product).name,lines:jl};
+ S.journals.push(j);m.journalId=j.id;m.state="done";m.doneAt=new Date().toISOString();
+ const prod=itemOf(m.product);if(prod.id)prod.cost=c.unit;
+ save();closeModal();render();alert("تم الإنتاج: "+produced+" وحدة بتكلفة إجمالية "+fmt(c.total)+" وتكلفة وحدة "+fmt(c.unit));}
+function mfgBoms(){$("#mfgBody").innerHTML=`<div class="panel"><div class="bar"><h3 style="margin:0">قوائم المواد BOM</h3><div class="sp"></div>
+ ${bulkBar("boms")}<button class="btn sm" onclick="editBom()">+ قائمة مواد</button></div>
+ ${tbl([chkHead("boms"),"الاسم","المنتج النهائي","كمية الإنتاج","مكونات","تكلفة تقديرية",""],
+  S.boms.map(b=>{const cost=b.lines.reduce((t,l)=>t+l.qty*inventoryUnitCost(S,l.item,l.qty,S.invSettings.valuation),0);
+  return `<tr><td>${delChk("boms",b.id)}</td><td>${esc(b.name)}</td><td>${esc(itemOf(b.product).name)}</td>
+  <td class="num">${b.qty}</td><td class="num">${b.lines.length}</td><td class="num">${fmt(cost)}</td>
+  <td><button class="btn sec sm" onclick="editBom('${b.id}')">تعديل</button>
+  <button class="btn danger sm" onclick="singleDelete('boms','${b.id}','قائمة مواد ${esc(b.name)}')">حذف</button></td></tr>`;}))}</div>`;}
+function editBom(id){const b=id?S.boms.find(x=>x.id===id):{name:"",product:(S.items[0]||{}).id,qty:1,lines:[]};
+ bomLines=JSON.parse(JSON.stringify(b.lines||[]));
+ openModal(`<h3>${id?"تعديل":"إنشاء"} قائمة مواد</h3><div class="grid2">
+ <div class="f"><label>الاسم</label><input id="bom_name" value="${esc(b.name)}"></div>
+ <div class="f"><label>المنتج النهائي</label><select id="bom_product">${S.items.map(i=>
+  `<option value="${i.id}" ${b.product===i.id?"selected":""}>${esc(i.name)}</option>`).join("")}</select></div>
+ <div class="f"><label>كمية الإنتاج من القائمة</label><input id="bom_qty" type="number" step="any" value="${b.qty||1}"></div></div>
+ <div id="bomLinesBox"></div>
+ <button class="btn sec sm" onclick="bomLines.push({item:S.items[0].id,qty:1});drawBomLines()">+ مكون</button>
+ <div class="foot"><button class="btn" onclick="saveBom('${id||""}')">حفظ</button>
+ <button class="btn sec" onclick="closeModal()">إلغاء</button></div>`,true);drawBomLines();}
+function drawBomLines(){$("#bomLinesBox").innerHTML=tbl(["المكون","الكمية","الوحدة",""],
+ bomLines.map((l,k)=>`<tr><td><select onchange="bomLines[${k}].item=this.value;drawBomLines()">
+ ${S.items.map(i=>`<option value="${i.id}" ${l.item===i.id?"selected":""}>${esc(i.name)}</option>`).join("")}</select></td>
+ <td><input type="number" step="any" value="${l.qty}" style="width:100px" onchange="bomLines[${k}].qty=parseFloat(this.value)||0"></td>
+ <td>${esc(itemOf(l.item).unit)}</td>
+ <td><button class="btn danger sm" onclick="bomLines.splice(${k},1);drawBomLines()">حذف</button></td></tr>`));}
+function saveBom(id){const name=$("#bom_name").value.trim();
+ if(!name){alert("اسم قائمة المواد مطلوب");return;}
+ if(!bomLines.length||bomLines.some(l=>!(+l.qty>0))){alert("أضف مكونًا واحدًا على الأقل بكمية موجبة");return;}
+ const b=id?S.boms.find(x=>x.id===id):{id:uid()};
+ b.name=name;b.product=$("#bom_product").value;b.qty=parseFloat($("#bom_qty").value)||1;
+ b.lines=bomLines.map(l=>({item:l.item,qty:+l.qty}));
+ if(!id)S.boms.push(b);save();closeModal();render();}
+function mfgCenters(){$("#mfgBody").innerHTML=`<div class="panel"><div class="bar"><h3 style="margin:0">مراكز العمل</h3><div class="sp"></div>
+ ${bulkBar("workCenters")}<button class="btn sm" onclick="editWorkCenter()">+ مركز عمل</button></div>
+ ${tbl([chkHead("workCenters"),"الكود","الاسم","تكلفة الساعة","طاقة يومية (ساعة)",""],
+  S.workCenters.map(w=>`<tr><td>${delChk("workCenters",w.id)}</td><td>${esc(w.code||"")}</td><td>${esc(w.name)}</td>
+  <td class="num">${fmt(w.costPerHour)}</td><td class="num">${w.capacity||0}</td>
+  <td><button class="btn sec sm" onclick="editWorkCenter('${w.id}')">تعديل</button>
+  <button class="btn danger sm" onclick="singleDelete('workCenters','${w.id}','مركز عمل ${esc(w.name)}')">حذف</button></td></tr>`))}</div>`;}
+function editWorkCenter(id){const w=id?S.workCenters.find(x=>x.id===id):{name:"",code:"",costPerHour:50,capacity:8};
+ openModal(`<h3>${id?"تعديل":"إنشاء"} مركز عمل</h3><div class="grid2">
+ <div class="f"><label>الاسم</label><input id="wc_name" value="${esc(w.name)}"></div>
+ <div class="f"><label>الكود</label><input id="wc_code" value="${esc(w.code||"")}"></div>
+ <div class="f"><label>تكلفة الساعة</label><input id="wc_rate" type="number" step="any" value="${w.costPerHour||0}"></div>
+ <div class="f"><label>طاقة يومية (ساعة)</label><input id="wc_cap" type="number" step="any" value="${w.capacity||0}"></div></div>
+ <div class="foot"><button class="btn" onclick="saveWorkCenter('${id||""}')">حفظ</button>
+ <button class="btn sec" onclick="closeModal()">إلغاء</button></div>`);}
+function saveWorkCenter(id){const w=id?S.workCenters.find(x=>x.id===id):{id:uid()};
+ w.name=$("#wc_name").value.trim();w.code=$("#wc_code").value.trim();
+ w.costPerHour=parseFloat($("#wc_rate").value)||0;w.capacity=parseFloat($("#wc_cap").value)||0;
+ if(!w.name){alert("اسم مركز العمل مطلوب");return;}
+ if(!id)S.workCenters.push(w);save();closeModal();render();}
+function mfgReports(){const done=S.manufacturingOrders.filter(m=>m.state==="done");
+ const byProduct={},compUse={};
+ for(const m of done){byProduct[m.product]=byProduct[m.product]||{qty:0,cost:0};
+  byProduct[m.product].qty+=+m.qtyProduced||0;byProduct[m.product].cost+=manufacturingCost(m).total;
+  for(const l of m.components||[]){compUse[l.item]=compUse[l.item]||{qty:0,cost:0};
+   compUse[l.item].qty+=+l.qty||0;compUse[l.item].cost+=(+l.qty||0)*(+l.cost||0);}}
+ $("#mfgBody").innerHTML=`<div class="cards">
+ <div class="card"><div class="t">إجمالي تكلفة الإنتاج المنتهي</div><div class="v num">${fmt(done.reduce((t,m)=>t+manufacturingCost(m).total,0))} <small>${cur()}</small></div></div>
+ <div class="card"><div class="t">رصيد WIP</div><div class="v num">${fmt(accountBalance(S,da("wip")||"a20").bal)}</div></div></div>
+ <div class="panel"><div class="bar"><h3 style="margin:0">الإنتاج حسب المنتج</h3><div class="sp"></div>
+ <button class="btn sec sm" onclick="exportMfgReport()">تصدير CSV</button></div>
+ ${tbl(["المنتج","كمية منتجة","تكلفة إجمالية","متوسط تكلفة الوحدة"],Object.entries(byProduct).map(([id,r])=>
+  `<tr><td>${esc(itemOf(id).name)}</td><td class="num">${r.qty}</td><td class="num">${fmt(r.cost)}</td>
+  <td class="num">${r.qty?fmt(r.cost/r.qty):"—"}</td></tr>`))}</div>
+ <div class="panel"><h3>استهلاك المكونات</h3>
+ ${tbl(["المكون","كمية مستهلكة","قيمة الاستهلاك"],Object.entries(compUse).map(([id,r])=>
+  `<tr><td>${esc(itemOf(id).name)}</td><td class="num">${r.qty}</td><td class="num">${fmt(r.cost)}</td></tr>`))}</div>`;}
+function exportMfgReport(){csvExport("تقرير التصنيع",["الأمر","المنتج","كمية منتجة","مكونات","عمل","إجمالي","تكلفة الوحدة","الحالة"],
+ S.manufacturingOrders.map(m=>{const c=manufacturingCost(m);
+  return[m.no,itemOf(m.product).name,m.qtyProduced||0,c.components,c.labor,c.total,c.unit,m.state];}));}
+window.ERP_POS_MFG={posTotals,ibanValid,wpsValidate,manufacturingCost,posSessionTotals};
+
 checkAuth().then(ok=>{if(ok)load().then(render);});
 </script>
 </body>

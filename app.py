@@ -150,7 +150,7 @@ def valid_date(v):
         return False
 
 # ---------- users / roles / permissions ----------
-MODULES = ["dash", "acc", "inv", "sales", "purch", "hr", "rep", "set"]
+MODULES = ["dash", "acc", "inv", "sales", "purch", "pos", "mfg", "hr", "rep", "set"]
 ACTIONS = ["view", "create", "edit", "delete", "post"]
 def _p(**kw):
     base = {m: [] for m in MODULES}
@@ -163,12 +163,14 @@ V, C, E, D, P = "view", "create", "edit", "delete", "post"
 ROLE_PERMS = {
     "admin": {m: list(ACTIONS) for m in MODULES},
     "accountant": _p(dash=[V], acc=[V, C, E, P], inv=[V], sales=[V],
-                     purch=[V], hr=[V], rep=[V]),
-    "sales": _p(dash=[V], sales=[V, C, E, P], inv=[V], acc=[V], rep=[V]),
-    "purchases": _p(dash=[V], purch=[V, C, E, P], inv=[V], acc=[V], rep=[V]),
-    "inventory": _p(dash=[V], inv=[V, C, E, P], sales=[V], purch=[V], rep=[V]),
+                     purch=[V], pos=[V], mfg=[V], hr=[V], rep=[V]),
+    "sales": _p(dash=[V], sales=[V, C, E, P], pos=[V, C, E, P], inv=[V], acc=[V], rep=[V]),
+    "purchases": _p(dash=[V], purch=[V, C, E, P], mfg=[V], inv=[V], acc=[V], rep=[V]),
+    "inventory": _p(dash=[V], inv=[V, C, E, P], mfg=[V, C, E, P], sales=[V], purch=[V], rep=[V]),
+    "cashier": _p(dash=[V], pos=[V, C, E, P], inv=[V], rep=[V]),
+    "manufacturing": _p(dash=[V], mfg=[V, C, E, P], inv=[V], purch=[V], rep=[V]),
     "hr": _p(dash=[V], hr=[V, C, E, P], acc=[V], rep=[V]),
-    "viewer": _p(dash=[V], acc=[V], inv=[V], sales=[V], purch=[V], hr=[V], rep=[V]),
+    "viewer": _p(dash=[V], acc=[V], inv=[V], sales=[V], purch=[V], pos=[V], mfg=[V], hr=[V], rep=[V]),
 }
 # Pre-7.1 defaults, only to detect untouched (non-customized) stored perms
 # so corrected defaults apply to them automatically; customized preserved.
@@ -203,7 +205,8 @@ def is_customized(user_rec):
         return False
     return True
 ROLE_NAMES = {"admin": "مدير النظام", "accountant": "محاسب", "sales": "مبيعات",
-              "purchases": "مشتريات", "inventory": "مخزون", "hr": "موارد بشرية",
+              "purchases": "مشتريات", "inventory": "مخزون", "cashier": "كاشير نقطة بيع",
+              "manufacturing": "تصنيع", "hr": "موارد بشرية",
               "viewer": "مشاهدة فقط"}
 
 def load_users():
@@ -424,6 +427,16 @@ COLLECTION_MODULE = {
     "stockOps": "inv", "movements": "inv",
     "customers": "sales", "sales": "sales",
     "suppliers": "purch", "purch": "purch", "purchaseAgreements": "purch",
+    "bankStatements": "acc", "recurringEntries": "acc", "assets": "acc",
+    "budgets": "acc", "currencies": "acc", "sequences": "acc",
+    "fiscalClosings": "acc", "activities": "acc", "attachmentsMeta": "acc",
+    "crmLeads": "sales", "pricelistRules": "sales",
+    "recurringInvoices": "sales", "portalTokens": "sales",
+    "emailTemplates": "sales", "reservations": "inv", "stockRoutes": "inv",
+    "qualityChecks": "inv", "landedCosts": "purch", "vendorQuotes": "purch",
+    "approvals": "purch", "expenseClaims": "hr",
+    "posSessions": "pos", "posOrders": "pos",
+    "boms": "mfg", "workCenters": "mfg", "manufacturingOrders": "mfg",
     "employees": "hr", "departments": "hr", "attendance": "hr",
     "leaveRequests": "hr", "leaveTypes": "hr", "employeeLoans": "hr",
     "payrollRuns": "hr",
@@ -471,6 +484,10 @@ def guard_save(user_rec, old, new):
     if can("hr", "post") and (_coll_changed("payrollRuns") or
                               _coll_changed("employeeLoans")):
         side_allowed |= {"journals", "payments"}
+    if can("pos", "post") and _coll_changed("posOrders"):
+        side_allowed |= {"journals", "payments", "stockOps", "movements"}
+    if can("mfg", "post") and _coll_changed("manufacturingOrders"):
+        side_allowed |= {"journals", "payments", "stockOps", "movements", "items"}
     for coll, module in COLLECTION_MODULE.items():
         old_list = old.get(coll) or []
         new_list = new.get(coll) or []
@@ -495,6 +512,13 @@ def guard_save(user_rec, old, new):
                                         "reversedBy", "reversalOf"))
             if not (can(module, "post") and all(_state_only(r) for r in changed)):
                 return f"لا تملك صلاحية تعديل في وحدة {module}"
+        if coll == "journals":
+            for r in added + changed:
+                if r.get("state") == "posted":
+                    dr = sum(float(l.get("debit") or 0) for l in r.get("lines") or [])
+                    cr = sum(float(l.get("credit") or 0) for l in r.get("lines") or [])
+                    if abs(dr - cr) > 0.01:
+                        return "قيد مرحّل غير متوازن: " + str(r.get("ref") or "")
         for r in added + changed:
             was = _is_posted(old_by.get(r.get("id"), {}))
             if _is_posted(r) and not was and not (can(module, "post") or side):
@@ -555,6 +579,47 @@ class H(BaseHTTPRequestHandler):
         p = self.path.split("?")[0]
         if p == "/api/health":
             return self.send_bytes(200, json.dumps({"ok": True, "db": DB_MODE}).encode())
+        if p.startswith("/api/portal/"):
+            parts = p.split("/")
+            if len(parts) != 5:
+                return self.send_bytes(404, b"not found", "text/plain")
+            code, token = parts[3], parts[4]
+            comp = next((c for c in load_companies()
+                         if c.get("code") == code and c.get("active", True)), None)
+            if not comp:
+                return self.send_bytes(404, "الرابط غير صالح".encode(), "text/html; charset=utf-8")
+            try:
+                state = load_state(comp["id"]) or {}
+            except Exception:
+                return self.send_bytes(500, b"database unavailable", "text/plain")
+            import datetime as _dt
+            tok = next((t for t in state.get("portalTokens") or []
+                        if t.get("token") == token
+                        and str(t.get("expires") or "9999") >= _dt.date.today().isoformat()), None)
+            if not tok:
+                return self.send_bytes(404, "الرابط منتهي أو غير صالح".encode(), "text/html; charset=utf-8")
+            doc = next((d for d in state.get("sales") or []
+                        if d.get("id") == tok.get("docId")), None)
+            if not doc:
+                return self.send_bytes(404, "الفاتورة غير موجودة".encode(), "text/html; charset=utf-8")
+            import html as _h
+            cust = next((c for c in state.get("customers") or []
+                         if c.get("id") == doc.get("party")), {})
+            items = {i.get("id"): i for i in state.get("items") or []}
+            rows = "".join(
+                f"<tr><td>{_h.escape(str((items.get(l.get('item')) or {}).get('name','')))}</td>"
+                f"<td>{l.get('qty')}</td><td>{l.get('price')}</td></tr>"
+                for l in doc.get("lines") or [])
+            page = (f"<!DOCTYPE html><html lang='ar' dir='rtl'><meta charset='utf-8'>"
+                    f"<title>فاتورة {_h.escape(str(doc.get('no','')))}</title>"
+                    f"<body style='font-family:sans-serif;max-width:700px;margin:40px auto;padding:20px'>"
+                    f"<h2>{_h.escape(str((state.get('company') or {}).get('name','')))}</h2>"
+                    f"<p>فاتورة {_h.escape(str(doc.get('no','')))} — {_h.escape(str(cust.get('name','')))}"
+                    f"<br>التاريخ: {_h.escape(str(doc.get('date','')))} — الاستحقاق: {_h.escape(str(doc.get('dueDate','')))}</p>"
+                    f"<table border='1' cellspacing='0' cellpadding='8' width='100%'>"
+                    f"<tr><th>الصنف</th><th>الكمية</th><th>السعر</th></tr>{rows}</table>"
+                    f"<p>هذه نسخة للاطلاع فقط من بوابة العميل.</p></body></html>")
+            return self.send_bytes(200, page.encode(), "text/html; charset=utf-8")
         if p == "/api/me":
             u = self.session_user()
             if u:
