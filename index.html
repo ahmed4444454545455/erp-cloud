@@ -62,7 +62,7 @@ input:focus,select:focus{outline:2px solid #0e7c6633;border-color:#0e7c66}
 </head>
 <body>
 <header>
-  <h1 id="coName">نظام ERP</h1><span class="ver">سحابي 5.0 — مبيعات</span>
+  <h1 id="coName">نظام ERP</h1><span class="ver">سحابي 6.0 — موظفون ورواتب</span>
   <div class="sp"></div>
   <button class="btn sec sm" onclick="changePassword()">تغيير كلمة المرور</button>
   <button class="btn sec sm" onclick="logout()">تسجيل خروج</button>
@@ -99,9 +99,14 @@ function seed(){const d=today();return{
   {id:"a11",code:"5103",name:"رواتب",type:"مصروفات"},
   {id:"a12",code:"2103",name:"وسيط استلام المخزون",type:"خصوم"},
   {id:"a13",code:"5104",name:"إتلاف وتسويات مخزون",type:"مصروفات"},
-  {id:"a14",code:"2104",name:"دفعات مقدمة من العملاء",type:"خصوم"}],
+  {id:"a14",code:"2104",name:"دفعات مقدمة من العملاء",type:"خصوم"},
+  {id:"a15",code:"2105",name:"رواتب مستحقة",type:"خصوم"},
+  {id:"a16",code:"2106",name:"تأمينات اجتماعية مستحقة",type:"خصوم"},
+  {id:"a17",code:"1105",name:"سلف وقروض موظفين",type:"أصول"},
+  {id:"a18",code:"5105",name:"تأمينات اجتماعية — حصة الشركة",type:"مصروفات"}],
  journals:[{id:"j1",date:d,ref:"افتتاحي",desc:"رأس المال الافتتاحي",journal:"عام",state:"posted",partner:"",lines:[{account:"a2",debit:100000,credit:0},{account:"a7",debit:0,credit:100000}]}],
  analytic:[{id:"an1",name:"المبيعات"},{id:"an2",name:"التشغيل"}],
+ journalSettings:{allowDeletePosted:false},auditLog:[],
  payments:[],lockDate:"",
  warehouses:[{id:"w1",name:"المستودع الرئيسي"}],
  locations:[{id:"loc1",code:"WH/STOCK",name:"المخزون الرئيسي",warehouse:"w1"},
@@ -123,7 +128,11 @@ function seed(){const d=today();return{
  suppliers:[{id:"s1",name:"مورد المواد الغذائية",phone:"",vat:"",paymentTermsDays:30,leadTimeDays:3,pricelist:[{item:"i1",price:85,minQty:1,leadTimeDays:3},{item:"i2",price:168,minQty:1,leadTimeDays:2}]}],
  purchaseAgreements:[],
  sales:[],purch:[],
- employees:[{id:"e1",name:"أحمد حلمي",job:"محاسب",salary:5000,phone:"",hire:d}]
+ departments:[{id:"dep1",name:"الإدارة"},{id:"dep2",name:"التشغيل"}],
+ hrSettings:{gosiEmpRate:9.75,gosiEmployerRate:11.75,workStart:"08:00",standardHours:8,overtimeMultiplier:1.5,workDaysPerMonth:30},
+ leaveTypes:[{id:"lt1",name:"إجازة سنوية",daysPerYear:21,paid:true},{id:"lt2",name:"إجازة مرضية",daysPerYear:30,paid:true},{id:"lt3",name:"إجازة بدون راتب",daysPerYear:0,paid:false}],
+ attendance:[],leaveRequests:[],employeeLoans:[],payrollRuns:[],
+ employees:[{id:"e1",name:"أحمد حلمي",job:"محاسب",department:"dep1",manager:"",salary:5000,basic:5000,housing:0,transport:0,otherAllowance:0,phone:"",hire:d,contractStart:d,contractEnd:"",nationality:"",iqamaNo:"",iqamaExpiry:"",passportNo:"",passportExpiry:"",healthExpiry:"",gosiApplicable:true,active:true}]
 };}
 let S=null,view="dash",saveTimer=null;
 function save(){localStorage.setItem("erpSystemV1",JSON.stringify(S));clearTimeout(saveTimer);
@@ -479,6 +488,106 @@ function marginReport(state){
   byProduct:Object.values(byProduct).map(fin).sort((a,b)=>b.margin-a.margin),
   byCustomer:Object.values(byCustomer).map(fin).sort((a,b)=>b.margin-a.margin),
   byOrder:byOrder.map(fin)};}
+
+/* ---------- HR calc ---------- */
+function hrRound(x){return Math.round((+x||0)*100)/100;}
+function dateDiffDays(a,b){return Math.round((new Date(b+"T00:00:00")-new Date(a+"T00:00:00"))/86400000);}
+function leaveDaysCalc(from,to){if(!from||!to||to<from)return 0;return dateDiffDays(from,to)+1;}
+function leaveUsed(state,empId,typeId,year){let t=0;
+ for(const r of (state.leaveRequests||[]))if(r.employee===empId&&r.type===typeId&&r.state==="approved"&&(r.from||"").slice(0,4)==String(year))t+=+r.days||leaveDaysCalc(r.from,r.to);
+ return t;}
+function leaveBalance(state,empId,typeId,year){
+ const t=(state.leaveTypes||[]).find(x=>x.id===typeId)||{daysPerYear:0};
+ const used=leaveUsed(state,empId,typeId,year);
+ return{entitlement:+t.daysPerYear||0,used,balance:(+t.daysPerYear||0)-used};}
+function timeToMin(t){const m=/^(\d{1,2}):(\d{2})$/.exec(t||"");return m?(+m[1])*60+(+m[2]):null;}
+function attendanceSummary(state,empId,month){
+ const cfg=state.hrSettings||{},start=timeToMin(cfg.workStart||"08:00"),std=+cfg.standardHours||8;
+ let days=0,absent=0,hours=0,lateMin=0,overtime=0;
+ for(const a of (state.attendance||[])){
+  if(a.employee!==empId||(a.date||"").slice(0,7)!==month)continue;
+  if(a.status==="غائب"){absent++;continue;}
+  days++;const ci=timeToMin(a.checkIn),co=timeToMin(a.checkOut);
+  if(ci!==null&&start!==null&&ci>start)lateMin+=ci-start;
+  if(ci!==null&&co!==null&&co>ci){const h=(co-ci)/60;hours+=h;if(h>std)overtime+=h-std;}}
+ return{days,absent,hours:hrRound(hours),lateMin,overtimeHours:hrRound(overtime)};}
+function loanDeductedBefore(state,loanId,month,excludeRunId){let t=0;
+ for(const run of (state.payrollRuns||[])){
+  if(run.id===excludeRunId||run.state==="draft"||run.month>=month)continue;
+  for(const l of run.lines)for(const d of (l.loanDeductions||[]))if(d.loan===loanId)t+=+d.amount||0;}
+ return hrRound(t);}
+function loanRemaining(state,loan,month,excludeRunId){
+ return hrRound(Math.max(0,(+loan.amount||0)-loanDeductedBefore(state,loan.id,month||"9999-12",excludeRunId)));}
+function payrollLine(state,emp,month,excludeRunId){
+ const cfg=state.hrSettings||{};
+ const basic=+emp.basic||+emp.salary||0;
+ const housing=+emp.housing||0,transport=+emp.transport||0,other=+emp.otherAllowance||0;
+ const allowances=hrRound(housing+transport+other);
+ const att=attendanceSummary(state,emp.id,month);
+ let unpaidLeave=0;
+ for(const r of (state.leaveRequests||[])){
+  const t=(state.leaveTypes||[]).find(x=>x.id===r.type);
+  if(r.employee===emp.id&&r.state==="approved"&&t&&!t.paid&&(r.from||"").slice(0,7)===month)unpaidLeave+=+r.days||0;}
+ const absenceDays=att.absent+unpaidLeave;
+ const workDays=+cfg.workDaysPerMonth||30;
+ const dailyRate=(basic+allowances)/workDays;
+ const absenceDeduction=hrRound(dailyRate*absenceDays);
+ const hourlyRate=basic/workDays/(+cfg.standardHours||8);
+ const overtimePay=hrRound(att.overtimeHours*hourlyRate*(+cfg.overtimeMultiplier||1.5));
+ const loanDeductions=[];
+ for(const loan of (state.employeeLoans||[])){
+  if(loan.employee!==emp.id||(loan.startMonth||"")>month)continue;
+  const rem=loanRemaining(state,loan,month,excludeRunId);
+  const amt=hrRound(Math.min(+loan.installment||0,rem));
+  if(amt>0)loanDeductions.push({loan:loan.id,amount:amt});}
+ const loanDeduction=hrRound(loanDeductions.reduce((t,d)=>t+d.amount,0));
+ const gosiBase=emp.gosiApplicable===false?0:basic+housing;
+ const gosiEmp=hrRound(gosiBase*(+cfg.gosiEmpRate||0)/100);
+ const gosiEmployer=hrRound(gosiBase*(+cfg.gosiEmployerRate||0)/100);
+ const gross=hrRound(basic+allowances+overtimePay);
+ const net=hrRound(gross-absenceDeduction-loanDeduction-gosiEmp);
+ return{employee:emp.id,basic,allowances,housing,transport,otherAllowance:other,
+  overtimeHours:att.overtimeHours,overtimePay,absenceDays,absenceDeduction,
+  loanDeductions,loanDeduction,gosiBase,gosiEmp,gosiEmployer,gross,net,
+  employerCost:hrRound(gross-absenceDeduction+gosiEmployer)};}
+function payrollTotals(lines){
+ const sum=k=>hrRound(lines.reduce((t,l)=>t+(+l[k]||0),0));
+ return{gross:sum("gross"),absenceDeduction:sum("absenceDeduction"),loanDeduction:sum("loanDeduction"),
+  gosiEmp:sum("gosiEmp"),gosiEmployer:sum("gosiEmployer"),net:sum("net"),employerCost:sum("employerCost")};}
+function payrollJournalLines(lines){
+ const t=payrollTotals(lines);
+ const rows=[{account:"a11",debit:hrRound(t.gross-t.absenceDeduction),credit:0},
+  {account:"a18",debit:t.gosiEmployer,credit:0},
+  {account:"a15",debit:0,credit:t.net},
+  {account:"a16",debit:0,credit:hrRound(t.gosiEmp+t.gosiEmployer)},
+  {account:"a17",debit:0,credit:t.loanDeduction}];
+ return rows.filter(r=>r.debit>0.004||r.credit>0.004);}
+function expiryAlerts(state,asOf,days){
+ const rows=[],fields=[["iqamaExpiry","إقامة"],["passportExpiry","جواز سفر"],["healthExpiry","شهادة صحية"]];
+ for(const e of (state.employees||[]))for(const [f,label] of fields){
+  if(!e[f])continue;const left=dateDiffDays(asOf,e[f]);
+  if(left<=days)rows.push({employee:e.id,name:e.name,doc:label,date:e[f],daysLeft:left});}
+ return rows.sort((a,b)=>a.daysLeft-b.daysLeft);}
+function endOfService(state,emp,asOf){
+ const start=emp.hire||emp.contractStart;if(!start)return{years:0,amount:0};
+ const years=Math.max(0,dateDiffDays(start,asOf)/365.25);
+ const wage=(+emp.basic||+emp.salary||0)+(+emp.housing||0)+(+emp.transport||0)+(+emp.otherAllowance||0);
+ const amount=wage*(Math.min(years,5)*0.5+Math.max(0,years-5)*1);
+ return{years:Math.round(years*100)/100,wage,amount:hrRound(amount)};}
+function headcountByDept(state){
+ const map={};
+ for(const e of (state.employees||[]))if(e.active!==false)map[e.department||""]=(map[e.department||""]||0)+1;
+ return Object.entries(map).map(([department,count])=>({department,count}));}
+
+function journalTotals(j){const dr=(j.lines||[]).reduce((t,l)=>t+(+l.debit||0),0),
+ cr=(j.lines||[]).reduce((t,l)=>t+(+l.credit||0),0);
+ return{debit:Math.round(dr*100)/100,credit:Math.round(cr*100)/100};}
+function reversalLines(lines){return (lines||[]).map(l=>({...l,debit:+l.credit||0,credit:+l.debit||0}));}
+function canDeleteJournal(state,j){
+ if(state.lockDate&&j.date<=state.lockDate)return{ok:false,reason:"الفترة مقفلة"};
+ if(j.state!=="draft"&&!(state.journalSettings&&state.journalSettings.allowDeletePosted))
+  return{ok:false,reason:"حذف القيود المرحّلة ممنوع من الإعدادات"};
+ return{ok:true};}
 //CALC-END
 window.ERP={calcDoc,lineBaseQty,lineNetAmount,poReceivedQty,poBilledQty,poLineStatus,threeWayMatch,purchaseAnalysis,vendorPerformance,stockOf,stockByLocation,valuation,reorderSuggestions,expiryAlerts,adjustmentDiff,moveDelta,accountBalance,trialBalance,profitLoss,seed,docTotal,docPaid,docOutstanding,docStatus,vatReport,balanceSheet,generalLedger,partnerLedger,aging,validateAllocations,soDeliveredQty,soReturnedQty,soInvoicedQty,soLineStatus,reservedQty,stockAvailability,customerExposure,creditCheck,salesAnalysis,marginReport};
 
@@ -552,6 +661,27 @@ function migrate(){
     type:m.opType,date:m.date,state:"done",fromLoc:m.fromLoc,toLoc:m.toLoc,
     ref:m.note||"",lines:[{item:m.item,qty:m.qty,unitKind:"base",cost:m.cost,lot:m.lot,expiry:m.expiry}]};
    S.stockOps.push(op);m.opId=op.id;m.ref=op.no;}}
+ /* HR v2 migration */
+ for(const [id,code,name,type] of [["a15","2105","رواتب مستحقة","خصوم"],["a16","2106","تأمينات اجتماعية مستحقة","خصوم"],["a17","1105","سلف وقروض موظفين","أصول"],["a18","5105","تأمينات اجتماعية — حصة الشركة","مصروفات"]])
+  if(!S.accounts.find(a=>a.id===id))S.accounts.push({id,code,name,type,parent:""});
+ if(!S.departments||!S.departments.length)S.departments=[{id:"dep1",name:"الإدارة"},{id:"dep2",name:"التشغيل"}];
+ if(!S.hrSettings)S.hrSettings={gosiEmpRate:9.75,gosiEmployerRate:11.75,workStart:"08:00",standardHours:8,overtimeMultiplier:1.5,workDaysPerMonth:30};
+ if(!S.leaveTypes||!S.leaveTypes.length)S.leaveTypes=[{id:"lt1",name:"إجازة سنوية",daysPerYear:21,paid:true},{id:"lt2",name:"إجازة مرضية",daysPerYear:30,paid:true},{id:"lt3",name:"إجازة بدون راتب",daysPerYear:0,paid:false}];
+ if(!S.attendance)S.attendance=[];
+ if(!S.leaveRequests)S.leaveRequests=[];
+ if(!S.employeeLoans)S.employeeLoans=[];
+ if(!S.payrollRuns)S.payrollRuns=[];
+ if(!S.journalSettings)S.journalSettings={allowDeletePosted:false};
+ if(!S.auditLog)S.auditLog=[];
+ for(const e of S.employees){
+  if(e.basic===undefined)e.basic=+e.salary||0;
+  if(e.salary===undefined)e.salary=e.basic;
+  for(const f of ["housing","transport","otherAllowance"])if(e[f]===undefined)e[f]=0;
+  if(!e.department)e.department=S.departments[0].id;
+  for(const f of ["manager","contractStart","contractEnd","nationality","iqamaNo","iqamaExpiry","passportNo","passportExpiry","healthExpiry"])if(e[f]===undefined)e[f]="";
+  if(!e.contractStart)e.contractStart=e.hire||"";
+  if(e.gosiApplicable===undefined)e.gosiApplicable=true;
+  if(e.active===undefined)e.active=true;}
 }
 function locked(date){return S.lockDate&&date&&date<=S.lockDate;}
 function lockGuard(date){if(locked(date)){alert("الفترة مقفلة حتى "+S.lockDate+" — لا يمكن الترحيل أو التعديل بتاريخ داخلها");return true;}return false;}
@@ -828,7 +958,10 @@ function delPayment(id){
  save();render();
 }
 function accEntries(){
- $("#accBody").innerHTML=`<div class="panel"><div class="bar"><h3 style="margin:0">القيود اليومية</h3><div class="sp"></div>
+ $("#accBody").innerHTML=`<div class="panel"><div class="bar"><h3 style="margin:0">التحكم في حذف القيود</h3><div class="sp"></div>
+ <label><input type="checkbox" ${S.journalSettings&&S.journalSettings.allowDeletePosted?"checked":""} onchange="toggleJournalDelete(this.checked)"> السماح بحذف القيود المرحّلة</label></div>
+ <div style="color:#7a8794;font-size:13px">الحذف يحتاج سببًا ويُسجل في سجل التدقيق. الفترة المقفلة تمنع الحذف دائمًا. البديل المحاسبي الأسلم للمرحّل هو قيد عكسي.</div></div>
+ <div class="panel"><div class="bar"><h3 style="margin:0">القيود اليومية</h3><div class="sp"></div>
  <button class="btn sec sm" onclick="exportJournals()">تصدير Excel</button>
  <button class="btn sm" onclick="editJournal()">+ قيد جديد</button></div>
  ${tbl(["التاريخ","الدفتر","المرجع","البيان","مدين","دائن","الحالة",""],
@@ -839,8 +972,16 @@ function accEntries(){
    <td>${accBadge(j.state==="draft"?"مسودة":"مرحّل")}</td>
    <td><button class="btn sec sm" onclick="viewJournal('${j.id}')">عرض</button>
    ${j.state==="draft"?`<button class="btn sec sm" onclick="editJournal('${j.id}')">تعديل</button>
-   <button class="btn sm" onclick="postJournal('${j.id}')">ترحيل</button>
-   <button class="btn danger sm" onclick="delJournal('${j.id}')">حذف</button>`:""}</td></tr>`;}))}
+   <button class="btn sm" onclick="postJournal('${j.id}')">ترحيل</button>`:
+   (j.reversedBy?'<span class="badge warn">معكوس</span>':`<button class="btn sec sm" onclick="reverseJournal('${j.id}')">قيد عكسي</button>`)}
+   <button class="btn danger sm" onclick="delJournal('${j.id}')">حذف</button></td></tr>`;}))}
+ </div>
+ <div class="panel"><div class="bar"><h3 style="margin:0">سجل تدقيق حذف وعكس القيود</h3><div class="sp"></div>
+ <button class="btn sec sm" onclick="exportAudit()">تصدير Excel</button></div>
+ ${tbl(["الوقت","المستخدم","الإجراء","القيد","البيان","مدين","دائن","السبب"],
+  (S.auditLog||[]).slice().reverse().map(a=>`<tr><td>${esc(a.at)}</td><td>${esc(a.user)}</td><td>${esc(a.action)}</td>
+  <td>${esc(a.ref||"")} ${esc(a.date||"")}</td><td>${esc(a.desc||"")}</td>
+  <td class="num">${fmt(a.debit)}</td><td class="num">${fmt(a.credit)}</td><td>${esc(a.reason||"")}</td></tr>`))}
  </div>`;
 }
 function exportJournals(){
@@ -870,12 +1011,39 @@ function partnerLabel(id){
  const c=S.customers.find(x=>x.id===id),s=S.suppliers.find(x=>x.id===id);
  return c?c.name:(s?s.name:"");
 }
+function toggleJournalDelete(v){
+ if(v&&!confirm("السماح بحذف القيود المرحّلة؟ الحذف سيغير الأرصدة فورًا ويُسجل في سجل التدقيق."))return render();
+ S.journalSettings.allowDeletePosted=!!v;
+ S.auditLog.push({id:uid(),at:new Date().toISOString().slice(0,16).replace("T"," "),user:"admin",
+  action:v?"تفعيل حذف المرحّل":"منع حذف المرحّل",ref:"",date:today(),desc:"إعداد التحكم في حذف القيود",debit:0,credit:0,reason:""});
+ save();render();}
 function delJournal(id){
- const j=S.journals.find(x=>x.id===id);
- if(j.state!=="draft"){alert("القيد المرحّل لا يُحذف");return;}
- if(!confirm("حذف القيد المسودة؟"))return;
- S.journals=S.journals.filter(x=>x.id!==id);save();render();
-}
+ const j=S.journals.find(x=>x.id===id);if(!j)return;
+ const chk=canDeleteJournal(S,j);
+ if(!chk.ok){alert(chk.reason+(j.state!=="draft"?" — استخدم القيد العكسي أو فعّل السماح من أعلى الشاشة":""));return;}
+ const reason=prompt("سبب حذف القيد (إلزامي):");if(!reason||!reason.trim()){alert("الحذف يحتاج سببًا");return;}
+ const t=journalTotals(j);
+ if(!confirm("حذف قيد "+(j.ref||"")+" — "+j.desc+"\nمدين "+fmt(t.debit)+" / دائن "+fmt(t.credit)+
+  (j.state!=="draft"?"\nسيتغير رصيد الحسابات فورًا بعكس أثر القيد.":"")))return;
+ S.auditLog.push({id:uid(),at:new Date().toISOString().slice(0,16).replace("T"," "),user:"admin",
+  action:"حذف قيد "+(j.state==="draft"?"مسودة":"مرحّل"),ref:j.ref||"",date:j.date,desc:j.desc,
+  debit:t.debit,credit:t.credit,reason:reason.trim(),snapshot:JSON.parse(JSON.stringify(j))});
+ S.journals=S.journals.filter(x=>x.id!==id);save();render();}
+function reverseJournal(id){
+ const j=S.journals.find(x=>x.id===id);if(!j||j.state==="draft")return;
+ if(j.reversedBy){alert("القيد معكوس بالفعل");return;}
+ const date=prompt("تاريخ القيد العكسي (YYYY-MM-DD):",today());if(!date)return;
+ if(lockGuard(date))return;
+ const reason=prompt("سبب القيد العكسي (إلزامي):");if(!reason||!reason.trim()){alert("العكس يحتاج سببًا");return;}
+ const rev={id:uid(),date,ref:"REV-"+(j.ref||j.id),journal:j.journal||"عام",state:"posted",
+  partner:j.partner||"",desc:"عكس: "+j.desc+" — "+reason.trim(),lines:reversalLines(j.lines),reversalOf:j.id};
+ j.reversedBy=rev.id;S.journals.push(rev);
+ const t=journalTotals(j);
+ S.auditLog.push({id:uid(),at:new Date().toISOString().slice(0,16).replace("T"," "),user:"admin",
+  action:"قيد عكسي",ref:j.ref||"",date:j.date,desc:j.desc,debit:t.debit,credit:t.credit,reason:reason.trim()});
+ save();render();}
+function exportAudit(){csvExport("سجل تدقيق القيود",["الوقت","المستخدم","الإجراء","المرجع","تاريخ القيد","البيان","مدين","دائن","السبب"],
+ (S.auditLog||[]).map(a=>[a.at,a.user,a.action,a.ref,a.date,a.desc,a.debit,a.credit,a.reason]));}
 let jLines=[],jEditId="";
 function editJournal(id){
  const j=id?S.journals.find(x=>x.id===id):null;jEditId=id||"";
@@ -2620,13 +2788,314 @@ function printDoc(kind,id){
 }
 
 /* ---------- HR / reports / settings ---------- */
+/* ---------- HR v2 (Odoo Employees/Payroll/Time Off/Attendance) ---------- */
+let hrTab="dash",hrMonth=new Date().toISOString().slice(0,7);
+const empOf=id=>S.employees.find(e=>e.id===id)||{name:"—"};
+const deptName=id=>(S.departments.find(d=>d.id===id)||{}).name||"—";
+const HR_TABS=[["dash","لوحة الموارد"],["employees","الموظفون"],["attendance","الحضور"],["leave","الإجازات"],["payroll","الرواتب"],["loans","السلف والقروض"],["reports","تقارير الموارد"],["settings","إعدادات الرواتب"]];
 function vHr(){
- const total=S.employees.reduce((t,e)=>t+(+e.salary||0),0);
  $("#main").innerHTML=`<h2>الموارد البشرية</h2>
- <div class="cards"><div class="card"><div class="t">الموظفون</div><div class="v num">${S.employees.length}</div></div>
- <div class="card"><div class="t">إجمالي الرواتب الشهرية</div><div class="v num">${fmt(total)} <small>ر.س</small></div></div></div>
- ${crudPanel("employees")}`;
+ <div class="bar">${HR_TABS.map(([k,t])=>`<button class="btn ${hrTab===k?"":"sec"} sm" onclick="hrTab='${k}';render()">${t}</button>`).join("")}</div>
+ <div id="hrBody"></div>`;
+ ({dash:hrDash,employees:hrEmployees,attendance:hrAttendance,leave:hrLeave,payroll:hrPayroll,loans:hrLoans,reports:hrReports,settings:hrSettingsView}[hrTab]||hrDash)();
 }
+function hrDash(){
+ const active=S.employees.filter(e=>e.active!==false);
+ const alerts=expiryAlerts(S,today(),60);
+ const pending=S.leaveRequests.filter(r=>r.state==="draft").length;
+ const lastRun=S.payrollRuns.slice().sort((a,b)=>a.month<b.month?-1:1).pop();
+ const payrollTotal=active.reduce((t,e)=>t+(+e.basic||+e.salary||0)+(+e.housing||0)+(+e.transport||0)+(+e.otherAllowance||0),0);
+ $("#hrBody").innerHTML=`<div class="cards">
+  <div class="card"><div class="t">الموظفون النشطون</div><div class="v num">${active.length}</div></div>
+  <div class="card"><div class="t">الأقسام</div><div class="v num">${S.departments.length}</div></div>
+  <div class="card"><div class="t">إجمالي الرواتب والبدلات</div><div class="v num">${fmt(payrollTotal)} <small>ر.س</small></div></div>
+  <div class="card"><div class="t">طلبات إجازة بانتظار الاعتماد</div><div class="v num">${pending}</div></div>
+  <div class="card"><div class="t">تنبيهات انتهاء مستندات (60 يوم)</div><div class="v num">${alerts.length}</div></div>
+  <div class="card"><div class="t">آخر مسير رواتب</div><div class="v">${lastRun?esc(lastRun.month):"—"}</div></div></div>
+ <div class="panel"><h3>الموظفون حسب القسم</h3>
+ ${tbl(["القسم","العدد"],headcountByDept(S).map(r=>`<tr><td>${esc(deptName(r.department))}</td><td class="num">${r.count}</td></tr>`))}</div>
+ <div class="panel"><h3>تنبيهات انتهاء الإقامة والجواز والشهادة الصحية</h3>
+ ${alerts.length?tbl(["الموظف","المستند","تاريخ الانتهاء","المتبقي"],alerts.map(a=>`<tr><td>${esc(a.name)}</td><td>${a.doc}</td><td>${a.date}</td><td>${a.daysLeft<0?'<span class="badge warn">منتهي منذ '+(-a.daysLeft)+' يوم</span>':a.daysLeft+" يوم"}</td></tr>`)):'<div class="empty">لا توجد تنبيهات</div>'}</div>`;
+}
+function hrEmployees(){
+ $("#hrBody").innerHTML=`<div class="panel"><div class="bar"><h3 style="margin:0">الموظفون</h3><div class="sp"></div>
+ <button class="btn sec sm" onclick="exportEmployees()">تصدير Excel</button>
+ <button class="btn sec sm" onclick="editDepartment()">+ قسم</button>
+ <button class="btn sm" onclick="editEmployee()">+ موظف</button></div>
+ ${tbl(["الموظف","الوظيفة","القسم","المدير","الأساسي","البدلات","الإقامة تنتهي","الحالة",""],
+  S.employees.map(e=>`<tr><td>${esc(e.name)}</td><td>${esc(e.job)}</td><td>${esc(deptName(e.department))}</td>
+  <td>${esc(e.manager?empOf(e.manager).name:"—")}</td><td class="num">${fmt(+e.basic||+e.salary||0)}</td>
+  <td class="num">${fmt((+e.housing||0)+(+e.transport||0)+(+e.otherAllowance||0))}</td>
+  <td>${e.iqamaExpiry||"—"}</td><td>${e.active===false?'<span class="badge warn">غير نشط</span>':'<span class="badge ok">نشط</span>'}</td>
+  <td><button class="btn sec sm" onclick="editEmployee('${e.id}')">تعديل</button>
+  <button class="btn danger sm" onclick="delEmployee('${e.id}')">حذف</button></td></tr>`))}</div>`;
+}
+function exportEmployees(){csvExport("الموظفون",["الاسم","الوظيفة","القسم","الأساسي","سكن","نقل","بدلات أخرى","الجوال","التعيين","الإقامة","انتهاء الإقامة","انتهاء الجواز","انتهاء الصحية"],
+ S.employees.map(e=>[e.name,e.job,deptName(e.department),e.basic,e.housing,e.transport,e.otherAllowance,e.phone,e.hire,e.iqamaNo,e.iqamaExpiry,e.passportExpiry,e.healthExpiry]));}
+function editDepartment(){const n=prompt("اسم القسم الجديد:");if(!n||!n.trim())return;
+ S.departments.push({id:uid(),name:n.trim()});save();render();}
+function editEmployee(id){
+ const e=id?S.employees.find(x=>x.id===id):{basic:0,housing:0,transport:0,otherAllowance:0,gosiApplicable:true,active:true,department:S.departments[0]?.id};
+ const F=(k,label,type)=>`<div class="f"><label>${label}</label><input id="e_${k}" type="${type||"text"}" value="${esc(e[k]??"")}"></div>`;
+ openModal(`<h3>${id?"تعديل":"إضافة"} موظف</h3><div class="grid2">
+ ${F("name","الاسم")}${F("job","الوظيفة")}
+ <div class="f"><label>القسم</label><select id="e_department">${S.departments.map(d=>`<option value="${d.id}" ${e.department===d.id?"selected":""}>${esc(d.name)}</option>`).join("")}</select></div>
+ <div class="f"><label>المدير</label><select id="e_manager"><option value="">—</option>${S.employees.filter(x=>x.id!==id).map(x=>`<option value="${x.id}" ${e.manager===x.id?"selected":""}>${esc(x.name)}</option>`).join("")}</select></div>
+ ${F("basic","الراتب الأساسي","number")}${F("housing","بدل سكن","number")}
+ ${F("transport","بدل نقل","number")}${F("otherAllowance","بدلات أخرى","number")}
+ ${F("phone","الجوال")}${F("nationality","الجنسية")}
+ ${F("hire","تاريخ التعيين","date")}${F("contractEnd","نهاية العقد","date")}
+ ${F("iqamaNo","رقم الإقامة")}${F("iqamaExpiry","انتهاء الإقامة","date")}
+ ${F("passportNo","رقم الجواز")}${F("passportExpiry","انتهاء الجواز","date")}
+ ${F("healthExpiry","انتهاء الشهادة الصحية","date")}
+ <div class="f"><label>خاضع للتأمينات</label><select id="e_gosi"><option value="1" ${e.gosiApplicable!==false?"selected":""}>نعم</option><option value="0" ${e.gosiApplicable===false?"selected":""}>لا</option></select></div>
+ <div class="f"><label>الحالة</label><select id="e_active"><option value="1" ${e.active!==false?"selected":""}>نشط</option><option value="0" ${e.active===false?"selected":""}>غير نشط</option></select></div>
+ </div><div class="foot"><button class="btn" onclick="saveEmployee('${id||""}')">حفظ</button>
+ <button class="btn sec" onclick="closeModal()">إلغاء</button></div>`,true);
+}
+function saveEmployee(id){
+ const e=id?S.employees.find(x=>x.id===id):{id:uid()};
+ for(const k of ["name","job","phone","nationality","hire","contractEnd","iqamaNo","iqamaExpiry","passportNo","passportExpiry","healthExpiry"])
+  e[k]=$("#e_"+k).value.trim();
+ for(const k of ["basic","housing","transport","otherAllowance"])e[k]=parseFloat($("#e_"+k).value)||0;
+ e.salary=e.basic;e.department=$("#e_department").value;e.manager=$("#e_manager").value;
+ e.contractStart=e.hire;e.gosiApplicable=$("#e_gosi").value==="1";e.active=$("#e_active").value==="1";
+ if(!e.name){alert("اسم الموظف مطلوب");return;}
+ if(!id)S.employees.push(e);
+ save();closeModal();render();
+}
+function delEmployee(id){
+ if(S.payrollRuns.some(r=>r.lines.some(l=>l.employee===id))){alert("لا يمكن حذف موظف له مسيرات رواتب — اجعله غير نشط");return;}
+ if(!confirm("حذف الموظف؟"))return;
+ S.employees=S.employees.filter(e=>e.id!==id);save();render();}
+function hrAttendance(){
+ const rows=S.attendance.filter(a=>(a.date||"").slice(0,7)===hrMonth).slice().sort((a,b)=>a.date<b.date?1:-1);
+ $("#hrBody").innerHTML=`<div class="panel"><div class="bar"><h3 style="margin:0">الحضور والانصراف</h3>
+ <input type="month" value="${hrMonth}" onchange="hrMonth=this.value;render()"><div class="sp"></div>
+ <button class="btn sec sm" onclick="exportAttendance()">تصدير Excel</button>
+ <button class="btn sm" onclick="editAttendance()">+ تسجيل يدوي</button></div>
+ ${tbl(["التاريخ","الموظف","الحالة","دخول","خروج","ساعات",""],
+  rows.map(a=>{const ci=timeToMin(a.checkIn),co=timeToMin(a.checkOut);
+   const h=ci!==null&&co!==null&&co>ci?Math.round((co-ci)/60*100)/100:"";
+   return `<tr><td>${a.date}</td><td>${esc(empOf(a.employee).name)}</td><td>${esc(a.status||"حاضر")}</td>
+   <td>${a.checkIn||""}</td><td>${a.checkOut||""}</td><td class="num">${h}</td>
+   <td><button class="btn danger sm" onclick="S.attendance=S.attendance.filter(x=>x.id!=='${a.id}');save();render()">حذف</button></td></tr>`;}))}</div>
+ <div class="panel"><h3>ملخص الشهر</h3>
+ ${tbl(["الموظف","أيام حضور","غياب","ساعات","تأخير (دقيقة)","إضافي (ساعة)"],
+  S.employees.filter(e=>e.active!==false).map(e=>{const a=attendanceSummary(S,e.id,hrMonth);
+   return `<tr><td>${esc(e.name)}</td><td class="num">${a.days}</td><td class="num">${a.absent}</td>
+   <td class="num">${a.hours}</td><td class="num">${a.lateMin}</td><td class="num">${a.overtimeHours}</td></tr>`;}))}</div>`;
+}
+function exportAttendance(){csvExport("الحضور "+hrMonth,["التاريخ","الموظف","الحالة","دخول","خروج"],
+ S.attendance.filter(a=>(a.date||"").slice(0,7)===hrMonth).map(a=>[a.date,empOf(a.employee).name,a.status,a.checkIn,a.checkOut]));}
+function editAttendance(){
+ openModal(`<h3>تسجيل حضور يدوي</h3><div class="grid2">
+ <div class="f"><label>الموظف</label><select id="at_emp">${S.employees.map(e=>`<option value="${e.id}">${esc(e.name)}</option>`).join("")}</select></div>
+ <div class="f"><label>التاريخ</label><input id="at_date" type="date" value="${today()}"></div>
+ <div class="f"><label>الحالة</label><select id="at_status"><option>حاضر</option><option>غائب</option></select></div>
+ <div class="f"><label>دخول</label><input id="at_in" type="time" value="08:00"></div>
+ <div class="f"><label>خروج</label><input id="at_out" type="time" value="16:00"></div></div>
+ <div class="foot"><button class="btn" onclick="saveAttendance()">حفظ</button>
+ <button class="btn sec" onclick="closeModal()">إلغاء</button></div>`);
+}
+function saveAttendance(){
+ S.attendance.push({id:uid(),employee:$("#at_emp").value,date:$("#at_date").value,
+  status:$("#at_status").value,checkIn:$("#at_in").value,checkOut:$("#at_out").value});
+ save();closeModal();render();}
+function hrLeave(){
+ const year=new Date().getFullYear();
+ $("#hrBody").innerHTML=`<div class="panel"><div class="bar"><h3 style="margin:0">طلبات الإجازة</h3><div class="sp"></div>
+ <button class="btn sec sm" onclick="editLeaveType()">+ نوع إجازة</button>
+ <button class="btn sm" onclick="editLeave()">+ طلب إجازة</button></div>
+ ${tbl(["الموظف","النوع","من","إلى","أيام","الحالة",""],
+  S.leaveRequests.slice().reverse().map(r=>`<tr><td>${esc(empOf(r.employee).name)}</td>
+  <td>${esc((S.leaveTypes.find(t=>t.id===r.type)||{}).name||"—")}</td><td>${r.from}</td><td>${r.to}</td>
+  <td class="num">${r.days}</td>
+  <td>${r.state==="approved"?'<span class="badge ok">معتمدة</span>':r.state==="refused"?'<span class="badge warn">مرفوضة</span>':'<span class="badge">بانتظار الاعتماد</span>'}</td>
+  <td>${r.state==="draft"?`<button class="btn sm" onclick="decideLeave('${r.id}',true)">اعتماد</button>
+  <button class="btn danger sm" onclick="decideLeave('${r.id}',false)">رفض</button>`:""}</td></tr>`))}</div>
+ <div class="panel"><h3>أرصدة الإجازات ${year}</h3>
+ ${tbl(["الموظف",...S.leaveTypes.map(t=>esc(t.name))],
+  S.employees.filter(e=>e.active!==false).map(e=>`<tr><td>${esc(e.name)}</td>${S.leaveTypes.map(t=>{
+   const b=leaveBalance(S,e.id,t.id,year);return `<td class="num">${b.balance} / ${b.entitlement}</td>`;}).join("")}</tr>`))}</div>`;
+}
+function editLeaveType(){
+ openModal(`<h3>نوع إجازة جديد</h3>
+ <div class="f"><label>الاسم</label><input id="lt_name"></div>
+ <div class="f"><label>أيام سنويًا</label><input id="lt_days" type="number" value="21"></div>
+ <div class="f"><label>مدفوعة</label><select id="lt_paid"><option value="1">نعم</option><option value="0">لا</option></select></div>
+ <div class="foot"><button class="btn" onclick="saveLeaveType()">حفظ</button>
+ <button class="btn sec" onclick="closeModal()">إلغاء</button></div>`);
+}
+function saveLeaveType(){const n=$("#lt_name").value.trim();if(!n)return;
+ S.leaveTypes.push({id:uid(),name:n,daysPerYear:parseFloat($("#lt_days").value)||0,paid:$("#lt_paid").value==="1"});
+ save();closeModal();render();}
+function editLeave(){
+ openModal(`<h3>طلب إجازة</h3><div class="grid2">
+ <div class="f"><label>الموظف</label><select id="lv_emp">${S.employees.map(e=>`<option value="${e.id}">${esc(e.name)}</option>`).join("")}</select></div>
+ <div class="f"><label>النوع</label><select id="lv_type">${S.leaveTypes.map(t=>`<option value="${t.id}">${esc(t.name)}</option>`).join("")}</select></div>
+ <div class="f"><label>من</label><input id="lv_from" type="date" value="${today()}"></div>
+ <div class="f"><label>إلى</label><input id="lv_to" type="date" value="${today()}"></div></div>
+ <div class="foot"><button class="btn" onclick="saveLeave()">حفظ</button>
+ <button class="btn sec" onclick="closeModal()">إلغاء</button></div>`);
+}
+function saveLeave(){
+ const from=$("#lv_from").value,to=$("#lv_to").value,days=leaveDaysCalc(from,to);
+ if(!days){alert("تواريخ غير صحيحة");return;}
+ S.leaveRequests.push({id:uid(),employee:$("#lv_emp").value,type:$("#lv_type").value,from,to,days,state:"draft"});
+ save();closeModal();render();}
+function decideLeave(id,approve){
+ const r=S.leaveRequests.find(x=>x.id===id);
+ if(approve){const b=leaveBalance(S,r.employee,r.type,(r.from||"").slice(0,4));
+  const t=S.leaveTypes.find(x=>x.id===r.type);
+  if(t&&t.daysPerYear>0&&r.days>b.balance&&!confirm("الطلب أكبر من الرصيد المتبقي ("+b.balance+" يوم). اعتماد رغم ذلك؟"))return;}
+ r.state=approve?"approved":"refused";save();render();}
+function hrPayroll(){
+ $("#hrBody").innerHTML=`<div class="panel"><div class="bar"><h3 style="margin:0">مسيرات الرواتب</h3>
+ <input type="month" id="pr_month" value="${hrMonth}"><div class="sp"></div>
+ <button class="btn sm" onclick="createPayroll()">إنشاء مسير الشهر</button></div>
+ ${tbl(["الشهر","موظفون","إجمالي","تأمينات موظف","تأمينات شركة","صافي","الحالة",""],
+  S.payrollRuns.slice().sort((a,b)=>a.month<b.month?1:-1).map(r=>{const t=payrollTotals(r.lines);
+   return `<tr><td>${r.month}</td><td class="num">${r.lines.length}</td><td class="num">${fmt(t.gross)}</td>
+   <td class="num">${fmt(t.gosiEmp)}</td><td class="num">${fmt(t.gosiEmployer)}</td><td class="num">${fmt(t.net)}</td>
+   <td>${r.state==="paid"?'<span class="badge ok">مدفوع</span>':r.state==="posted"?'<span class="badge">مرحّل</span>':'<span class="badge warn">مسودة</span>'}</td>
+   <td><button class="btn sec sm" onclick="viewPayroll('${r.id}')">عرض</button>
+   ${r.state==="draft"?`<button class="btn sm" onclick="postPayroll('${r.id}')">ترحيل قيد</button>
+   <button class="btn danger sm" onclick="delPayroll('${r.id}')">حذف</button>`:""}
+   ${r.state==="posted"?`<button class="btn sm" onclick="payPayroll('${r.id}')">دفع الرواتب</button>`:""}</td></tr>`;}))}</div>`;
+}
+function createPayroll(){
+ const month=$("#pr_month").value||hrMonth;hrMonth=month;
+ if(S.payrollRuns.some(r=>r.month===month&&r.state!=="draft")){alert("يوجد مسير مرحّل لهذا الشهر");return;}
+ S.payrollRuns=S.payrollRuns.filter(r=>!(r.month===month&&r.state==="draft"));
+ const lines=S.employees.filter(e=>e.active!==false).map(e=>payrollLine(S,e,month));
+ S.payrollRuns.push({id:uid(),month,date:today(),state:"draft",lines});
+ save();render();}
+function delPayroll(id){if(!confirm("حذف مسير المسودة؟"))return;
+ S.payrollRuns=S.payrollRuns.filter(r=>r.id!==id);save();render();}
+function viewPayroll(id){
+ const r=S.payrollRuns.find(x=>x.id===id),t=payrollTotals(r.lines);
+ openModal(`<h3>مسير رواتب ${r.month}</h3>
+ ${tbl(["الموظف","أساسي","بدلات","إضافي","غياب","سلف","تأمينات","صافي",""],
+  r.lines.map(l=>`<tr><td>${esc(empOf(l.employee).name)}</td><td class="num">${fmt(l.basic)}</td>
+  <td class="num">${fmt(l.allowances)}</td><td class="num">${fmt(l.overtimePay)}</td>
+  <td class="num">${fmt(l.absenceDeduction)}</td><td class="num">${fmt(l.loanDeduction)}</td>
+  <td class="num">${fmt(l.gosiEmp)}</td><td class="num"><b>${fmt(l.net)}</b></td>
+  <td><button class="btn sec sm" onclick="printPayslip('${r.id}','${l.employee}')">قسيمة</button></td></tr>`))}
+ <div class="tot" style="margin-top:12px">الصافي ${fmt(t.net)} ر.س · تكلفة الشركة ${fmt(t.employerCost)} ر.س</div>
+ <div class="foot"><button class="btn sec" onclick="exportPayroll('${r.id}')">تصدير Excel</button>
+ <button class="btn sec" onclick="closeModal()">إغلاق</button></div>`,true);}
+function exportPayroll(id){const r=S.payrollRuns.find(x=>x.id===id);
+ csvExport("مسير رواتب "+r.month,["الموظف","أساسي","بدلات","إضافي","خصم غياب","خصم سلف","تأمينات موظف","تأمينات شركة","إجمالي","صافي"],
+  r.lines.map(l=>[empOf(l.employee).name,l.basic,l.allowances,l.overtimePay,l.absenceDeduction,l.loanDeduction,l.gosiEmp,l.gosiEmployer,l.gross,l.net]));}
+function postPayroll(id){
+ const r=S.payrollRuns.find(x=>x.id===id);if(lockGuard(r.date))return;
+ const lines=payrollJournalLines(r.lines);
+ const dr=lines.reduce((t,l)=>t+l.debit,0),cr=lines.reduce((t,l)=>t+l.credit,0);
+ if(Math.abs(dr-cr)>=0.005){alert("قيد الرواتب غير متوازن");return;}
+ const j={id:uid(),date:r.date,ref:"PAYROLL-"+r.month,journal:"عام",state:"posted",partner:"",
+  desc:"مسير رواتب "+r.month,lines};
+ S.journals.push(j);r.journalId=j.id;r.state="posted";save();render();}
+function payPayroll(id){
+ const r=S.payrollRuns.find(x=>x.id===id),t=payrollTotals(r.lines);
+ const method=prompt("الدفع من: اكتب bank للبنك أو cash للصندوق","bank");if(!method)return;
+ const acc=method.trim()==="cash"?"a1":"a2",date=today();if(lockGuard(date))return;
+ S.journals.push({id:uid(),date,ref:"PAY-SAL-"+r.month,journal:acc==="a2"?"بنك":"صندوق",state:"posted",
+  partner:"",desc:"دفع رواتب "+r.month,
+  lines:[{account:"a15",debit:t.net,credit:0},{account:acc,debit:0,credit:t.net}]});
+ r.state="paid";save();render();}
+function printPayslip(runId,empId){
+ const r=S.payrollRuns.find(x=>x.id===runId),l=r.lines.find(x=>x.employee===empId),e=empOf(empId);
+ const w=window.open("","_blank");
+ w.document.write(`<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>قسيمة راتب</title>
+ <style>body{font-family:Tajawal,system-ui,sans-serif;padding:34px;color:#1c2733}table{width:100%;border-collapse:collapse;margin-top:16px}
+ th,td{border:1px solid #d5dde4;padding:9px;text-align:right}th{background:#f0f4f7}</style></head><body>
+ <h1>${esc(S.company.name)}</h1><div>قسيمة راتب — ${r.month}</div>
+ <div>الموظف: ${esc(e.name)} · ${esc(e.job||"")} · ${esc(deptName(e.department))}</div>
+ <table><tr><th>البند</th><th>المبلغ</th></tr>
+ <tr><td>الراتب الأساسي</td><td>${fmt(l.basic)}</td></tr>
+ <tr><td>البدلات</td><td>${fmt(l.allowances)}</td></tr>
+ <tr><td>عمل إضافي (${l.overtimeHours} ساعة)</td><td>${fmt(l.overtimePay)}</td></tr>
+ <tr><td>خصم غياب (${l.absenceDays} يوم)</td><td>-${fmt(l.absenceDeduction)}</td></tr>
+ <tr><td>خصم سلف وقروض</td><td>-${fmt(l.loanDeduction)}</td></tr>
+ <tr><td>تأمينات اجتماعية — حصة الموظف</td><td>-${fmt(l.gosiEmp)}</td></tr>
+ <tr><th>الصافي</th><th>${fmt(l.net)} ر.س</th></tr></table>
+ <script>window.onload=()=>window.print()<\/script></body></html>`);
+ w.document.close();}
+function hrLoans(){
+ $("#hrBody").innerHTML=`<div class="panel"><div class="bar"><h3 style="margin:0">السلف والقروض</h3><div class="sp"></div>
+ <button class="btn sm" onclick="editLoan()">+ سلفة / قرض</button></div>
+ ${tbl(["الموظف","النوع","المبلغ","القسط الشهري","من شهر","المتبقي",""],
+  S.employeeLoans.map(l=>`<tr><td>${esc(empOf(l.employee).name)}</td><td>${esc(l.kind)}</td>
+  <td class="num">${fmt(l.amount)}</td><td class="num">${fmt(l.installment)}</td><td>${l.startMonth}</td>
+  <td class="num">${fmt(loanRemaining(S,l))}</td>
+  <td><button class="btn danger sm" onclick="delLoan('${l.id}')">حذف</button></td></tr>`))}</div>`;
+}
+function editLoan(){
+ openModal(`<h3>سلفة / قرض موظف</h3><div class="grid2">
+ <div class="f"><label>الموظف</label><select id="ln_emp">${S.employees.map(e=>`<option value="${e.id}">${esc(e.name)}</option>`).join("")}</select></div>
+ <div class="f"><label>النوع</label><select id="ln_kind"><option>سلفة</option><option>قرض</option></select></div>
+ <div class="f"><label>المبلغ</label><input id="ln_amount" type="number"></div>
+ <div class="f"><label>القسط الشهري</label><input id="ln_inst" type="number"></div>
+ <div class="f"><label>من شهر</label><input id="ln_month" type="month" value="${hrMonth}"></div></div>
+ <div class="foot"><button class="btn" onclick="saveLoan()">حفظ</button>
+ <button class="btn sec" onclick="closeModal()">إلغاء</button></div>`);
+}
+function saveLoan(){
+ const amount=parseFloat($("#ln_amount").value)||0,inst=parseFloat($("#ln_inst").value)||0;
+ if(amount<=0||inst<=0){alert("المبلغ والقسط مطلوبان");return;}
+ const loan={id:uid(),employee:$("#ln_emp").value,kind:$("#ln_kind").value,amount,installment:inst,
+  startMonth:$("#ln_month").value||hrMonth,date:today()};
+ S.employeeLoans.push(loan);
+ S.journals.push({id:uid(),date:today(),ref:"LOAN-"+loan.id.slice(-4),journal:"بنك",state:"posted",partner:"",
+  desc:loan.kind+" — "+empOf(loan.employee).name,
+  lines:[{account:"a17",debit:amount,credit:0},{account:"a2",debit:0,credit:amount}]});
+ save();closeModal();render();}
+function delLoan(id){if(!confirm("حذف السلفة؟ قيد صرفها في المحاسبة لن يُحذف تلقائيًا."))return;
+ S.employeeLoans=S.employeeLoans.filter(l=>l.id!==id);save();render();}
+function hrReports(){
+ const alerts=expiryAlerts(S,today(),90);
+ $("#hrBody").innerHTML=`
+ <div class="panel"><div class="bar"><h3 style="margin:0">الموظفون حسب القسم</h3><div class="sp"></div>
+ <button class="btn sec sm" onclick="exportHeadcount()">تصدير Excel</button></div>
+ ${tbl(["القسم","العدد"],headcountByDept(S).map(r=>`<tr><td>${esc(deptName(r.department))}</td><td class="num">${r.count}</td></tr>`))}</div>
+ <div class="panel"><div class="bar"><h3 style="margin:0">ملخص مسيرات الرواتب</h3><div class="sp"></div>
+ <button class="btn sec sm" onclick="exportPayrollSummary()">تصدير Excel</button></div>
+ ${tbl(["الشهر","إجمالي","تأمينات موظف","تأمينات شركة","صافي","تكلفة الشركة","الحالة"],
+  S.payrollRuns.map(r=>{const t=payrollTotals(r.lines);
+   return `<tr><td>${r.month}</td><td class="num">${fmt(t.gross)}</td><td class="num">${fmt(t.gosiEmp)}</td>
+   <td class="num">${fmt(t.gosiEmployer)}</td><td class="num">${fmt(t.net)}</td><td class="num">${fmt(t.employerCost)}</td>
+   <td>${r.state}</td></tr>`;}))}</div>
+ <div class="panel"><h3>تنبيهات انتهاء المستندات (90 يوم)</h3>
+ ${alerts.length?tbl(["الموظف","المستند","الانتهاء","المتبقي"],alerts.map(a=>`<tr><td>${esc(a.name)}</td><td>${a.doc}</td><td>${a.date}</td><td class="num">${a.daysLeft}</td></tr>`)):'<div class="empty">لا توجد تنبيهات</div>'}</div>
+ <div class="panel"><h3>تقدير مكافأة نهاية الخدمة (تقريبي)</h3>
+ ${tbl(["الموظف","سنوات الخدمة","الأجر الشامل","التقدير"],
+  S.employees.filter(e=>e.active!==false).map(e=>{const x=endOfService(S,e,today());
+   return `<tr><td>${esc(e.name)}</td><td class="num">${x.years}</td><td class="num">${fmt(x.wage)}</td><td class="num">${fmt(x.amount)}</td></tr>`;}))}
+ <div style="color:#7a8794;font-size:13px;margin-top:8px">تقدير مبسط: نصف شهر عن كل سنة من أول خمس سنوات وشهر عن كل سنة بعدها، قبل خصومات أو نسب الاستقالة. راجعه مع نظام العمل قبل الاعتماد.</div></div>`;
+}
+function exportHeadcount(){csvExport("الموظفون حسب القسم",["القسم","العدد"],
+ headcountByDept(S).map(r=>[deptName(r.department),r.count]));}
+function exportPayrollSummary(){csvExport("ملخص الرواتب",["الشهر","إجمالي","تأمينات موظف","تأمينات شركة","صافي","تكلفة الشركة","الحالة"],
+ S.payrollRuns.map(r=>{const t=payrollTotals(r.lines);return[r.month,t.gross,t.gosiEmp,t.gosiEmployer,t.net,t.employerCost,r.state];}));}
+function hrSettingsView(){
+ const c=S.hrSettings;
+ $("#hrBody").innerHTML=`<div class="panel"><h3>إعدادات الرواتب والتأمينات</h3><div class="grid2">
+ <div class="f"><label>تأمينات — حصة الموظف %</label><input id="hs_emp" type="number" step="0.01" value="${c.gosiEmpRate}"></div>
+ <div class="f"><label>تأمينات — حصة الشركة %</label><input id="hs_er" type="number" step="0.01" value="${c.gosiEmployerRate}"></div>
+ <div class="f"><label>بداية الدوام</label><input id="hs_start" type="time" value="${c.workStart}"></div>
+ <div class="f"><label>ساعات الدوام اليومية</label><input id="hs_hours" type="number" step="0.5" value="${c.standardHours}"></div>
+ <div class="f"><label>معامل العمل الإضافي</label><input id="hs_ot" type="number" step="0.1" value="${c.overtimeMultiplier}"></div>
+ <div class="f"><label>أيام الشهر لحساب اليومية</label><input id="hs_days" type="number" value="${c.workDaysPerMonth}"></div></div>
+ <div style="color:#a35b06;font-size:13px;margin-bottom:12px">النسب الافتراضية 9.75% موظف و11.75% شركة للسعودي الخاضع، وقاعدة الاشتراك هنا الأساسي + بدل السكن. تحقق من النسب والحدود الحالية في التأمينات الاجتماعية قبل الاعتماد، فهي تختلف بالجنسية ونوع الاشتراك.</div>
+ <button class="btn" onclick="saveHrSettings()">حفظ</button></div>`;
+}
+function saveHrSettings(){
+ S.hrSettings={gosiEmpRate:parseFloat($("#hs_emp").value)||0,gosiEmployerRate:parseFloat($("#hs_er").value)||0,
+  workStart:$("#hs_start").value||"08:00",standardHours:parseFloat($("#hs_hours").value)||8,
+  overtimeMultiplier:parseFloat($("#hs_ot").value)||1.5,workDaysPerMonth:parseFloat($("#hs_days").value)||30};
+ save();render();}
+
 function vRep(){
  const pl=profitLoss(S),tb=trialBalance(S);
  const salesTotal=S.sales.filter(d=>d.kind==="فاتورة"&&d.posted&&!d.downPayment).reduce((t,d)=>t+calcDoc(d.lines,d.discount,d.vat).net-(+d.deductedDownPaymentNet||0),0);
