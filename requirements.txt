@@ -1,1 +1,1 @@
-# لا توجد مكتبات خارجية - Python stdlib فقط
+psycopg[binary]>=3.2
