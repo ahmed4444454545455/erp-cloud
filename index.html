@@ -330,6 +330,42 @@ function valuation(state,method){
   rows.push({item:item.id,qty:r2(qty),unitCost:qty?r2(value/qty):(+item.cost||0),value:r2(value)});
  }
  return{method,total:r2(total),cogs:r2(cogs),rows};}
+function inventoryUnitCost(state,itemId,qty,method,priorQty){
+ method=method||(state.invSettings&&state.invSettings.valuation)||"average";
+ const item=(state.items||[]).find(i=>i.id===itemId)||{};
+ const moves=(state.movements||[]).filter(m=>m.item===itemId&&(!m.state||m.state==="done"))
+  .slice().sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:0);
+ let onHand=0,value=0;const layers=[];
+ for(const m of moves){
+  const q=+m.qty||0,cost=(m.cost!==undefined&&m.cost!==null&&m.cost!=="")?+m.cost:(+item.cost||0);
+  const inExt=isInternalLoc(state,m.toLoc)&&!isInternalLoc(state,m.fromLoc);
+  const outExt=isInternalLoc(state,m.fromLoc)&&!isInternalLoc(state,m.toLoc);
+  const legacy=!m.fromLoc&&!m.toLoc;
+  if(inExt||(legacy&&m.type==="وارد")){onHand+=q;value+=q*cost;layers.push({qty:q,cost});}
+  else if(outExt||(legacy&&m.type!=="وارد")){
+   let remain=q,outValue=0;
+   if(method==="fifo"){
+    while(remain>0.0001&&layers.length){const take=Math.min(remain,layers[0].qty);
+     outValue+=take*layers[0].cost;layers[0].qty-=take;remain-=take;
+     if(layers[0].qty<=0.0001)layers.shift();}
+    if(remain>0.0001)outValue+=remain*cost;
+   }else outValue=q*(onHand>0?value/onHand:cost);
+   onHand-=q;value-=outValue;
+   if(method==="fifo")value=layers.reduce((t,l)=>t+l.qty*l.cost,0);
+  }
+ }
+ qty=Math.abs(+qty||0);
+ if(method!=="fifo")return onHand>0.0001?value/onHand:(+item.cost||0);
+ let skip=+priorQty||0,remain=qty,total=0;
+ for(const layer of layers){
+  let avail=layer.qty;
+  if(skip>0){const skipped=Math.min(skip,avail);avail-=skipped;skip-=skipped;}
+  if(avail<=0||remain<=0)continue;
+  const take=Math.min(avail,remain);total+=take*layer.cost;remain-=take;
+ }
+ if(remain>0.0001)total+=remain*(+item.cost||0);
+ return qty>0?total/qty:(+item.cost||0);
+}
 function reorderSuggestions(state){const rows=[];
  if(state.moduleSettings&&state.moduleSettings.inv&&state.moduleSettings.inv.reorderEnabled===false)return rows;
  for(const i of state.items){
@@ -397,6 +433,16 @@ function vatReport(state){
   output+=sgn*(t.vat-(+d.deductedDownPaymentVat||0));
   outputBase+=sgn*(t.net-(+d.deductedDownPaymentNet||0));}
  for(const d of state.purch)if(d.kind==="فاتورة"&&d.posted){const t=calcDoc(d.lines,d.discount,d.vat);input+=t.vat;inputBase+=t.net;}
+ const docRefs=new Set([...(state.sales||[]),...(state.purch||[])].filter(d=>d.posted).map(d=>d.no));
+ const vatAcc=((state.moduleSettings||{}).acc||{}).accounts?state.moduleSettings.acc.accounts.vat:"a6";
+ for(const j of (state.journals||[])){
+  if(j.state==="draft"||docRefs.has(j.ref))continue;
+  for(const l of (j.lines||[])){
+   if(l.account!==vatAcc||!(+l.taxRate>0))continue;
+   const amt=(+l.credit||0)-(+l.debit||0),base=Math.abs(amt)*100/(+l.taxRate);
+   if(amt>=0){output+=amt;outputBase+=base;}else{input+=-amt;inputBase+=base;}
+  }
+ }
  const r=x=>Math.round(x*100)/100;
  return{outputBase:r(outputBase),output:r(output),inputBase:r(inputBase),input:r(input),net:r(output-input)};}
 function balanceSheet(state){
@@ -434,8 +480,8 @@ function aging(state,kind,asOf){
  const buckets={"غير مستحقة":0,"1-30":0,"31-60":0,"61-90":0,"أكثر من 90":0};const rows=[];
  const base=new Date((asOf||new Date().toISOString().slice(0,10))+"T00:00:00");
  for(const d of state[kind]){
-  if(d.kind!=="فاتورة"||!d.posted)continue;
-  const out=docOutstanding(state,kind,d);if(out<=0.005)continue;
+  if((d.kind!=="فاتورة"&&d.kind!=="إشعار دائن")||!d.posted)continue;
+  const out=docOutstanding(state,kind,d);if(Math.abs(out)<=0.005)continue;
   const due=new Date((d.dueDate||d.date)+"T00:00:00");
   const days=Math.floor((base-due)/86400000);
   const b=days<=0?"غير مستحقة":days<=30?"1-30":days<=60?"31-60":days<=90?"61-90":"أكثر من 90";
@@ -469,8 +515,8 @@ function soLineStatus(state,so,line){
  const ordered=+line.qty||0,delivered=soDeliveredQty(state,so,line),
   returned=soReturnedQty(state,so,line),invoiced=soInvoicedQty(state,so,line);
  const r=x=>Math.round(x*1000)/1000;
- return{ordered,delivered,returned,invoiced,toDeliver:r(ordered-delivered),
-  toInvoiceDelivered:r(delivered-returned-invoiced),toInvoiceOrdered:r(ordered-invoiced)};}
+ return{ordered,delivered,returned,invoiced,toDeliver:r(Math.max(ordered-delivered,0)),
+  toInvoiceDelivered:r(Math.max(delivered-returned-invoiced,0)),toInvoiceOrdered:r(Math.max(ordered-invoiced,0))};}
 function reservedQty(state,itemId,excludeSoId){
  let q=0;for(const d of (state.sales||[])){
   if(d.kind!=="أمر بيع"||d.state!=="confirmed"||d.id===excludeSoId)continue;
@@ -492,7 +538,7 @@ function customerExposure(state,customerId){
  for(const d of (state.sales||[])){
   if(d.party!==customerId)continue;
   if(d.posted&&(d.kind==="فاتورة"||d.kind==="إشعار دائن"))
-   invoiced+=Math.max(docOutstanding(state,"sales",d),0);
+   invoiced+=docOutstanding(state,"sales",d);
   if(d.kind==="أمر بيع"&&d.state==="confirmed"){
    const t=calcDoc(d.lines,d.discount,d.vat);
    let invTotal=0;
@@ -500,7 +546,7 @@ function customerExposure(state,customerId){
     invTotal+=docTotal(inv);
    orders+=Math.max(t.total-invTotal,0);}}
  const r=x=>Math.round(x*100)/100;
- return{invoiced:r(invoiced),orders:r(orders),total:r(invoiced+orders)};}
+ return{invoiced:r(invoiced),orders:r(orders),total:r(Math.max(invoiced+orders,0))};}
 function creditCheck(state,customerId,extraAmount){
  const c=(state.customers||[]).find(x=>x.id===customerId)||{};
  const limit=+c.creditLimit||0,exp=customerExposure(state,customerId);
@@ -668,7 +714,7 @@ function resetState(state,mode,seedFn){
   counts:counts}];
  return out;}
 //CALC-END
-window.ERP={calcDoc,lineBaseQty,lineNetAmount,poReceivedQty,poBilledQty,poLineStatus,threeWayMatch,purchaseAnalysis,vendorPerformance,stockOf,stockByLocation,valuation,reorderSuggestions,expiryAlerts,adjustmentDiff,moveDelta,accountBalance,trialBalance,profitLoss,seed,docTotal,docPaid,docOutstanding,docStatus,vatReport,balanceSheet,generalLedger,partnerLedger,aging,validateAllocations,soDeliveredQty,soReturnedQty,soInvoicedQty,soLineStatus,reservedQty,stockAvailability,customerExposure,creditCheck,salesAnalysis,marginReport,resetState,txCounts,TX_KEYS};
+window.ERP={calcDoc,lineBaseQty,lineNetAmount,poReceivedQty,poBilledQty,poLineStatus,threeWayMatch,purchaseAnalysis,vendorPerformance,stockOf,stockByLocation,valuation,inventoryUnitCost,reorderSuggestions,expiryAlerts,adjustmentDiff,moveDelta,accountBalance,trialBalance,profitLoss,seed,docTotal,docPaid,docOutstanding,docStatus,vatReport,balanceSheet,generalLedger,partnerLedger,aging,validateAllocations,soDeliveredQty,soReturnedQty,soInvoicedQty,soLineStatus,reservedQty,stockAvailability,customerExposure,creditCheck,salesAnalysis,marginReport,resetState,txCounts,TX_KEYS};
 
 function reconcileInventory(){
  if(!S.accounts.find(a=>a.id==="a19"))
@@ -676,13 +722,16 @@ function reconcileInventory(){
  if(!S.invSettings)S.invSettings={valuation:"average",accountingEntry:true};
  S.invSettings.accountingEntry=true;
  const val=valuation(S,S.invSettings.valuation).total;
- const bal=accountBalance(S,"a4").bal;
+ const invAcc=da("inventory"),bal=accountBalance(S,invAcc).bal;
  const diff=Math.round((val-bal)*100)/100;
  if(Math.abs(diff)<0.01)return 0;
+ const hasOperations=(S.movements||[]).some(m=>m.ref&&m.ref!=="WH/0000"&&m.note!=="رصيد افتتاحي")
+  ||(S.journals||[]).some(j=>/^قيد مخزون/.test(j.desc||""));
+ const counter=hasOperations?da("scrap"):"a19";
  S.journals.push({id:uid(),date:today(),ref:"تسوية-مخزون",journal:"عام",state:"posted",partner:"",
   desc:"مطابقة قيمة المخزون مع الميزانية",
-  lines:diff>0?[{account:"a4",debit:diff,credit:0},{account:"a19",debit:0,credit:diff}]
-              :[{account:"a19",debit:-diff,credit:0},{account:"a4",debit:0,credit:-diff}]});
+  lines:diff>0?[{account:invAcc,debit:diff,credit:0},{account:counter,debit:0,credit:diff}]
+              :[{account:counter,debit:-diff,credit:0},{account:invAcc,debit:0,credit:-diff}]});
  return diff;
 }
 
@@ -704,8 +753,8 @@ function ensureOrderOp(kind,d){
   const rem=kind==="purch"?st.toReceive:st.toDeliver;
   if(rem<=0.0001)continue;
   const cost=kind==="purch"
-   ?Math.round((+l.price||0)*(1-(+l.discount||0)/100)/lineFactor(S,l)*10000)/10000
-   :(+l.cost||0);
+   ?Math.round((+l.price||0)*(1-(+l.discount||0)/100)*(1-(+d.discount||0)/100)/lineFactor(S,l)*10000)/10000
+   :inventoryUnitCost(S,l.item,rem*lineFactor(S,l),S.invSettings&&S.invSettings.valuation);
   const line={item:l.item,qty:Math.round(rem*lineFactor(S,l)*1000)/1000,
    unitKind:"base",cost,lot:"",expiry:""};
   if(kind==="purch")line.poLineId=l.id;else line.soLineId=l.id;
@@ -1660,7 +1709,7 @@ function repBS(){
  const line=([a,bal],sign)=>`<tr><td>${esc(a.code)} — ${esc(a.name)}</td><td class="num">${fmt(sign*bal)}</td></tr>`;
  $("#repBody").innerHTML=`<div class="panel"><div class="bar"><h3 style="margin:0">الميزانية العمومية</h3><div class="sp"></div>
  <span class="badge ${bs.balanced?"ok":"warn"}">${bs.balanced?"متوازنة":"غير متوازنة"}</span>
- <span class="badge ok">المخزون ${fmt(invValue())} — مطابق لتقييم المخزون</span>
+ <span class="badge ${Math.abs(invValue()-accountBalance(S,da("inventory")).bal)<0.01?"ok":"warn"}">تقييم المخزون ${fmt(invValue())} · حساب المخزون ${fmt(accountBalance(S,da("inventory")).bal)}${Math.abs(invValue()-accountBalance(S,da("inventory")).bal)<0.01?" — مطابق":" — يوجد فرق"}</span>
  <button class="btn sec sm" onclick="exportBS()">تصدير CSV</button></div>
  ${tbl(["البند","المبلغ"],
   [`<tr class="tot"><td colspan="2">الأصول</td></tr>`]
@@ -2015,12 +2064,22 @@ function validateOp(id){
    if(ms("inv").negativeStock==="block"){alert(`رصيد ${it.name} في ${locName(outLoc)} غير كافٍ — المخزون السالب ممنوع من الإعدادات`);return;}
    if(ms("inv").negativeStock!=="allow"&&!confirm(`رصيد ${it.name} في ${locName(outLoc)} غير كافٍ — الاعتماد رغم ذلك؟`))return;}
  }
+ const consumed={};
+ for(const l of o.lines){
+  const isOut=o.type==="delivery"||o.type==="scrap"||(o.type==="adjustment"&&l.dir==="out");
+  if(isOut){const prior=consumed[l.item]||0;
+   l.cost=inventoryUnitCost(S,l.item,opBaseQty(l),S.invSettings&&S.invSettings.valuation,prior);
+   consumed[l.item]=prior+opBaseQty(l);}
+ }
  o.state="done";applyOpToLedger(o);accountingEntryForOp(o);
  if(o.poId){const po=S.purch.find(x=>x.id===o.poId);
-  for(const l of o.lines){const it=S.items.find(i=>i.id===l.item);if(it)it.cost=+l.cost||it.cost;}
+  for(const l of o.lines){const it=S.items.find(i=>i.id===l.item);
+   const row=valuation(S,S.invSettings&&S.invSettings.valuation).rows.find(r=>r.item===l.item);
+   if(it&&row&&row.qty>0)it.cost=row.unitCost;}
   if(po){refreshPOState(po);ensureOrderOp("purch",po);}}
  if(o.soId){const so=S.sales.find(x=>x.id===o.soId);
-  if(so){refreshSOState(so);ensureOrderOp("sales",so);}}
+  if(so){for(const l of o.lines){const ol=so.lines.find(x=>x.id===l.soLineId);if(ol)ol.cost=l.cost;}
+   refreshSOState(so);ensureOrderOp("sales",so);}}
  save();render();
 }
 /* ----- count / adjustment ----- */
@@ -2046,7 +2105,7 @@ function postCount(){
   const counted=parseFloat(document.getElementById("ct_"+i.id).value)||0;
   const diff=adjustmentDiff(th,counted);
   if(diff!==0)lines.push({item:i.id,qty:Math.abs(diff),unitKind:"base",
-   cost:+i.cost||0,lot:"",expiry:"",dir:diff>0?"in":"out"});
+   cost:inventoryUnitCost(S,i.id,Math.abs(diff),S.invSettings&&S.invSettings.valuation),lot:"",expiry:"",dir:diff>0?"in":"out"});
  }
  if(!lines.length){alert("لا توجد فروقات");return;}
  const o={id:uid(),no:"WH/"+(S.stockOps.length+1).toString().padStart(4,"0"),
@@ -2338,7 +2397,7 @@ function confirmPO(id){
  if(thr>0&&tot>thr&&!(ME&&(ME.super||ME.role==="admin"))){
   alert("قيمة الأمر "+fmt(tot)+" أكبر من حد الاعتماد في الإعدادات ("+fmt(thr)+") — التأكيد لمدير المنشأة فقط");return;}
  if(d.kind==="طلب عرض سعر"){d.kind="أمر شراء";
-  d.no="PO-"+(S.purch.filter(x=>x.kind==="أمر شراء").length+1).toString().padStart(4,"0");}
+  d.no="PO-"+(S.purch.filter(x=>x.kind==="أمر شراء"&&x.id!==d.id).length+1).toString().padStart(4,"0");}
  d.state="confirmed";d.confirmDate=today();
  const op=ensureOrderOp("purch",d);save();render();
  if(op)alert("تم تأكيد أمر الشراء "+d.no+" — إذن الاستلام "+op.no+" مسودة جاهز في المخزون ← العمليات");}
@@ -2389,7 +2448,7 @@ function saveReceiptPO(id){
   if(qty<=0)return;
   const st=poLineStatus(S,d,l);
   if(qty>st.toReceive+0.0001)lines.push(null);
-  const baseCost=(+l.price||0)*(1-(+l.discount||0)/100)/lineFactor(S,l);
+  const baseCost=(+l.price||0)*(1-(+l.discount||0)/100)*(1-(+d.discount||0)/100)/lineFactor(S,l);
   lines.push({item:l.item,qty:Math.round(qty*lineFactor(S,l)*1000)/1000,unitKind:"base",
    cost:Math.round(baseCost*10000)/10000,poLineId:l.id,
    lot:document.getElementById("rc_lot_"+i).value.trim(),
@@ -2731,7 +2790,7 @@ function confirmSO(id){
  if(chk.over&&ms("sales").creditWarning==="block"){alert(`تجاوز حد الائتمان: التعرض سيصبح ${fmt(chk.projected)} والحد ${fmt(chk.limit)} — التأكيد ممنوع من الإعدادات`);return;}
  if(chk.over&&ms("sales").creditWarning!=="off"&&!confirm(`تنبيه ائتمان: تعرض العميل سيصبح ${fmt(chk.projected)} وحد الائتمان ${fmt(chk.limit)} (تجاوز ${fmt(chk.excess)}).\n\nتأكيد أمر البيع رغم ذلك؟`))return;
  if(d.kind==="عرض سعر"){d.kind="أمر بيع";
-  d.no="SO-"+(S.sales.filter(x=>x.kind==="أمر بيع").length+1).toString().padStart(4,"0");}
+  d.no="SO-"+(S.sales.filter(x=>x.kind==="أمر بيع"&&x.id!==d.id).length+1).toString().padStart(4,"0");}
  d.state="confirmed";d.confirmDate=today();
  const op=ensureOrderOp("sales",d);save();render();
  if(op)alert("تم تأكيد أمر البيع "+d.no+" — إذن التسليم "+op.no+" مسودة جاهز في المخزون ← العمليات");}
@@ -2788,7 +2847,7 @@ function saveDeliverySO(id){
   if(qty<=0)return;
   if(qty>soLineStatus(S,d,l).toDeliver+0.0001)over=true;
   lines.push({item:l.item,qty:Math.round(qty*lineFactor(S,l)*1000)/1000,unitKind:"base",
-   cost:+l.cost||0,soLineId:l.id,
+   cost:inventoryUnitCost(S,l.item,qty*lineFactor(S,l),S.invSettings&&S.invSettings.valuation),soLineId:l.id,
    lot:document.getElementById("dl_lot_"+i).value.trim(),
    expiry:document.getElementById("dl_exp_"+i).value});});
  if(over){alert("كمية التسليم أكبر من المتبقي في أحد السطور");return;}
@@ -2871,10 +2930,14 @@ function saveReturnSO(id){
   if(qty<=0)return;
   const st=soLineStatus(S,d,l);
   if(qty>st.delivered-st.returned+0.0001)over=true;
+  let delQty=0,delVal=0;
+  for(const op of (S.stockOps||[]))if(op.state==="done"&&op.soId===d.id&&op.type==="delivery")
+   for(const ol of op.lines)if(ol.soLineId===l.id){delQty+=+ol.qty||0;delVal+=(+ol.qty||0)*(+ol.cost||0);}
+  const returnCost=delQty>0?delVal/delQty:(+l.cost||0);
   lines.push({id:uid(),soLineId:l.id,item:l.item,qty,unitKind:l.unitKind,
-   price:l.price,discount:l.discount||0,tax:l.tax===undefined?15:l.tax,cost:+l.cost||0});
+   price:l.price,discount:l.discount||0,tax:l.tax===undefined?15:l.tax,cost:returnCost});
   opLines.push({item:l.item,qty:Math.round(qty*lineFactor(S,l)*1000)/1000,unitKind:"base",
-   cost:+l.cost||0,soLineId:l.id,lot:"",expiry:""});});
+   cost:returnCost,soLineId:l.id,lot:"",expiry:""});});
  if(over){alert("كمية المرتجع أكبر من المسلم غير المرتجع في أحد السطور");return;}
  if(!lines.length){alert("أدخل كمية مرتجع");return;}
  const cn={id:uid(),no:"CN-"+(S.sales.filter(x=>x.kind==="إشعار دائن").length+1).toString().padStart(4,"0"),
@@ -3078,9 +3141,28 @@ function saveDoc(kind,id){
 function delDoc(kind,id){const d=S[kind].find(x=>x.id===id);if(d)singleDelete(kind,id,d.kind+" "+d.no,!!d.posted);}
 function postDoc(kind,id){
  const d=S[kind].find(x=>x.id===id);
+ if(!d)return;
+ if(d.posted){alert("المستند مرحّل بالفعل — لا يمكن ترحيله مرة أخرى");return;}
  if(d.kind!=="فاتورة"&&d.kind!=="إشعار دائن"){alert("الترحيل للفواتير والإشعارات الدائنة فقط");return;}
  if(lockGuard(d.date))return;
  const t=calcDoc(d.lines,d.discount,d.vat);
+ let docCost=0;const consumedCost={};
+ for(const l of d.lines){
+  const baseQty=(+l.qty||0)*lineFactor(S,l);
+  let deliveredCost=null;
+  if(kind==="sales"&&d.sourceSoId&&l.soLineId){
+   let dq=0,dv=0;
+   for(const op of (S.stockOps||[]))if(op.state==="done"&&op.soId===d.sourceSoId&&op.type==="delivery")
+    for(const ol of op.lines)if(ol.soLineId===l.soLineId){dq+=+ol.qty||0;dv+=(+ol.qty||0)*(+ol.cost||0);}
+   if(dq>0)deliveredCost=dv/dq;
+  }
+  const unitCost=kind==="sales"
+   ?(deliveredCost!==null?deliveredCost:inventoryUnitCost(S,l.item,baseQty,S.invSettings&&S.invSettings.valuation,consumedCost[l.item]||0))
+   :(+l.price||0)*(1-(+l.discount||0)/100)*(1-(+d.discount||0)/100)/lineFactor(S,l);
+  l.cost=unitCost;docCost+=baseQty*unitCost;
+  if(kind==="sales")consumedCost[l.item]=(consumedCost[l.item]||0)+baseQty;
+ }
+ docCost=Math.round(docCost*100)/100;
  if(kind==="purch"&&d.sourcePoId){
   /* inventory already received from PO; bill clears GRNI only */
  }else if(kind==="sales"&&(d.sourceSoId||d.downPayment)){
@@ -3091,19 +3173,21 @@ function postDoc(kind,id){
    type:kind==="sales"?"delivery":"receipt",date:d.date,state:"done",
    fromLoc:kind==="sales"?loc:"supplier",toLoc:kind==="sales"?"customer":loc,
    ref:d.no,fromInvoice:true,
-   lines:d.lines.map(l=>({item:l.item,qty:l.qty,unitKind:"base",
-    cost:kind==="sales"?(+l.cost||0):(+l.price||0),lot:"",expiry:""}))};
+   lines:d.lines.map(l=>({item:l.item,qty:Math.round((+l.qty||0)*lineFactor(S,l)*1000)/1000,unitKind:"base",
+    cost:+l.cost||0,lot:"",expiry:""}))};
   S.stockOps.push(op);d.stockOpId=op.id;applyOpToLedger(op);
  }
  if(kind==="purch"&&!d.sourcePoId)for(const l of d.lines){
-  const it=S.items.find(i=>i.id===l.item);if(it)it.cost=l.price/lineFactor(S,l);
+  const it=S.items.find(i=>i.id===l.item);
+  const row=valuation(S,S.invSettings&&S.invSettings.valuation).rows.find(r=>r.item===l.item);
+  if(it&&row&&row.qty>0)it.cost=row.unitCost;
  }
  const lines=[];
  if(kind==="sales"&&d.kind==="إشعار دائن"){
   lines.push({account:da("revenue"),debit:t.net,credit:0});
   if(t.vat)lines.push({account:da("vat"),debit:t.vat,credit:0,taxRate:d.vat});
   lines.push({account:da("receivable"),debit:0,credit:t.total,partner:d.party});
-  if(t.cost&&!d.returnOpId){lines.push({account:da("inventory"),debit:t.cost,credit:0});lines.push({account:da("cogs"),debit:0,credit:t.cost});}
+  if(docCost&&!d.returnOpId){lines.push({account:da("inventory"),debit:docCost,credit:0});lines.push({account:da("cogs"),debit:0,credit:docCost});}
  }else if(kind==="sales"&&d.downPayment){
   lines.push({account:da("receivable"),debit:t.total,credit:0,partner:d.party});
   lines.push({account:da("advances"),debit:0,credit:t.net});
@@ -3115,7 +3199,7 @@ function postDoc(kind,id){
   if(dpVat)lines.push({account:da("vat"),debit:dpVat,credit:0});
   lines.push({account:da("revenue"),debit:0,credit:t.net});
   if(t.vat)lines.push({account:da("vat"),debit:0,credit:t.vat,taxRate:d.vat});
-  if(t.cost&&!d.sourceSoId){lines.push({account:da("cogs"),debit:t.cost,credit:0});lines.push({account:da("inventory"),debit:0,credit:t.cost});}
+  if(docCost&&!d.sourceSoId){lines.push({account:da("cogs"),debit:docCost,credit:0});lines.push({account:da("inventory"),debit:0,credit:docCost});}
  }else if(d.sourcePoId){
   const po=S.purch.find(x=>x.id===d.sourcePoId);
   let grni=0;
