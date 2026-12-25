@@ -77,10 +77,10 @@ tr.clickable{cursor:pointer}tr.clickable:hover td{background:#f0f7f4}
 .dd.open .dd-menu{display:block}
 .dd-menu button{display:block;width:100%;text-align:right;background:none;border:0;padding:9px 12px;border-radius:8px;cursor:pointer;font-size:14px;color:#33414f;white-space:nowrap}
 .dd-menu button:hover{background:#f0f7f4}
-.dd-menu button.on{background:#0e7c66;color:#fff;font-weight:700}
+.dd-menu button.on{background:#eef2f5;color:#17212b;font-weight:700}
 .dd-menu button.on::after{content:"✓";float:left;font-weight:700}
-.dd-menu button.on:hover{background:#0a6a57}
-.module-bar .btn.on{background:#0e7c66;color:#fff;border:1px solid #0e7c66;font-weight:700}
+.dd-menu button.on:hover{background:#e3e9ef}
+.module-bar .btn.on{background:#eef2f5;color:#17212b;border:1px solid #cbd5de;font-weight:700}
 .record-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:0 0 14px;padding-bottom:12px;border-bottom:1px solid #edf0f3}
 .dash-sec{margin:18px 0 10px;font-size:15px;text-align:left;color:#33414f}
 .dash-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
@@ -116,7 +116,7 @@ input[aria-invalid="true"],select[aria-invalid="true"],textarea[aria-invalid="tr
 </head>
 <body>
 <header>
-  <button class="btn sec sm" onclick="go('dash')" title="التطبيقات" aria-label="التطبيقات"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
+  <button id="appsBtn" class="btn sec sm" onclick="go('dash')" title="التطبيقات" aria-label="التطبيقات"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
   <span id="appName"></span>
   <h1 id="coName">نظام إدارة الأعمال</h1>
   <div class="sp"></div>
@@ -1156,7 +1156,7 @@ const ICONS={
  set:'<path d="M12 15a3 3 0 100-6 3 3 0 000 6zM12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/>'};
 const NAV=[["dash","الرئيسية"],["acc","المحاسبة"],["inv","المخزون"],["sales","المبيعات"],["purch","المشتريات"],["pos","نقطة البيع"],["mfg","التصنيع"],["hr","الموارد البشرية"],["set","الإعدادات"]];
 function renderNav(){
- const el=$("#appName");if(el)el.textContent=view==="dash"?"":(MODULE_NAMES[view]||"");
+ const el=$("#appName");if(el)el.textContent=view==="dash"?"":(MODULE_NAMES[view]||"");const ab=$("#appsBtn");if(ab)ab.style.display=view==="dash"?"none":"";
 }
 /* Entering a module from the main navigation always opens its default
    screen (its dashboard), never the sub-screen left open last time. */
