@@ -1153,7 +1153,7 @@ class H(BaseHTTPRequestHandler):
             save_state(obj, body, cid)
         except Exception:
             return self.send_bytes(500, b'{"error":"database unavailable"}')
-        self.send_bytes(200, b'{"ok":true}')
+        self.send_json(200, {"ok": True, "rev": obj.get("_rev")})
 
 
 if __name__ == "__main__":
