@@ -324,7 +324,7 @@ function auditDiff(){if(!S||_auditSuppress)return;const now=auditSnapshot();
  if(added)_auditBaseline=auditSnapshot();}
 function save(){auditDiff();saveState("جارٍ الحفظ…");
  try{localStorage.setItem(lsKey(),JSON.stringify(S));}catch(e){}clearTimeout(saveTimer);
- saveTimer=setTimeout(()=>{try{fetch("/api/data",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(S)})
+ saveTimer=setTimeout(()=>{if(window._saving){saveTimer=setTimeout(save,300);return;}window._saving=true;try{fetch("/api/data",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(S)})
  .then(async r=>{const j=await r.json().catch(()=>({}));
   if(r.status===401)checkAuth();
   else if(r.status===409){saveState("تعارض حفظ");
@@ -333,7 +333,7 @@ function save(){auditDiff();saveState("جارٍ الحفظ…");
    alert((j.error||"لا تملك صلاحية لهذا التعديل")+" — لم يُحفظ على السيرفر. حدّث الصفحة لاستعادة البيانات المحفوظة.");}
   else if(r.ok){if(j.rev!==undefined)S._rev=j.rev;
    saveState("تم الحفظ "+nowStamp().slice(11));}})
- .catch(()=>saveState("تعذر الحفظ على السيرفر"));}catch(e){}},250);}
+  .catch(()=>saveState("تعذر الحفظ على السيرفر")).finally(()=>{window._saving=false;});}catch(e){}},250);}
 async function load(){
  try{const r=await fetch("/api/data");const j=await r.json();if(j&&j.accounts){S=j;migrate();save();return;}}catch(e){}
  try{S=JSON.parse(localStorage.getItem(lsKey()));}catch(e){}
