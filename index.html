@@ -328,7 +328,7 @@ function save(){auditDiff();saveState("جارٍ الحفظ…");
  .then(async r=>{const j=await r.json().catch(()=>({}));
   if(r.status===401)checkAuth();
   else if(r.status===409){saveState("تعارض حفظ");
-   alert("حفظ مستخدم آخر تعديلات أثناء عملك — لم يُحفظ تعديلك حتى لا يضيع عمله. حدّث الصفحة ثم أعد التعديل.");}
+   location.reload();}
   else if(r.status===403&&!permWarned){permWarned=true;
    alert((j.error||"لا تملك صلاحية لهذا التعديل")+" — لم يُحفظ على السيرفر. حدّث الصفحة لاستعادة البيانات المحفوظة.");}
   else if(r.ok){if(j.rev!==undefined)S._rev=j.rev;
