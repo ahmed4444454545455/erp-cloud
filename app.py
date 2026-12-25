@@ -4,7 +4,7 @@ Env vars: PORT, ADMIN_USER, ADMIN_PASSWORD, SECRET_KEY, DATA_DIR, DATABASE_URL
 If DATABASE_URL is set, state+auth persist in PostgreSQL (Neon/Supabase);
 otherwise JSON files under DATA_DIR (local fallback).
 """
-import base64, hashlib, hmac, json, os, re, secrets, time
+import base64, copy, hashlib, hmac, json, os, re, secrets, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -16,9 +16,9 @@ AUTH_FILE = DATA_DIR / "auth.json"
 USERS_FILE = DATA_DIR / "users.json"
 COMPANIES_FILE = DATA_DIR / "companies.json"
 DEFAULT_COMPANY_ID = "default"
-SECRET = os.environ.get("SECRET_KEY", "change-me-in-production").encode()
+SECRET = (os.environ.get("SECRET_KEY") or secrets.token_hex(32)).encode()
 ADMIN_USER = os.environ.get("ADMIN_USER", "admin")
-DEFAULT_PASSWORD = os.environ.get("ADMIN_PASSWORD", "admin123")
+DEFAULT_PASSWORD = os.environ.get("ADMIN_PASSWORD", "")
 DATABASE_URL = os.environ.get("DATABASE_URL", "").strip()
 DB_MODE = "postgres" if DATABASE_URL else "json"
 
@@ -289,7 +289,8 @@ def authenticate(user, pw, company_code=""):
     if user == ADMIN_USER:
         a = stored_auth()
         ok = (hmac.compare_digest(hash_pw(pw, a["salt"]), a["hash"]) if a
-              else hmac.compare_digest(pw, DEFAULT_PASSWORD))
+              else bool(DEFAULT_PASSWORD)
+              and hmac.compare_digest(pw, DEFAULT_PASSWORD))
         if ok:
             cid = company["id"] if company else DEFAULT_COMPANY_ID
             return {"username": ADMIN_USER, "name": "مدير النظام العام",
@@ -459,7 +460,8 @@ SETTINGS_KEYS = ["company", "generalSettings", "journalSettings",
 SIDE_EFFECT = {"journals", "payments", "stockOps", "movements"}
 
 def _is_posted(rec):
-    return bool(rec.get("posted")) or rec.get("state") in ("posted", "done", "confirmed")
+    return bool(rec.get("posted")) or rec.get("state") in (
+        "posted", "done", "confirmed", "approved", "paid", "معتمد", "مدفوع")
 
 def guard_save(user_rec, old, new):
     """Return Arabic error string if the change exceeds permissions."""
@@ -474,9 +476,6 @@ def guard_save(user_rec, old, new):
         if key not in old or old.get(key) is None:
             continue  # first-time migration adding the key
         ov, nv = old.get(key), new.get(key)
-        if key == "company" and isinstance(ov, dict) and isinstance(nv, dict):
-            ov = {k: v for k, v in ov.items() if k != "logoText"}
-            nv = {k: v for k, v in nv.items() if k != "logoText"}
         if ov != nv and not can("set", "edit"):
             return "لا تملك صلاحية تعديل الإعدادات"
     if len(new.get("auditLog") or []) < len(old.get("auditLog") or []):
@@ -506,7 +505,7 @@ def guard_save(user_rec, old, new):
     MULTI_MODULE = {"items": ["inv", "sales", "purch"],
                     "productCategories": ["inv", "acc"],
                     "customers": ["sales", "acc"],
-                    "suppliers": ["purch", "acc"],
+                    "suppliers": ["purch"],
                     "activities": ["acc", "inv", "sales", "purch", "hr"],
                     "attachmentsMeta": ["acc", "inv", "sales", "purch", "hr"],
                     "approvals": ["purch", "hr"],
@@ -529,7 +528,7 @@ def guard_save(user_rec, old, new):
         side = coll in side_allowed
         if added and not (can_any("create") or side):
             return f"لا تملك صلاحية إنشاء في وحدة {module}"
-        if removed and not (can_any("delete") or side):
+        if removed and not can_any("delete"):
             return f"لا تملك صلاحية حذف في وحدة {module}"
         if changed and not (can_any("edit") or side):
             # post-only users may flip state/posted flags, nothing else
@@ -554,6 +553,85 @@ def guard_save(user_rec, old, new):
                 return f"لا تملك صلاحية ترحيل/اعتماد في وحدة {module}"
     return None
 
+
+
+# ---------- server-side data visibility (least privilege) ----------
+# A logged-in user only receives collections of modules they may view;
+# hidden collections are restored from the stored state on save, so a
+# filtered client can never wipe data it was not allowed to see.
+VIEW_MULTI = {"items": ["inv", "sales", "purch", "pos", "mfg"],
+              "productCategories": ["inv", "acc", "sales", "purch"],
+              "uoms": ["inv", "sales", "purch"],
+              "warehouses": ["inv", "sales", "purch", "pos", "mfg"],
+              "locations": ["inv", "sales", "purch", "pos", "mfg"],
+              "customers": ["sales", "pos"],
+              "suppliers": ["purch"],
+              "activities": ["acc", "inv", "sales", "purch", "hr", "pos", "mfg"],
+              "attachmentsMeta": ["acc", "inv", "sales", "purch", "hr", "pos", "mfg"],
+              "savedFilters": ["acc", "inv", "sales", "purch", "hr", "pos", "mfg"],
+              "chatterNotes": ["acc", "inv", "sales", "purch", "hr", "pos", "mfg"],
+              "approvals": ["purch", "hr"],
+              "landedCosts": ["purch", "inv"],
+              "customFields": ["set", "acc", "inv", "sales", "purch"]}
+# reference data every working screen needs (names/codes only in practice);
+# accounts stay visible so journals/invoices can label lines, amounts live
+# in journals/payments which are filtered by the acc module.
+ALWAYS_VIEW = {"accounts", "analytic"}
+HIDDEN_KEYS = {"auditLog": "set"}  # manager review only
+
+def hidden_collections(user_rec):
+    if user_rec.get("super") or user_rec.get("role") == "admin":
+        return set()
+    perms = perms_of(user_rec)
+    hidden = set()
+    for coll, module in COLLECTION_MODULE.items():
+        mods = VIEW_MULTI.get(coll, [module])
+        if coll in ALWAYS_VIEW:
+            continue
+        if not any("view" in perms.get(m, []) for m in mods):
+            hidden.add(coll)
+    for key, module in HIDDEN_KEYS.items():
+        if "view" not in perms.get(module, []):
+            hidden.add(key)
+    return hidden
+
+def filter_state(user_rec, state):
+    hidden = hidden_collections(user_rec)
+    if not hidden or not isinstance(state, dict):
+        return state
+    out = copy.deepcopy(state)
+    for coll in hidden:
+        if coll in out:
+            out[coll] = []
+    return out
+
+def merge_hidden(user_rec, old, new):
+    """Restore hidden collections from old; auditLog keeps old + appends."""
+    if not isinstance(old, dict) or not isinstance(new, dict):
+        return new
+    for coll in hidden_collections(user_rec):
+        if coll == "auditLog":
+            old_log = old.get("auditLog") or []
+            seen = {json.dumps(r, sort_keys=True, ensure_ascii=False)
+                    for r in old_log if isinstance(r, dict)}
+            extra = [r for r in (new.get("auditLog") or [])
+                     if isinstance(r, dict) and
+                     json.dumps(r, sort_keys=True, ensure_ascii=False) not in seen]
+            new["auditLog"] = copy.deepcopy(old_log) + extra
+        elif coll in ("journals", "payments", "stockOps", "movements") and coll in old:
+            # append-only: posting side effects (POS/manufacturing/stock
+            # journals) survive, existing records stay exactly as stored;
+            # guard_save still rejects additions without a posting right.
+            old_list = old.get(coll) or []
+            old_ids = {r.get("id") for r in old_list if isinstance(r, dict)}
+            extra = [r for r in (new.get(coll) or [])
+                     if isinstance(r, dict) and r.get("id") not in old_ids]
+            new[coll] = copy.deepcopy(old_list) + extra
+        elif coll in old:
+            new[coll] = copy.deepcopy(old[coll])
+    return new
+
+_login_fails = {}
 
 class H(BaseHTTPRequestHandler):
     def log_message(self, *a):
@@ -599,6 +677,8 @@ class H(BaseHTTPRequestHandler):
 
     def body_json(self):
         n = int(self.headers.get("Content-Length") or 0)
+        if n > 20 * 1024 * 1024:
+            return {}
         try:
             return json.loads(self.rfile.read(n).decode("utf-8"))
         except Exception:
@@ -699,12 +779,17 @@ class H(BaseHTTPRequestHandler):
                 return self.send_bytes(500, b'{"error":"database unavailable"}')
             if state is None:
                 return self.send_bytes(200, b"null")
-            return self.send_bytes(200, json.dumps(state, ensure_ascii=False).encode())
+            return self.send_bytes(200, json.dumps(filter_state(self.session_user(), state), ensure_ascii=False).encode())
         rel = "index.html" if p in ("/", "") else p.lstrip("/")
+        # whitelist only: never serve data/, auth/users JSON, source or docs
+        if rel != "index.html" and not (rel.startswith("fonts/")
+                                        and rel.endswith(".ttf")
+                                        and "/" not in rel[6:]):
+            return self.send_bytes(404, b"not found", "text/plain")
         f = (APP_DIR / rel).resolve()
         if APP_DIR not in f.parents and f != APP_DIR:
             return self.send_bytes(403, b"forbidden", "text/plain")
-        if not f.is_file() or f.name in ("app.py",):
+        if not f.is_file():
             return self.send_bytes(404, b"not found", "text/plain")
         ctype = {".html": "text/html; charset=utf-8", ".ttf": "font/ttf",
                  ".txt": "text/plain; charset=utf-8", ".md": "text/plain; charset=utf-8"}.get(
@@ -714,6 +799,11 @@ class H(BaseHTTPRequestHandler):
     def do_POST(self):
         p = self.path.split("?")[0]
         if p == "/api/login":
+            _key = (self.client_address[0] if self.client_address else "?")
+            _now = time.time()
+            _fails = [t for t in _login_fails.get(_key, []) if _now - t < 600]
+            if len(_fails) >= 20:
+                return self.send_json(429, {"error": "محاولات دخول كثيرة — انتظر قليلًا"})
             d = self.body_json()
             rec = authenticate(str(d.get("user", "")).strip(),
                                str(d.get("password", "")),
@@ -721,7 +811,9 @@ class H(BaseHTTPRequestHandler):
             if rec:
                 cookie = (f"session={make_token(rec['username'], rec.get('companyId', DEFAULT_COMPANY_ID))}; HttpOnly; "
                           "Path=/; Max-Age=604800; SameSite=Lax")
+                _login_fails.pop(_key, None)
                 return self.send_bytes(200, b'{"ok":true}', extra={"Set-Cookie": cookie})
+            _login_fails[_key] = _fails + [_now]
             return self.send_bytes(401, b'{"error":"bad credentials"}')
         if p == "/api/logout":
             return self.send_bytes(200, b'{"ok":true}',
@@ -736,7 +828,7 @@ class H(BaseHTTPRequestHandler):
                 return self.send_bytes(400, b'{"error":"short"}')
             current = str(d.get("current", ""))
             comp = company_by_id(me.get("companyId", DEFAULT_COMPANY_ID)) or {}
-            if current and not authenticate(me["username"], current,
+            if not current or not authenticate(me["username"], current,
                                             comp.get("code", "")):
                 return self.send_json(403, {"error": "كلمة المرور الحالية غير صحيحة"})
             try:
@@ -744,7 +836,7 @@ class H(BaseHTTPRequestHandler):
                              me.get("companyId", DEFAULT_COMPANY_ID))
             except Exception:
                 return self.send_bytes(500, b'{"error":"database unavailable"}')
-            return self.send_bytes(200, b'{"ok":true}')
+            return self.send_json(200, {"ok": True, "rev": obj.get("_rev")})
         if p == "/api/switch-company":
             if not me.get("super"):
                 return self.send_json(403, {"error": "التبديل بين المنشآت لمدير النظام العام فقط"})
@@ -907,7 +999,8 @@ class H(BaseHTTPRequestHandler):
             return self.send_json(200, {"ok": True, "companies": [
                 public_company(c, True) for c in companies]})
         if p == "/api/users":
-            if not (me.get("super") or me.get("role") == "admin"):
+            if not (me.get("super") or (me.get("role") == "admin"
+                    and "edit" in perms_of(me).get("set", []))):
                 return self.send_json(403, {"error": "إدارة المستخدمين لأدمن المنشأة فقط"})
             d = self.body_json()
             action = d.get("action", "")
@@ -950,6 +1043,19 @@ class H(BaseHTTPRequestHandler):
                                    "companyId", DEFAULT_COMPANY_ID)), None)
                 if not target:
                     return self.send_json(404, {"error": "المستخدم غير موجود"})
+                _admins = [x for x in users if x.get("companyId") == me.get(
+                    "companyId", DEFAULT_COMPANY_ID)
+                    and x.get("role") == "admin" and x.get("active", True)]
+                if target.get("role") == "admin" and len(_admins) <= 1 and (
+                        action in ("delete", "disable")
+                        or (action == "update" and (
+                            d.get("role") not in (None, "admin")
+                            or d.get("active") is False))):
+                    return self.send_json(400, {"error": "لا يمكن إزالة آخر مدير نشط للمنشأة"})
+                if action == "update" and username == me["username"] \
+                        and not me.get("super") and (
+                        "perms" in d or d.get("role") not in (None, me.get("role"))):
+                    return self.send_json(403, {"error": "لا يمكنك تعديل صلاحيات حسابك"})
                 if action == "delete":
                     if username == me["username"] and not me.get("super"):
                         return self.send_json(400, {"error": "لا يمكنك حذف حسابك"})
@@ -993,6 +1099,8 @@ class H(BaseHTTPRequestHandler):
         if p != "/api/data":
             return self.send_bytes(404, b"not found", "text/plain")
         n = int(self.headers.get("Content-Length") or 0)
+        if n > 20 * 1024 * 1024:
+            return self.send_json(413, {"error": "البيانات أكبر من الحد المسموح"})
         body = self.rfile.read(n)
         try:
             obj = json.loads(body.decode("utf-8"))
@@ -1003,9 +1111,44 @@ class H(BaseHTTPRequestHandler):
             old_state = load_state(cid)
         except Exception:
             old_state = None
+        if not isinstance(obj, dict) or not isinstance(obj.get("accounts"), list):
+            return self.send_json(400, {"error": "بيانات غير صالحة"})
+        for _j in obj.get("journals") or []:
+            if isinstance(_j, dict) and _j.get("state") == "posted":
+                try:
+                    _dr = sum(float(l.get("debit") or 0) for l in _j.get("lines") or [])
+                    _cr = sum(float(l.get("credit") or 0) for l in _j.get("lines") or [])
+                except Exception:
+                    return self.send_json(400, {"error": "قيد غير صالح"})
+                if abs(_dr - _cr) > 0.01:
+                    return self.send_json(400, {"error": "قيد مرحّل غير متوازن: " + str(_j.get("ref") or "")})
+        for _coll in COLLECTION_MODULE:
+            _lst = obj.get(_coll)
+            if _lst is None:
+                continue
+            if not isinstance(_lst, list) or any(
+                    not isinstance(r, dict) or not r.get("id") for r in _lst):
+                return self.send_json(400, {"error": "سجلات غير صالحة في " + _coll})
+            _ids = [r["id"] for r in _lst]
+            if len(_ids) != len(set(_ids)):
+                return self.send_json(400, {"error": "معرفات مكررة في " + _coll})
+        if old_state:
+            obj = merge_hidden(me, old_state, obj)
+            body = json.dumps(obj, ensure_ascii=False).encode()
+        if old_state and not me.get("super"):
+            _old_audit = old_state.get("auditLog") or []
+            _new_audit = obj.get("auditLog") or []
+            if len(_new_audit) < len(_old_audit) or \
+                    _new_audit[:len(_old_audit)] != _old_audit:
+                return self.send_json(403, {"error": "لا يمكن تعديل سجل التدقيق"})
+        if old_state is not None and "_rev" in old_state and \
+                obj.get("_rev") != old_state.get("_rev"):
+            return self.send_json(409, {"error": "تعارض حفظ: البيانات تغيرت على السيرفر"})
         err = guard_save(me, old_state, obj)
         if err:
             return self.send_json(403, {"error": err})
+        obj["_rev"] = int((old_state or {}).get("_rev") or 0) + 1
+        body = json.dumps(obj, ensure_ascii=False).encode()
         try:
             save_state(obj, body, cid)
         except Exception:
