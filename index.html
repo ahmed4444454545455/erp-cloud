@@ -1310,6 +1310,13 @@ function downloadCsv(name,head,rows){ /* لملف WPS البنكي فقط */
 /* ---------- record detail: list rows open the record, actions live inside ---------- */
 function rowOpen(call){return ` class="clickable" title="اضغط لفتح السجل" onclick="if(event.target.closest('input,button,a,select,textarea,label'))return;${call}"`;}
 function kvTable(pairs){return tbl(["البند","القيمة"],pairs.filter(x=>x[1]!==undefined&&x[1]!=="").map(x=>`<tr><td>${x[0]}</td><td>${x[1]}</td></tr>`));}
+
+function isAdmin(){return ME&&(ME.super||ME.role==="admin"||ME.user==="admin");}
+function gearMenu(items){if(!isAdmin())return"";return `<span class="dd"><button class="btn sec sm" onclick="toggleDD(this)">⚙ إجراءات ▾</button><span class="dd-menu">${items.map(([t,fn])=>`<button onclick="${fn}">${t}</button>`).join("")}</span></span>`;}
+function unpostDoc(kind,id){if(!isAdmin())return;const d=S[kind].find(x=>x.id===id);if(!d||!d.posted)return;
+ S.journals=S.journals.filter(j=>j.docId!==id);S.stockOps=S.stockOps.filter(o=>o.docId!==id);
+ d.posted=false;save();render();viewDoc(kind,id);}
+function unpostJournal(id){if(!isAdmin())return;const j=S.journals.find(x=>x.id===id);if(!j)return;j.state="draft";save();render();viewJournal(id);}
 function detailFoot(actions){return `<div class="foot" style="flex-wrap:wrap">${actions||""}<button class="btn sec" onclick="closeModal()">إغلاق</button></div>`;}
 function viewDoc(kind,id){
  const d=S[kind].find(x=>x.id===id);if(!d)return;
@@ -1330,6 +1337,8 @@ function viewDoc(kind,id){
   ${d.posted?(out>0.005?`<button class="btn" onclick="editPayment('${kind}','${d.id}')">تسجيل دفعة</button>`:"")
    :`<button class="btn sec" onclick="editDoc('${kind}','${d.id}')">تعديل</button>
      <button class="btn" onclick="postDoc('${kind}','${d.id}');viewDoc('${kind}','${d.id}')">ترحيل</button>`}
+  ${d.posted&&isAdmin()?`<button class="btn sec" onclick="unpostDoc('${kind}','${d.id}')">إعادة إلى مسودة</button>`:""}
+  ${gearMenu([["حذف",`delDoc('${kind}','${d.id}')`],["طباعة",`printDoc('${kind}','${d.id}')`],...(d.posted?[["إعادة إلى مسودة",`unpostDoc('${kind}','${d.id}')`]]:[])])}
   <button class="btn danger" onclick="delDoc('${kind}','${d.id}');if(!S['${kind}'].find(x=>x.id==='${d.id}'))closeModal()">حذف</button>`)}`,true);
  applyPermUI();
 }
@@ -2189,6 +2198,8 @@ function viewJournal(id){
  ${detailFoot(`${j.state==="draft"?`<button class="btn sec" onclick="editJournal('${j.id}')">تعديل</button>
    <button class="btn" onclick="postJournal('${j.id}');viewJournal('${j.id}')">ترحيل</button>`:
    (j.reversedBy?"":`<button class="btn sec" onclick="reverseJournal('${j.id}');viewJournal('${j.id}')">قيد عكسي</button>`)}
+  ${j.state!=="draft"&&isAdmin()?`<button class="btn sec" onclick="unpostJournal('${j.id}')">إعادة إلى مسودة</button>`:""}
+  ${gearMenu([["حذف",`delJournal('${j.id}')`],["طباعة","window.print()"],...(j.state!=="draft"?[["إعادة إلى مسودة",`unpostJournal('${j.id}')`]]:[])])}
   <button class="btn danger" onclick="delJournal('${j.id}');if(!S.journals.find(x=>x.id==='${j.id}'))closeModal()">حذف</button>`)}`,true);
  applyPermUI();
 }
@@ -5801,8 +5812,13 @@ async function resetSystem(){
  try{const r=await fetch("/api/login",{method:"POST",headers:{"Content-Type":"application/json"},
   body:JSON.stringify({user:user,password:pw,company:coCode})});ok=r.ok;}catch(e){}
  if(!ok){alert("كلمة المرور غير صحيحة — لم يتم حذف أي شيء. النسخة الاحتياطية نزلت على جهازك.");return;}
- S=resetState(S,mode,seed);migrate();save();
- try{await fetch("/api/data",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(S)});}catch(e){}
+ const oldRev=S._rev;S=resetState(S,mode,seed);S._rev=oldRev;migrate();
+ try{const r=await fetch("/api/data",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(S)});
+  const j=await r.json().catch(()=>({}));
+  if(!r.ok){alert("لم يتم التصفير: "+(j.error||r.status));location.reload();return;}
+  if(j.rev!==undefined)S._rev=j.rev;
+  try{localStorage.setItem(lsKey(),JSON.stringify(S));}catch(e){}
+ }catch(e){alert("لم يتم التصفير، تعذر الاتصال بالخادم.");return;}
  view="dash";render();
  alert("تم تصفير النظام. النسخة الاحتياطية قبل التصفير نزلت على جهازك.");}
 function resetData(){view="set";render();}
