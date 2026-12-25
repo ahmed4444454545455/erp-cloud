@@ -1333,13 +1333,11 @@ function viewDoc(kind,id){
  <div class="tot" style="margin-top:12px">قبل الضريبة ${fmt(t.net)} + ضريبة ${fmt(t.vat)} = ${fmt(t.total)} ${cur()}
  ${d.posted?` · المدفوع ${fmt(docPaid(S,kind,d.id))} · المتبقي ${fmt(out)}`:""}</div>
  ${detailFoot(`
-  <button class="btn sec" onclick="printDoc('${kind}','${d.id}')">طباعة</button>
   ${d.posted?(out>0.005?`<button class="btn" onclick="editPayment('${kind}','${d.id}')">تسجيل دفعة</button>`:"")
    :`<button class="btn sec" onclick="editDoc('${kind}','${d.id}')">تعديل</button>
      <button class="btn" onclick="postDoc('${kind}','${d.id}');viewDoc('${kind}','${d.id}')">ترحيل</button>`}
-  ${d.posted&&isAdmin()?`<button class="btn sec" onclick="unpostDoc('${kind}','${d.id}')">إعادة إلى مسودة</button>`:""}
   ${gearMenu([["حذف",`delDoc('${kind}','${d.id}')`],["طباعة",`printDoc('${kind}','${d.id}')`],...(d.posted?[["إعادة إلى مسودة",`unpostDoc('${kind}','${d.id}')`]]:[])])}
-  <button class="btn danger" onclick="delDoc('${kind}','${d.id}');if(!S['${kind}'].find(x=>x.id==='${d.id}'))closeModal()">حذف</button>`)}`,true);
+`)}`,true);
  applyPermUI();
 }
 function viewPayment(id){
@@ -2198,9 +2196,8 @@ function viewJournal(id){
  ${detailFoot(`${j.state==="draft"?`<button class="btn sec" onclick="editJournal('${j.id}')">تعديل</button>
    <button class="btn" onclick="postJournal('${j.id}');viewJournal('${j.id}')">ترحيل</button>`:
    (j.reversedBy?"":`<button class="btn sec" onclick="reverseJournal('${j.id}');viewJournal('${j.id}')">قيد عكسي</button>`)}
-  ${j.state!=="draft"&&isAdmin()?`<button class="btn sec" onclick="unpostJournal('${j.id}')">إعادة إلى مسودة</button>`:""}
   ${gearMenu([["حذف",`delJournal('${j.id}')`],["طباعة","window.print()"],...(j.state!=="draft"?[["إعادة إلى مسودة",`unpostJournal('${j.id}')`]]:[])])}
-  <button class="btn danger" onclick="delJournal('${j.id}');if(!S.journals.find(x=>x.id==='${j.id}'))closeModal()">حذف</button>`)}`,true);
+`)}`,true);
  applyPermUI();
 }
 function partnerLabel(id){
@@ -2513,15 +2510,14 @@ const MODULE_GROUPS={
    ["analytic","الحسابات التحليلية"],["tax","الضريبة"],["categories","فئات المنتجات"]]]],
  inv:[["العمليات",[["dash","لوحة المخزون"],["ops","كل العمليات",""],["ops","الاستلام","receipt"],
    ["ops","التسليم","delivery"],["ops","التحويل الداخلي","transfer"],
-   ["ops","الجرد / التسوية","adjustment"],["ops","الإتلاف","scrap"],
+   ["ops","تسويات المخزون","adjustment"],["ops","الإتلاف","scrap"],
    ["count","الجرد"],["reorder","إعادة الطلب"],
-   ["adv:reservations","حجز المخزون"],["adv:routes","قواعد المسارات"],
-   ["adv:quality","فحوص الجودة"],["adv:landed","التكاليف الإضافية"],
-   ["adv:activities","الأنشطة والملاحظات"],["adv:attachments","المرفقات"]]],
+   ["adv:reservations","حجز المخزون"],
+   ["adv:quality","فحوص الجودة"]]],
   ["المنتجات",[["products","المنتجات"],["categories","فئات المنتجات"],["uoms","وحدات القياس"],
    ["adv:variants","متغيرات المنتجات"]]],
   ["التقارير","reports"],
-  ["الإعدادات",[["settings","إعدادات المخزون"],["locations","المستودعات","warehouses"],["locations","المواقع","locations"]]]],
+  ["الإعدادات",[["settings","إعدادات المخزون"],["locations","المستودعات","warehouses"],["locations","المواقع","locations"],["adv:routes","قواعد المسارات"]]]],
  sales:[["الأوامر",[["dash","لوحة المبيعات"],["orders","عروض الأسعار","عرض سعر"],
    ["orders","أوامر البيع","أمر بيع"],["orders","كل المستندات",""],
    ["customers","العملاء","customers"],["adv:crm","فرص البيع CRM"],
@@ -2911,14 +2907,12 @@ function invDash(){
   <button class="btn sec sm" onclick="invOpKind='${type}';invTab='ops';render()">فتح</button>
   <button class="btn sm" onclick="editOp('${type}')">+ جديد</button></div>`;};
  $("#invBody").innerHTML=`
- <div class="cards">${card("receipt")}${card("delivery")}${card("transfer")}${card("adjustment")}</div>
+ <div class="cards">${card("receipt")}${card("delivery")}${card("transfer")}${card("adjustment")}${card("scrap")}</div>
  <div class="cards">
   <div class="card"><div class="t">قيمة المخزون (${S.invSettings.valuation==="fifo"?"FIFO":"متوسط التكلفة"})</div>
    <div class="v num">${fmt(val.total)} <small>${cur()}</small></div></div>
   <div class="card"><div class="t">أصناف منخفضة</div><div class="v num">${low.length}</div></div>
   <div class="card"><div class="t">تنبيهات صلاحية (${+ms("inv").expiryAlertDays||30} يوم)</div><div class="v num">${exp.length}</div></div>
-  <div class="card"><div class="t">إتلاف</div><div class="v num">${S.stockOps.filter(o=>o.type==="scrap").length}</div>
-   <button class="btn sec sm" onclick="editOp('scrap')">+ إتلاف</button></div>
  </div>
 
  <div class="panel"><h3>أصناف تحت حد إعادة الطلب</h3>
@@ -2939,9 +2933,10 @@ function invProducts(bodyId){
  $("#"+(bodyId||"invBody")).innerHTML=`<div class="panel"><div class="bar">
   <h3 style="margin:0">المنتجات</h3>
   <div class="sp"></div>
-  <button class="btn sec sm" onclick="exportProducts()">تصدير Excel</button>
-  <button class="btn sec sm" onclick="productTemplate()">قالب الاستيراد</button>
-  <button class="btn sec sm" onclick="document.getElementById('impProd').click()">استيراد Excel/CSV</button>
+  <span class="dd"><button class="btn sec sm" aria-haspopup="true" onclick="toggleDD(this)">Excel ▾</button>
+   <span class="dd-menu"><button onclick="exportProducts()">تصدير Excel</button>
+   <button onclick="productTemplate()">قالب الاستيراد</button>
+   <button onclick="document.getElementById('impProd').click()">استيراد Excel/CSV</button></span></span>
   <input type="file" id="impProd" accept=".csv,.xlsx" style="display:none" onchange="importProducts(this)">
   ${bulkBar("items")}
   <button class="btn sm" onclick="editProduct()">+ منتج</button></div>
@@ -3251,10 +3246,12 @@ function saveUom(id){
 /* ----- operations ----- */
 function invOps(){
  $("#invBody").innerHTML=`<div class="panel"><div class="bar">
-  <h3 style="margin:0">${invOpKind?({receipt:"عمليات الاستلام",delivery:"عمليات التسليم",transfer:"عمليات التحويل الداخلي",adjustment:"عمليات الجرد / التسوية",scrap:"عمليات الإتلاف"}[invOpKind]||"عمليات المخزون"):"عمليات المخزون"}</h3><div class="sp"></div>
+  <h3 style="margin:0">${invOpKind?({receipt:"عمليات الاستلام",delivery:"عمليات التسليم",transfer:"عمليات التحويل الداخلي",adjustment:"عمليات تسويات المخزون",scrap:"عمليات الإتلاف"}[invOpKind]||"عمليات المخزون"):"عمليات المخزون"}</h3><div class="sp"></div>
   ${bulkBar("stockOps")}
   <button class="btn sec sm" onclick="exportMoves()">تصدير Excel</button>
-  ${(invOpKind?[invOpKind]:Object.keys(OP_TYPES)).map(t=>`<button class="btn sm" onclick="editOp('${t}')">+ ${OP_TYPES[t]}</button>`).join("")}
+  ${invOpKind?`<button class="btn sm" onclick="editOp('${invOpKind}')">+ ${OP_TYPES[invOpKind]}</button>`
+   :`<span class="dd"><button class="btn sm" aria-haspopup="true" onclick="toggleDD(this)">+ عملية جديدة ▾</button>
+     <span class="dd-menu">${Object.keys(OP_TYPES).map(t=>`<button onclick="editOp('${t}')">${OP_TYPES[t]}</button>`).join("")}</span></span>`}
  </div>
  ${tbl([chkHead("stockOps"),"الرقم","التاريخ","النوع","من","إلى","المرجع/الشريك","الأصناف","الحالة"],
   S.stockOps.filter(o=>!invOpKind||o.type===invOpKind).slice().reverse().map(o=>`<tr${rowOpen(`viewOp('${o.id}')`)}><td>${delChk("stockOps",o.id)}</td><td>${esc(o.no)}</td><td>${o.date}</td>
@@ -3341,7 +3338,7 @@ function viewOp(id){const o=S.stockOps.find(x=>x.id===id);
  ${detailFoot(`${o.state!=="done"&&o.state!=="cancelled"?`<button class="btn sec" onclick="editOp('${o.type}','${o.id}')">تعديل</button>
    ${o.state==="draft"?`<button class="btn sec" onclick="confirmOp('${o.id}');viewOp('${o.id}')">تأكيد</button>`:""}
    <button class="btn" onclick="validateOp('${o.id}');viewOp('${o.id}')">اعتماد</button>`:""}
-  <button class="btn danger" onclick="delOp('${o.id}');if(!S.stockOps.find(x=>x.id==='${o.id}'))closeModal()">حذف</button>`)}`,true);
+  ${gearMenu([["حذف",`delOp('${o.id}')`],["طباعة","window.print()"]])}`)}`,true);
  applyPermUI();}
 function applyOpToLedger(o){
  for(const l of o.lines){
@@ -3454,7 +3451,7 @@ function postCount(){
 function invReorder(){
  const sug=reorderSuggestions(S);
  $("#invBody").innerHTML=`<div class="panel"><div class="bar">
-  <h3 style="margin:0">قواعد إعادة الطلب والمقترحات</h3><div class="sp"></div>
+  <h3 style="margin:0">مقترحات إعادة الطلب</h3><div class="sp"></div>
   <button class="btn sec sm" onclick="exportReorder()">تصدير Excel</button>
   <button class="btn sm" onclick="createPurchaseSuggestion()" ${sug.length?"":"disabled"}>إنشاء طلب عرض سعر</button></div>
  ${tbl(["المنتج","الرصيد","الحد الأدنى","الحد الأقصى","المقترح شراؤه","بوحدة الشراء","المورد المقترح"],
@@ -3463,12 +3460,6 @@ function invReorder(){
    <td class="num">${r.maxQty}</td><td class="num"><b>${r.suggestedQty}</b></td>
    <td class="num">${r.purchaseQty} ${esc(i.purchaseUnit||i.unit)}</td>
    <td>${esc((S.suppliers[0]||{}).name||"—")}</td></tr>`;}))}
- </div>
- <div class="panel"><h3>كل القواعد</h3>
- ${tbl(["المنتج","الرصيد","الحد الأدنى","الحد الأقصى","الحالة"],S.items.map(i=>
-  `<tr${rowOpen(`viewProduct('${i.id}')`)}><td>${esc(i.name)}</td><td class="num">${stockOf(S,i.id)}</td>
-   <td class="num">${+i.minQty||0}</td><td class="num">${+i.maxQty||0}</td>
-   <td>${stockOf(S,i.id)<=(+i.minQty||0)?'<span class="badge warn">يحتاج إعادة طلب</span>':'<span class="badge ok">كافٍ</span>'}</td></tr>`))}
  </div>`;
 }
 function exportReorder(){csvExport("مقترحات إعادة الطلب",
@@ -3534,10 +3525,7 @@ function invReports(){
   return[i.name,qty,last||"—",days===null?"—":days,
    days===null?"بدون وارد":days<=30?"0–30 يوم":days<=90?"31–90 يوم":days<=180?"91–180 يوم":"أكثر من 180 يوم",
    row?row.value:0];}).filter(r=>r[1]!==0);
- const extra=repSel.inv==="valuation"?`<div class="panel"><div class="bar"><h3 style="margin:0">طريقة التقييم</h3>
-  <select onchange="S.invSettings.valuation=this.value;S.moduleSettings.inv.valuation=this.value;reconcileInventory();save();render()">
-   <option value="average" ${S.invSettings.valuation==="average"?"selected":""}>متوسط التكلفة</option>
-   <option value="fifo" ${S.invSettings.valuation==="fifo"?"selected":""}>FIFO</option></select>
+ const extra=repSel.inv==="valuation"?`<div class="panel"><div class="bar"><h3 style="margin:0">طريقة التقييم: ${S.invSettings.valuation==="fifo"?"FIFO":"متوسط التكلفة"}</h3>
   <div class="sp"></div><span class="tot">الإجمالي: ${fmt(val.total)} ${cur()} · تكلفة المنصرف التراكمية: ${fmt(val.cogs)} ${cur()}</span></div></div>`:"";
  moduleReports("invBody","inv",{
   valuation:{t:"تقييم المخزون",
@@ -7741,9 +7729,9 @@ gfAddMenu("sales","المنتجات","quotetemplates","قوالب عروض ال�
 gfAddMenu("sales","المنتجات","shipping","طرق الشحن");
 gfAddMenu("purch","الأوامر","contacts","جهات الاتصال الموحدة");
 gfAddMenu("purch","الأوامر","tenders","دعوات المناقصة");
-gfAddMenu("inv","العمليات","putaway","قواعد التخزين Putaway");
+gfAddMenu("inv","الإعدادات","putaway","قواعد التخزين Putaway");
 gfAddMenu("inv","العمليات","wave","التحويلات المجمعة Wave");
-gfAddMenu("inv","العمليات","consignment","مخزون الأمانة Consignment");
+gfAddMenu("inv","الإعدادات","consignment","مواقع الأمانة Consignment");
 const _gfAdvGroups=advGroups;
 advGroups=function(mod){ensureFunctional();const base=_gfAdvGroups(mod);
  const extra={
