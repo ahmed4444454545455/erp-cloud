@@ -335,7 +335,7 @@ function save(){auditDiff();saveState("جارٍ الحفظ…");
    saveState("تم الحفظ "+nowStamp().slice(11));}})
   .catch(()=>saveState("تعذر الحفظ على السيرفر")).finally(()=>{window._saving=false;});}catch(e){}},250);}
 async function load(){
- try{const r=await fetch("/api/data");const j=await r.json();if(j&&j.accounts){S=j;migrate();save();return;}}catch(e){}
+ try{const r=await fetch("/api/data");const j=await r.json();if(j&&j.accounts){S=j;migrate();return;}}catch(e){}
  try{S=JSON.parse(localStorage.getItem(lsKey()));}catch(e){}
  if(!S||!S.accounts){S=(ME&&ME.company&&ME.company.seedMode==="empty")
    ?resetState(seed(),"factoryEmpty",seed):seed();
@@ -1314,7 +1314,7 @@ function kvTable(pairs){return tbl(["البند","القيمة"],pairs.filter(x=
 function isAdmin(){return ME&&(ME.super||ME.role==="admin"||ME.user==="admin");}
 function gearMenu(items){if(!isAdmin())return"";return `<span class="dd"><button class="btn sec sm" onclick="toggleDD(this)">⚙ إجراءات ▾</button><span class="dd-menu">${items.map(([t,fn])=>`<button onclick="${fn}">${t}</button>`).join("")}</span></span>`;}
 function unpostDoc(kind,id){if(!isAdmin())return;const d=S[kind].find(x=>x.id===id);if(!d||!d.posted)return;
- S.journals=S.journals.filter(j=>j.docId!==id);S.stockOps=S.stockOps.filter(o=>o.docId!==id);
+ S.journals=S.journals.filter(j=>j.docId!==id&&j.ref!==d.no);
  d.posted=false;save();render();viewDoc(kind,id);}
 function unpostJournal(id){if(!isAdmin())return;const j=S.journals.find(x=>x.id===id);if(!j)return;j.state="draft";save();render();viewJournal(id);}
 function detailFoot(actions){return `<div class="foot" style="flex-wrap:wrap">${actions||""}<button class="btn sec" onclick="closeModal()">إغلاق</button></div>`;}
