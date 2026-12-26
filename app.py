@@ -814,14 +814,15 @@ def _is_posted(rec):
 
 def guard_save(user_rec, old, new):
     """Return Arabic error string if the change exceeds permissions."""
-    # Unknown keys and the period lock bind everyone, super included:
-    # they are data-integrity rules, not role permissions.
+    # Unknown keys bind everyone. The period lock binds non-admins;
+    # admin/super own the lock and may delete/edit locked documents.
     err = validate_state_structure(new, old=old)
     if err:
         return err
-    err = lock_violation(old, new)
-    if err:
-        return err
+    if not (user_rec.get("super") or user_rec.get("role") == "admin"):
+        err = lock_violation(old, new)
+        if err:
+            return err
     if user_rec.get("super"):
         return None
     perms = perms_of(user_rec)

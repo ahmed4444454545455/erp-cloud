@@ -1796,6 +1796,10 @@ function auditDel(action,ref,desc,debit,credit,reason,snapshot){
   reason:reason||"بدون سبب مذكور",snapshot:snapshot?JSON.parse(JSON.stringify(snapshot)):undefined});
 }
 const delOk=()=>({ok:true}),delNo=msg=>({ok:false,msg});
+/* Admin deletes any document in one confirm: no reason, no typing,
+   no posted/locked/linked blocks — linked effects cascade (below).
+   Non-admins keep every existing restriction. */
+const adminForce=()=>!!isAdmin();
 function removeOpRaw(opId){
  S.movements=S.movements.filter(m=>m.opId!==opId);
  S.stockOps=S.stockOps.filter(o=>o.id!==opId);
@@ -1917,8 +1921,34 @@ function journalLink(j){
  return"";
 }
 function deleteJournalCore(j,reason){
- const chk=canDeleteJournal(S,j);if(!chk.ok)return delNo(chk.reason);
- const link=journalLink(j);if(link)return delNo(link);
+ if(adminForce()){
+  /* deleting a linked journal deletes its document, so nothing desyncs */
+  if(j.docId&&(j.docKind==="sales"||j.docKind==="purch")){
+   const doc=(S[j.docKind]||[]).find(d=>d.id===j.docId);
+   if(doc)return deleteDocCore(j.docKind,doc,reason);}
+  if(j.docKind==="payment"||j.paymentId){
+   const pay=S.payments.find(x=>x.id===(j.paymentId||j.docId));
+   if(pay)return deletePaymentCore(pay,reason);}
+  if(j.docKind==="stockOp"||j.stockOpId){
+   const op=S.stockOps.find(o=>o.id===(j.stockOpId||j.docId));
+   if(op)return deleteOpCore(op,reason);}
+  if(j.docId&&(j.docKind==="posOrders"||j.docKind==="manufacturingOrders")){
+   const r=(S[j.docKind]||[]).find(x=>x.id===j.docId);
+   if(r)return deleteMasterCore(j.docKind,r,reason);}
+  const run=S.payrollRuns.find(r=>r.journalId===j.id||r.payJournalId===j.id);
+  if(run)return deleteHrCore("payrollRuns",run,reason);
+  const loan=S.employeeLoans.find(l=>l.journalId===j.id);
+  if(loan)return deleteHrCore("employeeLoans",loan,reason);
+  for(const kind of["sales","purch"]){
+   const doc=(S[kind]||[]).find(d=>legacyDocJournal(j,kind,d));
+   if(doc)return deleteDocCore(kind,doc,reason);}
+  const lpay=S.payments.find(x=>legacyPaymentJournal(j,x));
+  if(lpay)return deletePaymentCore(lpay,reason);
+  const lop=S.stockOps.find(o=>legacyOpJournal(j,o));
+  if(lop)return deleteOpCore(lop,reason);
+ }else{
+  const chk=canDeleteJournal(S,j);if(!chk.ok)return delNo(chk.reason);
+  const link=journalLink(j);if(link)return delNo(link);}
  const t=journalTotals(j);
  auditDel("حذف قيد "+(j.state==="draft"?"مسودة":"مرحّل"),j.ref,j.desc,t.debit,t.credit,reason,j);
  S.journals=S.journals.filter(x=>x.id!==j.id);
@@ -1926,7 +1956,7 @@ function deleteJournalCore(j,reason){
  return delOk();
 }
 function deletePaymentCore(p,reason){
- if(locked(p.date))return delNo("الفترة مقفلة حتى "+S.lockDate);
+ if(!adminForce()&&locked(p.date))return delNo("الفترة مقفلة حتى "+S.lockDate);
  auditDel("حذف دفعة",p.no,"دفعة "+fmt(p.amount)+" — عادت الفواتير المسوّاة مفتوحة",p.amount,p.amount,reason,p);
  S.payments=S.payments.filter(x=>x.id!==p.id);
  removePaymentJournals(p);
@@ -1935,16 +1965,32 @@ function deletePaymentCore(p,reason){
 }
 function deleteDocCore(kind,d,reason){
  const isOrder=["عرض سعر","أمر بيع","طلب عرض سعر","أمر شراء"].includes(d.kind);
- if(d.posted&&locked(d.date))return delNo("الفترة مقفلة حتى "+S.lockDate);
+ if(!adminForce()&&d.posted&&locked(d.date))return delNo("الفترة مقفلة حتى "+S.lockDate);
+ if(adminForce()){
+  /* cascade: credit notes/returns made from it, then (for orders)
+     invoices/bills made from it and their done stock ops */
+  for(const k2 of["sales","purch"])
+   for(const c of[...S[k2]].filter(x=>x.sourceDocId===d.id&&x.id!==d.id))
+    deleteDocCore(k2,c,reason);
+  if(isOrder){
+   for(const k2 of["sales","purch"])
+    for(const c of[...S[k2]].filter(x=>x.sourceSoId===d.id||x.sourcePoId===d.id))
+     deleteDocCore(k2,c,reason);
+   for(const o of[...S.stockOps].filter(o=>(o.soId===d.id||o.poId===d.id)&&o.state==="done")){
+    removeOpJournals(o);removeOpRaw(o.id);}}}
  if(isOrder){
   const childDocs=[...S.sales,...S.purch].filter(x=>x.sourceSoId===d.id||x.sourcePoId===d.id);
   const childOps=S.stockOps.filter(o=>(o.soId===d.id||o.poId===d.id)&&o.state==="done");
   if(childDocs.length||childOps.length)
    return delNo("لا يمكن حذف "+d.no+": مرتبط بـ"+[...childDocs.map(x=>x.no),...childOps.map(o=>o.no)].join("، ")+" — احذف المرتبط أولًا");
  }else{
+  if(adminForce()&&d.downPayment&&d.deductedIn){
+   const fin=S.sales.find(x=>x.id===d.deductedIn);
+   if(fin)deleteDocCore("sales",fin,reason);}
   const allocs=S.payments.filter(p=>(p.allocations||[]).some(a=>a.docId===d.id));
   const manual=allocs.filter(p=>!isAutoCashPayment(p,kind,d));
-  if(manual.length)return delNo("عليه دفعات مسوّاة ("+manual.map(p=>p.no).join("، ")+") — احذف الدفعات أولًا من شاشة الدفعات");
+  if(manual.length&&!adminForce())return delNo("عليه دفعات مسوّاة ("+manual.map(p=>p.no).join("، ")+") — احذف الدفعات أولًا من شاشة الدفعات");
+  if(adminForce())for(const p of manual)deletePaymentCore(p,reason);
   if(d.downPayment&&d.deductedIn)return delNo("الدفعة المقدمة خُصمت في فاتورة لاحقة — احذف الفاتورة النهائية أولًا");
   for(const p of allocs){ /* auto cash payment created with invoice */
    auditDel("حذف دفعة نقدية تلقائية",p.no,"مع حذف "+d.no,p.amount,p.amount,reason,p);
@@ -1965,10 +2011,17 @@ function deleteDocCore(kind,d,reason){
  return delOk();
 }
 function deleteOpCore(o,reason){
- if(o.state==="done"&&locked(o.date))return delNo("الفترة مقفلة حتى "+S.lockDate);
- if(o.state==="done"&&((S.posOrders||[]).some(x=>x.stockOpId===o.id)||(S.manufacturingOrders||[]).some(x=>x.consumeOpId===o.id||x.produceOpId===o.id)))
+ if(adminForce()&&o.state==="done"){
+  const pos=(S.posOrders||[]).find(x=>x.stockOpId===o.id);
+  if(pos)return deleteMasterCore("posOrders",pos,reason);
+  const mo=(S.manufacturingOrders||[]).find(x=>x.consumeOpId===o.id||x.produceOpId===o.id);
+  if(mo)return deleteMasterCore("manufacturingOrders",mo,reason);
+  const src=[...S.sales,...S.purch].find(d=>d.id===o.poId||d.id===o.soId||d.id===o.docId);
+  if(src)return deleteDocCore(S.sales.includes(src)?"sales":"purch",src,reason);}
+ if(!adminForce()&&o.state==="done"&&locked(o.date))return delNo("الفترة مقفلة حتى "+S.lockDate);
+ if(!adminForce()&&o.state==="done"&&((S.posOrders||[]).some(x=>x.stockOpId===o.id)||(S.manufacturingOrders||[]).some(x=>x.consumeOpId===o.id||x.produceOpId===o.id)))
   return delNo("عملية مكتملة مرتبطة بنقطة بيع/تصنيع — احذف المستند الأصلي");
- if((o.poId||o.soId||o.fromInvoice||o.docId)&&o.state==="done"){
+ if(!adminForce()&&(o.poId||o.soId||o.fromInvoice||o.docId)&&o.state==="done"){
   const src=[...S.sales,...S.purch].find(d=>d.id===o.poId||d.id===o.soId||d.id===o.docId);
   return delNo("عملية مكتملة مرتبطة بـ"+(src?src.no:o.ref||"مستند")+" — احذف المستند/الأمر نفسه لينعكس الأثر كاملًا");
  }
@@ -1983,6 +2036,27 @@ function deleteOpCore(o,reason){
 }
 function deleteMasterCore(scope,r,reason){
  const id=r.id;let links=[];
+ if(adminForce()&&scope==="posOrders"){
+  for(const ret of[...S.posOrders].filter(x=>x.kind==="return"&&x.originalId===id))
+   deleteMasterCore("posOrders",ret,reason);
+  auditDel("حذف طلب نقطة بيع",r.no,r.kind+" "+fmt(r.total||0),r.total||0,r.total||0,reason,r);
+  S.journals=S.journals.filter(j=>j.id!==r.journalId&&!(j.docId===id&&j.docKind==="posOrders"));
+  if(r.stockOpId)removeOpRaw(r.stockOpId);
+  S.posOrders=S.posOrders.filter(x=>x.id!==id);reconcileInventory();return delOk();}
+ if(adminForce()&&scope==="posSessions"){
+  for(const o of[...S.posOrders].filter(x=>x.sessionId===id))
+   deleteMasterCore("posOrders",o,reason);
+  auditDel("حذف جلسة نقطة بيع",r.no||"",r.state||"",0,0,reason,r);
+  S.posSessions=S.posSessions.filter(x=>x.id!==id);return delOk();}
+ if(adminForce()&&scope==="manufacturingOrders"){
+  auditDel("حذف أمر تصنيع",r.no,r.state||"",0,0,reason,r);
+  S.journals=S.journals.filter(j=>j.id!==r.journalId&&!(j.docId===id&&j.docKind==="manufacturingOrders"));
+  for(const opId of[r.consumeOpId,r.produceOpId].filter(Boolean))removeOpRaw(opId);
+  S.manufacturingOrders=S.manufacturingOrders.filter(x=>x.id!==id);
+  reconcileInventory();return delOk();}
+ if(adminForce()&&scope==="purchaseAgreements"){
+  for(const c of[...S.purch].filter(x=>x.agreementId===id))
+   deleteDocCore("purch",c,reason);}
  if(scope==="items"){
   if(S.movements.some(m=>m.item===id))links.push("حركات مخزون");
   if([...S.sales,...S.purch].some(d=>(d.lines||[]).some(l=>l.item===id)))links.push("مستندات بيع/شراء");
@@ -2052,8 +2126,8 @@ function deleteHrCore(scope,r,reason){
   S.leaveRequests=S.leaveRequests.filter(x=>x.id!==r.id);return delOk();}
  if(scope==="employeeLoans"){
   const deducted=Math.round(((+r.amount||0)-loanRemaining(S,r))*100)/100;
-  if(deducted>0.005)return delNo("خُصم منه "+fmt(deducted)+" في مسيرات رواتب — احذف المسيرات أولًا");
-  if(r.date&&locked(r.date))return delNo("الفترة مقفلة حتى "+S.lockDate);
+  if(!adminForce()&&deducted>0.005)return delNo("خُصم منه "+fmt(deducted)+" في مسيرات رواتب — احذف المسيرات أولًا");
+  if(!adminForce()&&r.date&&locked(r.date))return delNo("الفترة مقفلة حتى "+S.lockDate);
   auditDel("حذف سلفة/قرض","",empOf(r.employee).name+" "+fmt(r.amount)+" — حُذف قيد الصرف",r.amount,r.amount,reason,r);
   S.journals=S.journals.filter(j=>j.id!==r.journalId&&
    !(j.ref&&j.ref.startsWith("LOAN-")&&j.desc.includes(empOf(r.employee).name)&&
@@ -2063,7 +2137,7 @@ function deleteHrCore(scope,r,reason){
   auditDel("حذف عقد عمل",r.no||"",empOf(r.employee).name+" "+(r.start||"")+" — "+(r.end||""),0,0,reason,r);
   S.employeeContracts=S.employeeContracts.filter(x=>x.id!==r.id);return delOk();}
  if(scope==="payrollRuns"){
-  if(r.state!=="draft"&&locked(r.date))return delNo("الفترة مقفلة حتى "+S.lockDate);
+  if(!adminForce()&&r.state!=="draft"&&locked(r.date))return delNo("الفترة مقفلة حتى "+S.lockDate);
   const t=payrollTotals(r.lines);
   auditDel("حذف مسير رواتب",r.month,"الحالة "+r.state+" — حُذفت قيوده",t.net,t.net,reason,r);
   S.journals=S.journals.filter(j=>j.id!==r.journalId&&j.id!==r.payJournalId);
@@ -2102,7 +2176,11 @@ function deleteCore(scope,id,reason){
  return deleteMasterCore(scope,r,reason);
 }
 function singleDelete(scope,id,label,needReason){
- if(needReason){
+ if(adminForce()){
+  if(!confirm("حذف "+label+" نهائيًا؟"))return;
+  const res=deleteCore(scope,id,"");
+  if(!res.ok){alert(res.msg);return;}
+ }else if(needReason){
   const reason=prompt("سبب حذف "+label+" (إلزامي):");
   if(!reason||!reason.trim()){alert("الحذف يحتاج سببًا");return;}
   if(!confirm("حذف "+label+" نهائيًا؟ سينعكس أثره المرتبط ويُسجل في سجل التدقيق."))return;
@@ -2128,15 +2206,14 @@ function bulkDelete(scope,all){
  if(!isAdmin()){alert("الحذف الجماعي للأدمن فقط");return;}
  if(all){alert("حذف الكل ملغي — حدد السجلات المطلوبة ثم حذف المحدد");return;}
  if(!ids.length){alert("حدد سجلًا واحدًا على الأقل من مربعات التحديد");return;}
- const reason=prompt("سبب حذف "+ids.length+" سجل من "+(DEL_LABELS[scope]||scope)+" (إلزامي):");
- if(!reason||!reason.trim()){alert("الحذف الجماعي يحتاج سببًا");return;}
- if(prompt("تأكيد قوي: اكتب «حذف» لحذف "+ids.length+" سجل نهائيًا. المرتبط بغيره سيُرفض ويظهر سببه، والباقي ينعكس أثره ويُسجل في سجل التدقيق.")!=="حذف")return;
+ if(!confirm("حذف "+ids.length+" سجل من "+(DEL_LABELS[scope]||scope)+" نهائيًا؟"))return;
  let done=0;const fails=[];
  for(const id of ids){
-  const res=deleteCore(scope,id,reason.trim());
+  if(!delScopeItems(scope).some(x=>x.id===id)&&!(S[scope]||[]).some(x=>x.id===id)){done++;continue;}
+  const res=deleteCore(scope,id,"");
   if(res.ok)done++;else fails.push(res.msg);
  }
- auditDel("حذف جماعي — "+(DEL_LABELS[scope]||scope),"","حُذف "+done+" من "+ids.length+(fails.length?"، رُفض "+fails.length:""),0,0,reason.trim());
+ auditDel("حذف جماعي — "+(DEL_LABELS[scope]||scope),"","حُذف "+done+" من "+ids.length+(fails.length?"، رُفض "+fails.length:""),0,0,"");
  save();render();
  alert("تم حذف "+done+" من "+ids.length+(fails.length?"\n\nلم يُحذف:\n"+[...new Set(fails)].slice(0,8).join("\n"):""));
 }
@@ -2440,8 +2517,8 @@ function toggleJournalDelete(v){
  save();render();}
 function delJournal(id){
  const j=S.journals.find(x=>x.id===id);if(!j)return;
- const chk=canDeleteJournal(S,j);
- if(!chk.ok){alert(chk.reason+(j.state!=="draft"?" — استخدم القيد العكسي أو فعّل السماح من أعلى شاشة القيود":""));return;}
+ if(!adminForce()){const chk=canDeleteJournal(S,j);
+ if(!chk.ok){alert(chk.reason+(j.state!=="draft"?" — استخدم القيد العكسي أو فعّل السماح من أعلى شاشة القيود":""));return;}}
  singleDelete("journals",id,"القيد "+(j.ref||"")+" — "+j.desc,true);
 }
 function reverseJournal(id){const _rj=S.journals.find(x=>x.id===id);if(_rj&&_rj.reversalOf){alert("لا يمكن عكس قيد عكسي");return;}
@@ -6169,7 +6246,7 @@ function ensureAdv(){if(!S)return;for(const c of ADV_COLLS)if(!Array.isArray(S[c
  if(!S.emailTemplates.length)S.emailTemplates=[{id:"et1",name:"إرسال فاتورة",subject:"فاتورة {no} من {company}",body:"مرحبًا {partner}،\nفاتورتكم رقم {no} بقيمة {total} {currency}، وتستحق في {due}.\nشكرًا لتعاملكم معنا."},{id:"et2",name:"تذكير بالسداد",subject:"تذكير بسداد فاتورة {no}",body:"مرحبًا {partner}،\nنذكّركم بسداد الفاتورة {no} بقيمة {total} {currency} المستحقة في {due}."}];
  if(!S.sequences.length)S.sequences=[["INV","فواتير العملاء"],["BILL","فواتير الموردين"],["SO","أوامر البيع"],["PO","أوامر الشراء"],["PAY","الدفعات"],["WH","عمليات المخزون"]].map(([p,n])=>({id:"seq"+p,prefix:p,name:n,next:1,padding:4}));}
 function advSave(){ensureAdv();save();render();}
-function advDel(coll,id){const _r=(S[coll]||[]).find(x=>x.id===id);if(_r&&S.journals.some(j=>j.ref&&String(j.ref).includes(_r.name||"\0"))){toast("السجل مرتبط بقيود — لا يُحذف",true);return;}const reason=prompt("سبب الحذف (إلزامي):");if(!reason||!reason.trim()){toast("الحذف يحتاج سببًا",true);return;}S[coll]=S[coll].filter(x=>x.id!==id);auditDel("حذف متقدم",coll,id,0,0,reason.trim(),null);advSave();}
+function advDel(coll,id){const _r=(S[coll]||[]).find(x=>x.id===id);if(_r&&S.journals.some(j=>j.ref&&String(j.ref).includes(_r.name||"\0"))){toast("السجل مرتبط بقيود — لا يُحذف",true);return;}if(adminForce()){if(!confirm("حذف هذا السجل نهائيًا؟"))return;S[coll]=S[coll].filter(x=>x.id!==id);auditDel("حذف متقدم",coll,id,0,0,"",null);advSave();return;}const reason=prompt("سبب الحذف (إلزامي):");if(!reason||!reason.trim()){toast("الحذف يحتاج سببًا",true);return;}S[coll]=S[coll].filter(x=>x.id!==id);auditDel("حذف متقدم",coll,id,0,0,reason.trim(),null);advSave();}
 const ADV_ACTIONS={};
 const ADV_TITLES={activities:"نشاط / ملاحظة",attachmentsMeta:"مرفق",bankStatements:"سطر كشف بنك",recurringEntries:"قيد متكرر",
  assets:"أصل ثابت",budgets:"موازنة",currencies:"عملة",pricelistRules:"قاعدة قائمة أسعار",landedCosts:"تكلفة إضافية",
@@ -7393,7 +7470,9 @@ function gfSave(coll,id){ensureFunctional();const d=GF_DEFS[coll],r=id?S[coll].f
   .map(x=>{const[a,p]=x.split("=");const an=S.analytic.find(y=>y.name===(a||"").trim()||y.id===(a||"").trim());
    return{analytic:an?an.id:"",pct:parseFloat(p)||0};}).filter(x=>x.analytic&&x.pct>0);
  if(!id)S[coll].push(r);save();closeModal();render();toast("تم الحفظ");}
-function gfDelete(coll,id){const reason=prompt("سبب الحذف (إلزامي):");if(!reason)return;
+function gfDelete(coll,id){if(adminForce()){if(!confirm("حذف هذا السجل نهائيًا؟"))return;
+ S[coll]=S[coll].filter(x=>x.id!==id);auditDel("حذف",coll,id,0,0,"",null);save();closeModal();render();return;}
+ const reason=prompt("سبب الحذف (إلزامي):");if(!reason)return;
  S[coll]=S[coll].filter(x=>x.id!==id);auditDel("حذف",coll,id,0,0,reason,null);save();closeModal();render();}
 
 
