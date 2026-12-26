@@ -3003,7 +3003,7 @@ function printReport(title,head,rows){
  <table><tr>${head.map(h=>`<th>${esc(h)}</th>`).join("")}</tr>
  ${rows.map(r=>`<tr${r.tot?' class="tot"':""}>${r.cells.map(c=>
    `<td class="${typeof c==="number"?"n":""}">${typeof c==="number"?fmt(c):esc(c)}</td>`).join("")}</tr>`).join("")}
- </table><script>window.onload=()=>window.print()<\/script><script>if("serviceWorker" in navigator&&location.protocol.startsWith("http"))navigator.serviceWorker.register("sw.js").catch(()=>{});</script>
+ </table><script>window.onload=()=>window.print()<\/script>
 </body></html>`);
  w.document.close();
 }
