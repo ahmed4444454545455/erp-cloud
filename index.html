@@ -140,6 +140,103 @@ table tbody tr{transition:background .1s ease}
 @media(max-width:760px){.record-head h3{font-size:17px;max-width:60vw}.record-head .crumb{max-width:60vw}}
 @media(max-width:480px){.record-head{margin:-16px -16px 14px;padding:10px 16px}.record-head h3,.record-head .crumb{max-width:92vw}}
 @media print{.record-head{display:none!important}}
+
+/* ===== UX clarity sweep: consistent, calm, easy first time ===== */
+body{font-size:15.5px;line-height:1.55;background:#f4f6f8}
+header{padding:10px 22px;gap:12px;box-shadow:0 1px 0 #e3e8ee}
+header h1{font-size:18px}
+#appName{background:#eef2f5;border:1px solid #dfe6ec;color:#33414f;border-radius:20px;padding:3px 12px;font-size:13.5px}
+#appName:empty{display:none}
+main{max-width:1320px;padding:22px 24px 36px}
+main>h2{font-size:24px;margin:0 0 4px;line-height:1.3}
+.screen-crumb{display:flex;align-items:center;gap:7px;flex-wrap:wrap;font-size:13.5px;color:#7a8794;margin:0 0 14px;text-align:left;direction:rtl}
+.screen-crumb button{background:none;border:0;padding:2px 4px;font-size:13.5px;color:#0e7c66;cursor:pointer;font-weight:700;border-radius:6px}
+.screen-crumb button:hover{background:#e6f2ef}
+.screen-crumb .sep{color:#b6c0c9}
+.screen-crumb .cur{color:#33414f;font-weight:700}
+.module-bar{padding:10px 12px;gap:8px;margin-bottom:16px;box-shadow:0 6px 18px rgba(28,39,51,.06)}
+.module-bar .btn{min-height:40px;padding:8px 15px;font-size:14px;border-radius:10px}
+.module-bar .btn.on{background:#33414f;color:#fff;border-color:#33414f}
+.dd-menu{padding:7px;border-radius:14px}
+.dd-menu button{padding:10px 12px;font-size:14.5px;border-radius:9px}
+.dd-menu button.on{background:#eef2f5}
+.panel{padding:20px;border-radius:18px;margin-bottom:18px;box-shadow:0 2px 10px rgba(28,39,51,.04)}
+.panel .bar>h3,.panel>h3{font-size:18px}
+.bar{gap:9px;margin-bottom:14px}
+.btn{min-height:42px;padding:9px 18px;font-size:14.5px;font-weight:700;border-radius:11px;display:inline-flex;align-items:center;justify-content:center;gap:6px}
+.btn.sm{min-height:37px;padding:7px 14px;font-size:13.5px;border-radius:9px}
+.btn.sec:hover{border-color:#0e7c66;color:#0e7c66;background:#f0f7f4}
+.btn.danger:hover{background:#fdf0ef;border-color:#d99a95;color:#b3261e}
+button:focus-visible,.btn:focus-visible,a:focus-visible{outline:3px solid #0e7c6640;outline-offset:2px}
+input,select,textarea{min-height:42px;padding:9px 12px;font-size:15px;border-radius:10px}
+textarea{min-height:86px;line-height:1.6}
+input[type=checkbox],input[type=radio]{min-height:0;width:18px;height:18px;accent-color:#0e7c66;vertical-align:middle}
+.f{margin-bottom:15px}
+.f label{font-size:13.5px;font-weight:700;color:#475665;margin-bottom:6px}
+.grid2{gap:6px 18px;align-items:start}
+table{font-size:14.5px}
+th,td{padding:11px 12px}
+th{font-size:13px;font-weight:700;color:#475665;background:#f2f5f7;border-bottom:1px solid #e0e7ec}
+tbody tr:nth-child(even) td{background:#fbfcfd}
+tr.clickable:hover td{background:#eef6f3}
+td .btn.sm{min-height:34px}
+.badge{padding:3px 11px;font-size:12.5px;font-weight:700;white-space:nowrap}
+.badge.info{background:#e8eff7;color:#2c5f8a}
+.badge.bad{background:#fbeae8;color:#b3261e}
+.list-tools{background:#f8fafc;border:1px solid #e6ecf1;border-radius:13px;padding:10px 12px;margin-bottom:14px;gap:9px}
+.list-tools input[type=search]{flex:1 1 240px;max-width:360px}
+.list-tools select,.list-tools input[type=date]{min-height:38px;font-size:14px}
+.list-tools .lt-count{font-weight:700;color:#5b6a77}
+.cards{gap:15px}
+.card{border-radius:18px;padding:19px;box-shadow:0 2px 10px rgba(28,39,51,.04)}
+.card .t{font-size:13.5px;font-weight:700}
+.dash-grid{gap:14px}
+.dash-grid .card{min-height:112px}
+.dash-sec{font-size:16px;margin:22px 0 11px}
+.apps{gap:14px;margin-bottom:18px}
+.app-card{min-height:122px;border-radius:18px;font-size:15.5px;padding:24px 10px 18px;box-shadow:0 2px 10px rgba(28,39,51,.04)}
+.app-card svg{width:44px;height:44px;margin-bottom:12px}
+.box{padding:24px;border-radius:18px}
+.record-head{margin:-24px -24px 18px;padding:13px 24px}
+.record-head h3{font-size:21px}
+.record-head .crumb{font-size:13px;margin-bottom:3px}
+.record-head .acts{gap:9px}
+.tot{background:#f2f7f5;border:1px solid #d9e9e2;border-radius:13px;padding:13px 16px;line-height:1.9}
+.empty{padding:34px 20px;font-size:15px;background:#f8fafc;border:1px dashed #dbe3ea;border-radius:14px}
+.period-bar input[type=date]{min-height:38px}
+@media(max-width:900px){.apps{grid-template-columns:repeat(4,1fr)}}
+@media(max-width:760px){
+ main{padding:14px 12px 28px}main>h2{font-size:21px}
+ .panel{padding:15px;border-radius:15px}
+ .module-bar{padding:8px;gap:6px}.module-bar .btn{min-height:38px;padding:7px 11px;font-size:13.5px}
+ .btn{min-height:44px}.btn.sm{min-height:40px}
+ th,td{padding:9px 10px}
+ .app-card{min-height:96px;font-size:13px;padding:16px 3px 12px}.app-card svg{width:30px;height:30px;margin-bottom:8px}
+ .record-head{margin:-16px -16px 15px;padding:11px 16px}
+ .record-head .ttl{order:-1;flex-basis:100%;margin-inline-start:0}
+ .record-head h3,.record-head .crumb{max-width:92vw}
+ .list-tools input[type=search]{max-width:none}
+}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+@media print{.screen-crumb{display:none!important}.tot{background:none;border:0;padding:0}}
+
+/* ===== declutter: essentials only, extras in ⋯ / متقدم ===== */
+details.more-box{margin:0 0 16px}
+details.more-box>summary{cursor:pointer;list-style:none;display:inline-flex;align-items:center;gap:6px;background:#fff;border:1px solid #d5dde4;border-radius:10px;padding:8px 16px;font-size:14px;font-weight:700;color:#33414f;min-height:40px}
+details.more-box>summary::-webkit-details-marker{display:none}
+details.more-box>summary:hover{border-color:#0e7c66;color:#0e7c66}
+details.more-box[open]>summary{margin-bottom:12px;background:#eef2f5}
+details.more-box .more-body{display:grid;grid-template-columns:1fr 1fr;gap:6px 18px}
+@media(max-width:760px){details.more-box .more-body{grid-template-columns:1fr}}
+.dd-menu>.btn,.dd-menu>button{width:100%;justify-content:flex-start;background:none;border:0;box-shadow:none;color:#33414f;font-weight:500;min-height:38px}
+.dd-menu>.btn:hover{background:#f0f7f4;transform:none;box-shadow:none}
+.dd-menu>.btn.danger{color:#b3261e}
+.list-tools .lt-more{flex-basis:100%}
+.list-tools .lt-more>summary{cursor:pointer;list-style:none;font-size:13.5px;font-weight:700;color:#0e7c66;padding:4px 2px}
+.list-tools .lt-more>summary::-webkit-details-marker{display:none}
+.list-tools .lt-more .lt-more-body{display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding-top:9px}
+.card .sub{display:none}
+@media print{details.more-box,.lt-more{display:none!important}}
 </style>
 </head>
 <body>
@@ -150,7 +247,7 @@ table tbody tr{transition:background .1s ease}
   <div class="sp"></div>
   <span id="saveState" style="display:none"></span><span id="meInfo" style="display:none"></span>
   <button id="alertBtn" class="btn sec sm" onclick="showAlerts()" title="التنبيهات" aria-label="التنبيهات">🔔<span id="alertBadge" class="alert-badge" style="display:none"></span></button>
-  <button class="btn sec sm" onclick="changePassword()">كلمة المرور</button>
+  <span class="dd"><button class="btn sec sm" onclick="toggleDD(this)" aria-label="المزيد">⋯</button><span class="dd-menu"><button onclick="changePassword()">كلمة المرور</button></span></span>
   <button class="btn sec sm" onclick="logout()">تسجيل خروج</button>
   <input type="file" id="imp" accept=".json" style="display:none" onchange="importBackup(this)">
 </header>
@@ -1336,7 +1433,7 @@ function applyPermUI(){
   const t=(b.textContent||"").trim(), oc=b.getAttribute("onclick")||"";
   if(/حذف|del[A-Z(]|delete|bulkDelete/.test(t+" "+oc)&&!can(m,"delete"))hide(b);
   else if(/ترحيل|اعتماد|تأكيد الأمر|تأكيد|استلام|تسليم|صرف الرواتب|دفع الرواتب|تسجيل دفعة|إنشاء فاتورة|فاتورة من|دفعة مقدمة|إشعار دائن|مرتجع|قيد عكسي|^إرسال$/.test(t)&&!can(m,"post"))hide(b);
-  else if(/جديد|جديدة|إضافة|إنشاء|نسخ السجل|طلب عرض|عرض سعر|أمر شراء|أمر بيع/.test(t)&&!/حذف/.test(t)&&!can(m,"create"))hide(b);
+  else if(/جديد|جديدة|إضافة|إنشاء|نسخ السجل|طلب عرض|عرض سعر|أمر شراء|أمر بيع|دفعة عميل|دفعة مورد/.test(t)&&!/حذف/.test(t)&&!can(m,"create"))hide(b);
   else if(/^(تعديل|حفظ|أرشفة|استعادة من الأرشيف)/.test(t)&&!can(m,"edit"))hide(b);
  });
  if(!can(m,"delete"))document.querySelectorAll("#main input[type=checkbox]").forEach(c=>c.style.display="none");
@@ -2251,7 +2348,7 @@ function crudPanel(key,extraCols){
  return `<div class="panel"><div class="bar"><h3 style="margin:0">${e.title}</h3><div class="sp"></div>
   ${bulkBar(key)}
   <button class="btn sec sm" onclick="exportEnt('${key}')">تصدير Excel</button>
-  <button class="btn sm" onclick="editEnt('${key}')">+ إضافة</button></div>
+  <button class="btn sm" onclick="editEnt('${key}')">+ جديد</button></div>
   ${tbl(head,rows)}</div>`;
 }
 function exportEnt(key){
@@ -2383,7 +2480,7 @@ function accDocs(kind){
  <h3 style="margin:0">${credit?(kind==="sales"?"إشعارات دائنة العملاء":"إشعارات دائنة الموردين"):(kind==="sales"?"فواتير العملاء":"فواتير الموردين")}</h3><div class="sp"></div>
  ${bulkBar(kind==="sales"?"salesInv":"purchBill")}
  <button class="btn sec sm" onclick="exportDocs('${kind}','${accDocKind}')">تصدير Excel</button>
- ${credit?`<button class="btn sm" onclick="createCreditNote('${kind}')">+ إشعار دائن جديد</button>`:`<button class="btn sm" onclick="editDoc('${kind}')">+ فاتورة جديدة</button>`}</div>
+ ${credit?`<button class="btn sm" onclick="createCreditNote('${kind}')">+ جديد</button>`:`<button class="btn sm" onclick="editDoc('${kind}')">+ جديد</button>`}</div>
  ${tbl([chkHead(kind==="sales"?"salesInv":"purchBill"),"الرقم","التاريخ","الاستحقاق",m.partyLabel,"الإجمالي","المدفوع","المتبقي","الحالة"],
   docs.slice().reverse().map(d=>{const st=docStatus(S,kind,d),out=d.posted?docOutstanding(S,kind,d):docTotal(d);
    const late=isOverdueDoc(S,kind,d);
@@ -2453,8 +2550,9 @@ function accPayments(){
  $("#accBody").innerHTML=`<div class="panel"><div class="bar"><h3 style="margin:0">${pk==="customer"?"دفعات العملاء":pk==="supplier"?"دفعات الموردين":"الدفعات والتسويات"}</h3><div class="sp"></div>
  ${bulkBar("payments")}
  <button class="btn sec sm" onclick="exportPayments()">تصدير Excel</button>
- ${pk!=="supplier"?`<button class="btn sm" onclick="editPayment('sales')">+ دفعة عميل</button>`:""}
- ${pk!=="customer"?`<button class="btn sm" onclick="editPayment('purch')">+ دفعة مورد</button>`:""}</div>
+ ${pk?`<button class="btn sm" onclick="editPayment('${pk==="customer"?"sales":"purch"}')">+ جديد</button>`
+ :`<span class="dd"><button class="btn sm" aria-haspopup="true" onclick="toggleDD(this)">+ جديد ▾</button>
+   <span class="dd-menu"><button onclick="editPayment('sales')">دفعة عميل</button><button onclick="editPayment('purch')">دفعة مورد</button></span></span>`}</div>
  ${tbl([chkHead("payments"),"الرقم","التاريخ","الطرف","النوع","الطريقة","المبلغ","المسوّى","غير مسوّى","الحالة"],
   S.payments.filter(p=>!pk||p.partyKind===pk).slice().reverse().map(p=>{
    const kind=p.partyKind==="customer"?"sales":"purch";
@@ -2481,7 +2579,7 @@ function accEntries(){
  <div class="panel"><div class="bar"><h3 style="margin:0">القيود اليومية</h3><div class="sp"></div>
  ${bulkBar("journals")}
  <button class="btn sec sm" onclick="exportJournals()">تصدير Excel</button>
- <button class="btn sm" onclick="editJournal()">+ قيد جديد</button></div>
+ <button class="btn sm" onclick="editJournal()">+ جديد</button></div>
  ${tbl([chkHead("journals"),"التاريخ","الدفتر","المرجع","البيان","مدين","دائن","الحالة"],
   S.journals.slice().reverse().map(j=>{
    const dr=j.lines.reduce((t,l)=>t+(+l.debit||0),0),cr=j.lines.reduce((t,l)=>t+(+l.credit||0),0);
@@ -2625,7 +2723,7 @@ function accBank(){
  <div class="cards">${bankKind!=="صندوق"?journalCard("البنك","بنك"):""}${bankKind!=="بنك"?journalCard("الصندوق","صندوق"):""}</div>
  <div class="panel"><div class="bar"><h3 style="margin:0">${bankKind?"حركات "+bankKind:"حركات البنك والصندوق"}</h3><div class="sp"></div>
  ${bulkBar("bankJournals")}
- <button class="btn sm" onclick="editBankTx()">+ حركة ${bankKind||""}</button></div>
+ <button class="btn sm" onclick="editBankTx()">+ جديد</button></div>
  ${tbl([chkHead("bankJournals"),"التاريخ","الحساب","الدفتر","المرجع","البيان","مدين","دائن","الرصيد","الحالة"],
   rows.slice().reverse().map(({j,l,account,balance})=>`<tr${rowOpen(`viewJournal('${j.id}')`)}><td>${delChk("bankJournals",j.id)}</td><td>${j.date}</td><td>${account}</td><td>${esc(j.journal||"عام")}</td><td>${esc(j.ref||"")}</td><td>${esc(j.desc)}</td>
    <td class="num">${fmt(+l.debit||0)}</td><td class="num">${fmt(+l.credit||0)}</td>
@@ -2674,7 +2772,7 @@ function accChart(){
  $("#accBody").innerHTML=`<div class="panel"><div class="bar"><h3 style="margin:0">دليل الحسابات</h3><div class="sp"></div>
  ${bulkBar("accounts")}
  <button class="btn sec sm" onclick="exportEnt('accounts')">تصدير Excel</button>
- <button class="btn sm" onclick="editAccount()">+ حساب</button></div>
+ <button class="btn sm" onclick="editAccount()">+ جديد</button></div>
  ${tbl([chkHead("accounts"),"الكود","الحساب","النوع","الحساب الأب","مدين","دائن","الرصيد"],
   sorted.map(a=>{const b=accountBalance(S,a.id),dep=accountDepth(a);
    return `<tr${rowOpen(`viewAccount('${a.id}')`)}><td>${delChk("accounts",a.id)}</td><td>${esc(a.code)}</td>
@@ -2693,7 +2791,7 @@ function accAnalytic(){
  $("#accBody").innerHTML=`<div class="panel"><div class="bar"><h3 style="margin:0">الحسابات التحليلية</h3><div class="sp"></div>
  ${bulkBar("analytic")}
  <button class="btn sec sm" onclick="exportAnalytic()">تصدير Excel</button>
- <button class="btn sm" onclick="editAnalytic()">+ تحليلي</button></div>
+ <button class="btn sm" onclick="editAnalytic()">+ جديد</button></div>
  ${tbl([chkHead("analytic"),"الحساب التحليلي","مدين","دائن","الرصيد"],
   S.analytic.map(a=>{const b=bal[a.id]||{dr:0,cr:0};
    return `<tr${rowOpen(`viewAnalytic('${a.id}')`)}><td>${delChk("analytic",a.id)}</td><td>${esc(a.name)}</td>
@@ -3264,7 +3362,7 @@ function invProducts(bodyId){
    <button onclick="document.getElementById('impProd').click()">استيراد Excel/CSV</button></span></span>
   <input type="file" id="impProd" accept=".csv,.xlsx" style="display:none" onchange="importProducts(this)">
   ${bulkBar("items")}
-  <button class="btn sm" onclick="editProduct()">+ منتج</button></div>
+  <button class="btn sm" onclick="editProduct()">+ جديد</button></div>
  ${tbl([chkHead("items"),"الكود","الباركود","المنتج","الفئة","الوحدة","وحدة الشراء","التكلفة","سعر البيع","الرصيد","القيمة","التتبع","الحالة"],
   S.items.map(i=>{const q=stockOf(S,i.id),v=valRows.find(r=>r.item===i.id)||{value:0,unitCost:+i.cost||0};
    const shownCost=q>0.0001?v.unitCost:(+i.cost||0);
@@ -3480,7 +3578,7 @@ function invCategories(bodyId){
   <h3 style="margin:0">فئات المنتجات</h3><div class="sp"></div>
   ${bulkBar("productCategories")}
   <button class="btn sec sm" onclick="exportCategories()">تصدير Excel</button>
-  <button class="btn sm" onclick="editCategory()">+ فئة</button></div>
+  <button class="btn sm" onclick="editCategory()">+ جديد</button></div>
  ${tbl([chkHead("productCategories"),"الفئة","الفئة الأب","عدد المنتجات","الحالة"],
   rows.map(c=>{const n=S.items.filter(i=>i.category===c.name).length;
    return `<tr${rowOpen(`viewCategory('${c.id}')`)}><td>${delChk("productCategories",c.id)}</td>
@@ -3540,7 +3638,7 @@ function invUoms(){
   <h3 style="margin:0">وحدات القياس</h3><div class="sp"></div>
   ${bulkBar("uoms")}
   <button class="btn sec sm" onclick="exportUoms()">تصدير Excel</button>
-  <button class="btn sm" onclick="editUom()">+ وحدة قياس</button></div>
+  <button class="btn sm" onclick="editUom()">+ جديد</button></div>
  ${tbl([chkHead("uoms"),"الوحدة","الرمز","عدد المنتجات","الحالة"],
   rows.map(u=>{const n=S.items.filter(i=>i.unit===u.name||i.purchaseUnit===u.name).length;
    return `<tr${rowOpen(`viewUom('${u.id}')`)}><td>${delChk("uoms",u.id)}</td>
@@ -3595,8 +3693,8 @@ function invOps(){
   <h3 style="margin:0">${invOpKind?({receipt:"عمليات الاستلام",delivery:"عمليات التسليم",transfer:"عمليات التحويل الداخلي",adjustment:"عمليات تسويات المخزون",scrap:"عمليات الإتلاف"}[invOpKind]||"عمليات المخزون"):"عمليات المخزون"}</h3><div class="sp"></div>
   ${bulkBar("stockOps")}
   <button class="btn sec sm" onclick="exportMoves()">تصدير Excel</button>
-  ${invOpKind?`<button class="btn sm" onclick="editOp('${invOpKind}')">+ ${OP_TYPES[invOpKind]}</button>`
-   :`<span class="dd"><button class="btn sm" aria-haspopup="true" onclick="toggleDD(this)">+ عملية جديدة ▾</button>
+  ${invOpKind?`<button class="btn sm" onclick="editOp('${invOpKind}')">+ جديد</button>`
+   :`<span class="dd"><button class="btn sm" aria-haspopup="true" onclick="toggleDD(this)">+ جديد ▾</button>
      <span class="dd-menu">${Object.keys(OP_TYPES).map(t=>`<button onclick="editOp('${t}')">${OP_TYPES[t]}</button>`).join("")}</span></span>`}
  </div>
  ${tbl([chkHead("stockOps"),"الرقم","التاريخ","النوع","من","إلى","المرجع/الشريك","الأصناف","الحالة"],
@@ -3922,7 +4020,7 @@ function invLocations(){
  $("#invBody").innerHTML=`
  <div class="panel"><div class="bar"><h3 style="margin:0">المواقع</h3><div class="sp"></div>
   ${bulkBar("locations")}
-  <button class="btn sm" onclick="editLocation()">+ موقع</button></div>
+  <button class="btn sm" onclick="editLocation()">+ جديد</button></div>
  ${tbl([chkHead("locations"),"الكود","الموقع","المستودع","إجمالي الكميات"],(S.locations||[]).map(l=>
   `<tr${rowOpen(`viewLocation('${l.id}')`)}><td>${delChk("locations",l.id)}</td><td>${esc(l.code||"")}</td><td>${esc(l.name)}</td><td>${esc(whName(l.warehouse))}</td>
    <td class="num">${S.items.reduce((t,i)=>t+stockOf(S,i.id,l.id),0)}</td></tr>`))}
@@ -4056,7 +4154,7 @@ function purchOrders(){
   <h3 style="margin:0">${purchDocKind==="طلب عرض سعر"?"طلبات عرض الأسعار":purchDocKind==="أمر شراء"?"أوامر الشراء":"طلبات عروض الأسعار وأوامر الشراء"}</h3><div class="sp"></div>
   ${bulkBar("purchOrd")}
   <button class="btn sec sm" onclick="exportPurchases()">تصدير Excel</button>
-  <button class="btn sm" onclick="editPO()">+ طلب عرض سعر</button></div>
+  <button class="btn sm" onclick="editPO()">+ جديد</button></div>
  ${tbl([chkHead("purchOrd"),"الرقم","التاريخ","النوع","المورد","المتوقع","الإجمالي","الحالة"],
   docs.map(d=>{const t=calcDoc(d.lines,d.discount,d.vat);const isPO=true;
    const match=isPO&&d.kind==="أمر شراء"?threeWayMatch(S,d):null;
@@ -4259,7 +4357,7 @@ function purchVendors(bodyId){
  $("#"+(bodyId||"purchBody")).innerHTML=`<div class="panel"><div class="bar"><h3 style="margin:0">الموردون</h3><div class="sp"></div>
  ${bulkBar("suppliers")}
  <button class="btn sec sm" onclick="exportVendors()">تصدير Excel</button>
- <button class="btn sm" onclick="editVendor()">+ مورد</button></div>
+ <button class="btn sm" onclick="editVendor()">+ جديد</button></div>
  ${tbl([chkHead("suppliers"),"المورد","الجوال","الرقم الضريبي","شروط الدفع","مدة التوريد","أسعار مسجلة"],
   S.suppliers.map(v=>`<tr${rowOpen(`viewVendor('${v.id}')`)}><td>${delChk("suppliers",v.id)}</td><td>${esc(v.name)}</td><td>${esc(v.phone||"")}</td><td>${esc(v.vat||"")}</td>
    <td class="num">${+v.paymentTermsDays||0} يوم</td><td class="num">${+v.leadTimeDays||0} يوم</td>
@@ -4317,7 +4415,7 @@ function newAgreement(){editAgreement();setTimeout(()=>{const el=document.getEle
 function purchAgreements(){
  $("#purchBody").innerHTML=`<div class="panel"><div class="bar"><h3 style="margin:0">${agrType}</h3><div class="sp"></div>
  ${bulkBar("purchaseAgreements")}
- <button class="btn sm" onclick="newAgreement()">+ ${agrType}</button></div>
+ <button class="btn sm" onclick="newAgreement()">+ جديد</button></div>
  ${tbl([chkHead("purchaseAgreements"),"الرقم","المورد","من","إلى","السطور","الإجمالي التقريبي","الحالة"],
   (S.purchaseAgreements||[]).filter(a=>(a.agreementType||"اتفاقية عادية")===agrType).map(a=>`<tr${rowOpen(`viewAgreement('${a.id}')`)}><td>${delChk("purchaseAgreements",a.id)}</td><td>${esc(a.no)}</td><td>${esc(vendorOf(a.party).name)}</td>
    <td>${a.start}</td><td>${a.end}</td><td class="num">${a.lines.length}</td>
@@ -4476,7 +4574,7 @@ function salesOrders(){
   <h3 style="margin:0">${salesDocKind==="عرض سعر"?"عروض الأسعار":salesDocKind==="أمر بيع"?"أوامر البيع":"عروض الأسعار وأوامر البيع"}</h3><div class="sp"></div>
   ${bulkBar("salesOrd")}
   <button class="btn sec sm" onclick="exportSales()">تصدير Excel</button>
-  <button class="btn sm" onclick="editSO()">+ عرض سعر</button></div>
+  <button class="btn sm" onclick="editSO()">+ جديد</button></div>
  ${tbl([chkHead("salesOrd"),"الرقم","التاريخ","النوع","العميل","المندوب","الصلاحية/التسليم","الإجمالي","الحالة"],
   docs.map(d=>{const t=calcDoc(d.lines,d.discount,d.vat);const isSO=d.kind==="عرض سعر"||d.kind==="أمر بيع";
    const avail=isSO&&d.state==="confirmed"?stockAvailability(S,d):null;
@@ -4766,7 +4864,7 @@ function salesCustomers(bodyId){
  $("#"+(bodyId||"salesBody")).innerHTML=`<div class="panel"><div class="bar"><h3 style="margin:0">العملاء</h3><div class="sp"></div>
  ${bulkBar("customers")}
  <button class="btn sec sm" onclick="exportCustomers()">تصدير Excel</button>
- <button class="btn sm" onclick="editCustomer()">+ عميل</button></div>
+ <button class="btn sm" onclick="editCustomer()">+ جديد</button></div>
  ${tbl([chkHead("customers"),"العميل","الجوال","الرقم الضريبي","شروط الدفع","حد الائتمان","التعرض الحالي","المندوب","أسعار مسجلة"],
   S.customers.map(c=>{const chk=creditCheck(S,c.id);
    return `<tr${rowOpen(`viewCustomer('${c.id}')`)}><td>${delChk("customers",c.id)}</td><td>${esc(c.name)}</td><td>${esc(c.phone||"")}</td><td>${esc(c.vat||"")}</td>
@@ -4882,7 +4980,7 @@ function vDocs(kind){
  <div class="panel"><div class="bar"><h3 style="margin:0">المستندات</h3><div class="sp"></div>
   ${bulkBar(kind)}
   <button class="btn sec sm" onclick="exportDocs('${kind}')">تصدير Excel</button>
-  <button class="btn sm" onclick="editDoc('${kind}')">+ مستند جديد</button></div>
+  <button class="btn sm" onclick="editDoc('${kind}')">+ جديد</button></div>
  ${tbl([chkHead(kind),"الرقم","التاريخ","النوع",m.partyLabel,"الإجمالي","الحالة"],
   docs.slice().reverse().map(d=>{const t=calcDoc(d.lines,d.discount,d.vat);
    return `<tr${rowOpen(`viewDoc('${kind}','${d.id}')`)}><td>${delChk(kind,d.id)}</td><td>${esc(d.no)}</td><td>${d.date}</td><td>${esc(d.kind)}</td>
@@ -5278,7 +5376,7 @@ function hrEmployees(){
  $("#hrBody").innerHTML=`<div class="panel"><div class="bar"><h3 style="margin:0">الموظفون</h3><div class="sp"></div>
  ${bulkBar("employees")}
  <button class="btn sec sm" onclick="exportEmployees()">تصدير Excel</button>
- <button class="btn sm" onclick="editEmployee()">+ موظف</button></div>
+ <button class="btn sm" onclick="editEmployee()">+ جديد</button></div>
  ${tbl([chkHead("employees"),"الموظف","الوظيفة","القسم","المدير","الأساسي","البدلات","الإقامة تنتهي","الحالة"],
   S.employees.map(e=>`<tr${rowOpen(`viewEmployee('${e.id}')`)}><td>${delChk("employees",e.id)}</td><td>${esc(e.name)}</td><td>${esc(e.job)}</td><td>${esc(deptName(e.department))}</td>
   <td>${esc(e.manager?empOf(e.manager).name:"—")}</td><td class="num">${fmt(+e.basic||+e.salary||0)}</td>
@@ -5286,7 +5384,7 @@ function hrEmployees(){
   <td>${e.iqamaExpiry||"—"}</td><td>${e.active===false?'<span class="badge warn">غير نشط</span>':'<span class="badge ok">نشط</span>'}</td></tr>`))}</div>
  <div class="panel"><div class="bar"><h3 style="margin:0">الأقسام</h3><div class="sp"></div>
  ${bulkBar("departments")}
- <button class="btn sm" onclick="editDepartment()">+ قسم</button></div>
+ <button class="btn sm" onclick="editDepartment()">+ جديد</button></div>
  ${tbl([chkHead("departments"),"القسم","الموظفون"],S.departments.map(d=>`<tr${rowOpen(`viewDepartment('${d.id}')`)}>
   <td>${delChk("departments",d.id)}</td><td>${esc(d.name)}</td>
   <td class="num">${S.employees.filter(e=>e.department===d.id&&e.active!==false).length}</td></tr>`))}</div>`;
@@ -5336,7 +5434,7 @@ function hrAttendance(){
  <input type="month" value="${hrMonth}" onchange="hrMonth=this.value;render()"><div class="sp"></div>
  ${bulkBar("attendance")}
  <button class="btn sec sm" onclick="exportAttendance()">تصدير Excel</button>
- <button class="btn sm" onclick="editAttendance()">+ تسجيل يدوي</button></div>
+ <button class="btn sm" onclick="editAttendance()">+ جديد</button></div>
  ${tbl([chkHead("attendance"),"التاريخ","الموظف","الحالة","دخول","خروج","ساعات"],
   rows.map(a=>{const ci=timeToMin(a.checkIn),co=timeToMin(a.checkOut);
    const h=ci!==null&&co!==null&&co>ci?Math.round((co-ci)/60*100)/100:"";
@@ -5370,7 +5468,7 @@ function hrLeave(){
  const year=new Date().getFullYear();
  if(hrLeaveView==="types"){$("#hrBody").innerHTML=`<div class="panel"><div class="bar"><h3 style="margin:0">أنواع الإجازة</h3><div class="sp"></div>
  ${bulkBar("leaveTypes")}
- <button class="btn sm" onclick="editLeaveType()">+ نوع إجازة</button></div>
+ <button class="btn sm" onclick="editLeaveType()">+ جديد</button></div>
  ${tbl([chkHead("leaveTypes"),"النوع","أيام سنويًا","مدفوعة"],
   S.leaveTypes.map(t=>`<tr${rowOpen(`viewLeaveType('${t.id}')`)}><td>${delChk("leaveTypes",t.id)}</td><td>${esc(t.name)}</td>
   <td class="num">${t.daysPerYear}</td><td>${t.paid?"نعم":"لا"}</td></tr>`))}</div>`;return;}
@@ -5380,7 +5478,7 @@ function hrLeave(){
    const b=leaveBalance(S,e.id,t.id,year);return `<td class="num">${b.balance} / ${b.entitlement}</td>`;}).join("")}</tr>`))}</div>`;return;}
  $("#hrBody").innerHTML=`<div class="panel"><div class="bar"><h3 style="margin:0">طلبات الإجازة</h3><div class="sp"></div>
  ${bulkBar("leaveRequests")}
- <button class="btn sm" onclick="editLeave()">+ طلب إجازة</button></div>
+ <button class="btn sm" onclick="editLeave()">+ جديد</button></div>
  ${tbl([chkHead("leaveRequests"),"الموظف","النوع","من","إلى","أيام","الحالة"],
   S.leaveRequests.slice().reverse().map(r=>`<tr${rowOpen(`viewLeave('${r.id}')`)}><td>${delChk("leaveRequests",r.id)}</td><td>${esc(empOf(r.employee).name)}</td>
   <td>${esc((S.leaveTypes.find(t=>t.id===r.type)||{}).name||"—")}</td><td>${r.from}</td><td>${r.to}</td>
@@ -5421,7 +5519,7 @@ function hrPayroll(){
  $("#hrBody").innerHTML=`<div class="panel"><div class="bar"><h3 style="margin:0">مسيرات الرواتب</h3>
  <input type="month" id="pr_month" value="${hrMonth}"><div class="sp"></div>
  ${bulkBar("payrollRuns")}
- <button class="btn sm" onclick="createPayroll()">إنشاء مسير الشهر</button></div>
+ <button class="btn sm" onclick="createPayroll()">+ جديد</button></div>
  ${tbl([chkHead("payrollRuns"),"الشهر","موظفون","إجمالي","تأمينات موظف","تأمينات شركة","صافي","الحالة"],
   S.payrollRuns.slice().sort((a,b)=>a.month<b.month?1:-1).map(r=>{const t=payrollTotals(r.lines);
    return `<tr${rowOpen(`viewPayroll('${r.id}')`)}><td>${delChk("payrollRuns",r.id)}</td><td>${r.month}</td><td class="num">${r.lines.length}</td><td class="num">${fmt(t.gross)}</td>
@@ -5541,7 +5639,7 @@ function printPayslip(runId,empId){
 function hrLoans(){
  $("#hrBody").innerHTML=`<div class="panel"><div class="bar"><h3 style="margin:0">${hrLoanKind==="قرض"?"القروض":"السلف"}</h3><div class="sp"></div>
  ${bulkBar("employeeLoans")}
- <button class="btn sm" onclick="editLoan()">+ ${hrLoanKind}</button></div>
+ <button class="btn sm" onclick="editLoan()">+ جديد</button></div>
  ${tbl([chkHead("employeeLoans"),"الموظف","النوع","المبلغ","القسط الشهري","من شهر","المتبقي","الحالة"],
   S.employeeLoans.filter(l=>l.kind===hrLoanKind).map(l=>`<tr${rowOpen(`viewLoan('${l.id}')`)}><td>${delChk("employeeLoans",l.id)}</td><td>${esc(empOf(l.employee).name)}</td><td>${esc(l.kind)}</td>
   <td class="num">${fmt(l.amount)}</td><td class="num">${fmt(l.installment)}</td><td>${l.startMonth}</td>
@@ -5603,7 +5701,7 @@ function hrContracts(){
  $("#hrBody").innerHTML=`<div class="panel"><div class="bar"><h3 style="margin:0">عقود العمل</h3><div class="sp"></div>
  ${bulkBar("employeeContracts")}
  <button class="btn sec sm" onclick="exportContracts()">تصدير Excel</button>
- <button class="btn sm" onclick="editContract()">+ عقد عمل</button></div>
+ <button class="btn sm" onclick="editContract()">+ جديد</button></div>
  ${alerts.length?`<div class="badge warn" style="margin-bottom:10px">تنبيهات: ${alerts.length}</div>`:""}
  ${tbl([chkHead("employeeContracts"),"العقد","الموظف","النوع","من","إلى","الإجمالي الشهري","التجربة حتى","التجديد","الحالة"],
   rows.map(c=>`<tr${rowOpen(`viewContract('${c.id}')`)}><td>${delChk("employeeContracts",c.id)}</td><td>${esc(c.no)}</td>
@@ -6454,11 +6552,11 @@ let advGroup={};
 function advCommonGroups(){return[
  ["activities","الأنشطة والملاحظات",()=>{
   const open=S.activities.filter(a=>a.state==="مفتوح");
-  return `<div class="bar"><button class="btn sec sm" onclick="advActivity()">+ نشاط/ملاحظة</button>
+  return `<div class="bar"><button class="btn sec sm" onclick="advActivity()">+ جديد</button>
    <span class="badge ${open.length?"warn":"ok"}">أنشطة مفتوحة: ${open.length}</span></div>
    ${advTable("activities",["المرجع","العنوان","النوع","الاستحقاق","الحالة","المستخدم",""],a=>`<tr><td>${esc(a.ref)}</td><td>${esc(a.title)}<div style="color:#7a8794;font-size:12px">${esc(a.note||"")}</div></td><td>${a.type}</td><td>${a.due}</td><td>${a.state}</td><td>${esc(a.user)}</td><td><button class="btn sec sm" onclick="advActDone('${a.id}')">${a.state==="مفتوح"?"إنجاز":"إعادة فتح"}</button></td>`)}`;}],
  ["attachments","المرفقات",()=>`
-  <div class="bar"><button class="btn sec sm" onclick="advAttach()">+ مرفق</button></div>
+  <div class="bar"><button class="btn sec sm" onclick="advAttach()">+ جديد</button></div>
   ${advTable("attachmentsMeta",["المرجع","الملف","الرابط","ملاحظة"],a=>`<tr><td>${esc(a.ref)}</td><td>${esc(a.name)}</td><td>${a.url?`<a href="${esc(safeUrl(a.url))}" target="_blank" rel="noopener">فتح</a>`:"—"}</td><td>${esc(a.size)}</td>`)}`]
 ];}
 function advGroups(mod){
@@ -6466,20 +6564,20 @@ function advGroups(mod){
  const G={
  acc:[
   ["bank","التسوية البنكية",()=>`
-   <div class="bar"><button class="btn sec sm" onclick="advBankImport()">استيراد كشف بنك</button>
+   <div class="bar"><button class="btn sec sm" onclick="advBankImport()">+ جديد</button>
    <button class="btn sec sm" onclick="advBankAutoMatch();alert('تمت التسوية التلقائية')">تسوية تلقائية</button></div>
    ${advTable("bankStatements",["التاريخ","البيان","المبلغ","المرجع","الحالة","سوّي مع"],b=>`<tr><td>${b.date}</td><td>${esc(b.desc)}</td><td class="num">${fmt(b.amount)}</td><td>${esc(b.ref)}</td><td>${esc(b.state)}</td><td>${esc(b.matched||"—")}</td>`)}`],
   ["recurring","القيود المتكررة والمؤجلة",()=>`
-   <div class="bar"><button class="btn sec sm" onclick="advRecurring()">+ قيد متكرر</button></div>
+   <div class="bar"><button class="btn sec sm" onclick="advRecurring()">+ جديد</button></div>
    ${advTable("recurringEntries",["الاسم","التكرار","القادم","المبلغ",""],r=>`<tr><td>${esc(r.name)}</td><td>${r.freq}</td><td>${r.next}</td><td class="num">${fmt(r.amount)}</td><td><button class="btn sec sm" onclick="advRunRecurring('${r.id}')">تشغيل الآن</button></td>`)}`],
   ["assets","الأصول الثابتة والإهلاك",()=>`
-   <div class="bar"><button class="btn sec sm" onclick="advAsset()">+ أصل ثابت</button></div>
+   <div class="bar"><button class="btn sec sm" onclick="advAsset()">+ جديد</button></div>
    ${advTable("assets",["الأصل","التكلفة","المهلك","القيمة الدفترية",""],a=>`<tr><td>${esc(a.name)}</td><td class="num">${fmt(a.cost)}</td><td class="num">${fmt(a.depreciated)}</td><td class="num">${fmt(a.cost-a.depreciated)}</td><td><button class="btn sec sm" onclick="advDepreciate('${a.id}')">إهلاك شهر</button></td>`)}`],
   ["budgets","الموازنات",()=>`
-   <div class="bar"><button class="btn sec sm" onclick="advBudget()">+ موازنة</button></div>
+   <div class="bar"><button class="btn sec sm" onclick="advBudget()">+ جديد</button></div>
    ${advTable("budgets",["الموازنة","الفترة","الحساب","المخطط","الفعلي","الفرق"],b=>`<tr><td>${esc(b.name)}</td><td>${b.period}</td><td>${esc(accName(b.account))}</td><td class="num">${fmt(b.amount)}</td><td class="num">${fmt(budgetActual(b))}</td><td class="num">${fmt(b.amount-budgetActual(b))}</td>`)}`],
   ["currencies","العملات وأسعار الصرف",()=>`
-   <div class="bar"><button class="btn sec sm" onclick="advCurrency()">+ عملة</button></div>
+   <div class="bar"><button class="btn sec sm" onclick="advCurrency()">+ جديد</button></div>
    ${advTable("currencies",["الكود","الاسم","السعر مقابل الريال",""],c=>`<tr><td>${esc(c.code)}</td><td>${esc(c.name)}</td><td class="num">${c.rate}</td><td><button class="btn sec sm" onclick="advCurrencyRate('${c.id}')">تحديث السعر</button></td>`)}`],
   ["taxreturn","الإقرار الضريبي وإقفاله",()=>taxReturnPanel()],
   ["fx","إعادة تقييم العملات",()=>fxPanel()],
@@ -6494,25 +6592,25 @@ function advGroups(mod){
  ],
  sales:[
   ["crm","فرص البيع CRM",()=>`
-   <div class="bar"><button class="btn sec sm" onclick="advLead()">+ فرصة بيع</button></div>
+   <div class="bar"><button class="btn sec sm" onclick="advLead()">+ جديد</button></div>
    ${advTable("crmLeads",["العميل المحتمل","الجوال","القيمة","المرحلة","الخطوة التالية",""],l=>`<tr><td>${esc(l.name)}</td><td>${esc(l.phone)}</td><td class="num">${fmt(l.value)}</td><td>${esc(l.stage)}</td><td>${esc(l.next)}</td><td><button class="btn sec sm" onclick="advLeadStage('${l.id}')">المرحلة التالية</button></td>`)}`],
   ["pricelist","قواعد قوائم الأسعار",()=>`
-   <div class="bar"><button class="btn sec sm" onclick="advPriceRule()">+ قاعدة أسعار</button></div>
+   <div class="bar"><button class="btn sec sm" onclick="advPriceRule()">+ جديد</button></div>
    ${advTable("pricelistRules",["القاعدة","الصنف","من كمية","النوع","القيمة"],r=>`<tr><td>${esc(r.name)}</td><td>${esc(itemOf(r.item).name)}</td><td class="num">${r.minQty}</td><td>${r.type}</td><td class="num">${r.value}</td>`)}`],
   ["recurringInv","الفواتير المتكررة والاشتراكات",()=>`
-   <div class="bar"><button class="btn sec sm" onclick="advRecInv()">+ فاتورة متكررة</button></div>
+   <div class="bar"><button class="btn sec sm" onclick="advRecInv()">+ جديد</button></div>
    ${advTable("recurringInvoices",["العميل","الصنف","الكمية","السعر","التكرار","القادم",""],r=>`<tr><td>${esc(customerOf(r.customer).name)}</td><td>${esc(itemOf(r.item).name)}</td><td class="num">${r.qty}</td><td class="num">${fmt(r.price)}</td><td>${r.freq}</td><td>${r.next}</td><td><button class="btn sec sm" onclick="advRunRecInv('${r.id}')">إنشاء الآن</button></td>`)}`],
   ["portal","بوابة العميل",()=>`
-   <div class="bar"><button class="btn sec sm" onclick="advPortal()">رابط بوابة عميل</button></div>
+   <div class="bar"><button class="btn sec sm" onclick="advPortal()">+ جديد</button></div>
    ${advTable("portalTokens",["الفاتورة","ينتهي","أُنشئ"],x=>`<tr><td>${esc((S.sales.find(d=>d.id===x.docId)||{}).no||"—")}</td><td>${x.expires}</td><td>${x.at}</td>`)}`],
   ["templates","قوالب الرسائل",()=>`
-   <div class="bar"><button class="btn sec sm" onclick="advTemplate()">+ قالب رسالة</button>
+   <div class="bar"><button class="btn sec sm" onclick="advTemplate()">+ جديد</button>
    <button class="btn sec sm" onclick="advSendTemplate()">إرسال بقالب</button></div>
    ${advTable("emailTemplates",["القالب","الموضوع"],t=>`<tr><td>${esc(t.name)}</td><td>${esc(t.subject)}</td>`)}`]
  ],
  inv:[
   ["variants","متغيرات المنتجات",()=>`
-   <div class="bar"><button class="btn sec sm" onclick="advVariant()">+ متغير منتج</button></div>
+   <div class="bar"><button class="btn sec sm" onclick="advVariant()">+ جديد</button></div>
    ${tbl(["المتغير","المنتج الأساسي","سعر البيع","الرصيد","الحالة"],
     S.items.filter(i=>i.parentItem).map(i=>`<tr${rowOpen(`viewProduct('${i.id}')`)}><td>${esc(i.name)}</td>
      <td>${esc(itemOf(i.parentItem).name)}</td><td class="num">${fmt(i.price)}</td>
@@ -6520,39 +6618,39 @@ function advGroups(mod){
      <td>${((+i.minQty||+i.alert||0)>0&&stockOf(S,i.id)<=(+i.minQty||+i.alert||0))?'<span class="badge warn">منخفض</span>':'<span class="badge ok">متوفر</span>'}</td></tr>`))}`],
   ["reservations","حجز المخزون",()=>{
    const avail=i=>stockOf(S,i.id)-S.reservations.filter(r=>r.item===i.id&&r.state==="محجوز").reduce((t,r)=>t+ +r.qty,0);
-   return `<div class="bar"><button class="btn sec sm" onclick="advReserve()">حجز مخزون</button></div>
+   return `<div class="bar"><button class="btn sec sm" onclick="advReserve()">+ جديد</button></div>
    <h4>المتاح بعد الحجز</h4>
    ${tbl(["الصنف","الرصيد","المحجوز","المتاح"],S.items.map(i=>`<tr${rowOpen(`viewProduct('${i.id}')`)}><td>${esc(i.name)}</td><td class="num">${stockOf(S,i.id)}</td><td class="num">${stockOf(S,i.id)-avail(i)}</td><td class="num">${avail(i)}</td></tr>`))}
    <h4>الحجوزات</h4>
    ${advTable("reservations",["الصنف","الكمية","لأمر/عميل","حتى","الحالة"],r=>`<tr><td>${esc(itemOf(r.item).name)}</td><td class="num">${r.qty}</td><td>${esc(r.ref)}</td><td>${r.until}</td><td>${r.state}</td>`)}`;}],
   ["routes","قواعد المسارات",()=>`
-   <div class="bar"><button class="btn sec sm" onclick="advRoute()">+ قاعدة مسار</button></div>
+   <div class="bar"><button class="btn sec sm" onclick="advRoute()">+ جديد</button></div>
    ${advTable("stockRoutes",["المسار","من","إلى","المحفز",""],r=>`<tr><td>${esc(r.name)}</td><td>${esc(locName(r.fromLoc))}</td><td>${esc(locName(r.toLoc))}</td><td>${esc(r.trigger)}</td><td><button class="btn sec sm" onclick="advRouteRun('${r.id}')">تنفيذ</button></td>`)}`],
   ["quality","فحوص الجودة",()=>`
-   <div class="bar"><button class="btn sec sm" onclick="advQuality()">فحص جودة</button></div>
+   <div class="bar"><button class="btn sec sm" onclick="advQuality()">+ جديد</button></div>
    ${advTable("qualityChecks",["التاريخ","الصنف","المرجع","النتيجة","ملاحظة"],q=>`<tr><td>${q.date}</td><td>${esc(itemOf(q.item).name)}</td><td>${esc(q.ref)}</td><td>${q.result}</td><td>${esc(q.note)}</td>`)}`],
   ["landed","التكاليف الإضافية",()=>`
-   <div class="bar"><button class="btn sec sm" onclick="advLanded()">تكلفة إضافية</button></div>
+   <div class="bar"><button class="btn sec sm" onclick="advLanded()">+ جديد</button></div>
    ${advTable("landedCosts",["التاريخ","المرجع","الوصف","المبلغ","للوحدة"],l=>`<tr><td>${l.date}</td><td>${esc(l.ref)}</td><td>${esc(l.desc)}</td><td class="num">${fmt(l.amount)}</td><td class="num">${fmt(l.perUnit)}</td>`)}`]
  ],
  purch:[
   ["quotes","مقارنة عروض الموردين",()=>{
    const best={};for(const q of S.vendorQuotes){if(!best[q.req]||q.price<best[q.req].price)best[q.req]=q;}
-   return `<div class="bar"><button class="btn sec sm" onclick="advVendorQuote()">+ عرض مورد</button></div>
+   return `<div class="bar"><button class="btn sec sm" onclick="advVendorQuote()">+ جديد</button></div>
    ${advTable("vendorQuotes",["الطلب/الصنف","المورد","السعر","التوريد","صالح حتى","الأفضل"],q=>`<tr><td>${esc(q.req)}</td><td>${esc(vendorOf(q.vendor).name)}</td><td class="num">${fmt(q.price)}</td><td class="num">${q.lead} يوم</td><td>${q.valid}</td><td>${best[q.req]===q?'<span class="badge ok">الأقل سعرًا</span>':""}</td>`)}`;}],
   ["approvals","الاعتمادات",()=>`
-   <div class="bar"><button class="btn sec sm" onclick="advApproval()">طلب اعتماد</button></div>
+   <div class="bar"><button class="btn sec sm" onclick="advApproval()">+ جديد</button></div>
    ${advTable("approvals",["المرجع","العنوان","المبلغ","المعتمد","الحالة",""],a=>`<tr><td>${esc(a.ref)}</td><td>${esc(a.title)}</td><td class="num">${fmt(a.amount)}</td><td>${esc(a.approver)}</td><td>${esc(a.state)}</td><td><button class="btn sec sm" onclick="advApprove('${a.id}',true)">اعتماد</button> <button class="btn sec sm" onclick="advApprove('${a.id}',false)">رفض</button></td>`)}`],
   ["landed","التكاليف الإضافية",()=>`
-   <div class="bar"><button class="btn sec sm" onclick="advLanded()">تكلفة إضافية</button></div>
+   <div class="bar"><button class="btn sec sm" onclick="advLanded()">+ جديد</button></div>
    ${advTable("landedCosts",["التاريخ","المرجع","الوصف","المبلغ","للوحدة"],l=>`<tr><td>${l.date}</td><td>${esc(l.ref)}</td><td>${esc(l.desc)}</td><td class="num">${fmt(l.amount)}</td><td class="num">${fmt(l.perUnit)}</td>`)}`]
  ],
  hr:[
   ["expenses","مطالبات مصروفات الموظفين",()=>`
-   <div class="bar"><button class="btn sec sm" onclick="advExpense()">مطالبة مصروف</button></div>
+   <div class="bar"><button class="btn sec sm" onclick="advExpense()">+ جديد</button></div>
    ${advTable("expenseClaims",["التاريخ","الموظف","الوصف","المبلغ","الحالة",""],e=>`<tr><td>${e.date}</td><td>${esc(empOf(e.employee).name)}</td><td>${esc(e.desc)}</td><td class="num">${fmt(e.amount)}</td><td>${e.state}</td><td><button class="btn sec sm" onclick="advExpenseApprove('${e.id}')">اعتماد</button></td>`)}`],
   ["approvals","الاعتمادات",()=>`
-   <div class="bar"><button class="btn sec sm" onclick="advApproval()">طلب اعتماد</button></div>
+   <div class="bar"><button class="btn sec sm" onclick="advApproval()">+ جديد</button></div>
    ${advTable("approvals",["المرجع","العنوان","المبلغ","المعتمد","الحالة",""],a=>`<tr><td>${esc(a.ref)}</td><td>${esc(a.title)}</td><td class="num">${fmt(a.amount)}</td><td>${esc(a.approver)}</td><td>${esc(a.state)}</td><td><button class="btn sec sm" onclick="advApprove('${a.id}',true)">اعتماد</button> <button class="btn sec sm" onclick="advApprove('${a.id}',false)">رفض</button></td>`)}`]
  ]};
  return [...(G[mod]||[]),...advCommonGroups()];
@@ -6651,7 +6749,7 @@ function cutoffSchedule(c){const rows=[];let d=new Date(c.from+"T00:00:00Z"),end
    posted:(c.postedMonths||[]).includes(m)});});
  return rows;}
 function cutoffPanel(){ensureOdoo19();return `
- <div class="bar"><button class="btn sec sm" onclick="advCutoff()">+ توزيع مصروف على فترات</button></div>
+ <div class="bar"><button class="btn sec sm" onclick="advCutoff()">+ جديد</button></div>
  ${advTable("cutoffs",["الاسم","النوع","المبلغ","من","إلى","حساب المصروف","الموزع المرحّل","المتبقي",""],c=>{
    const sch=cutoffSchedule(c),done=sch.filter(r=>r.posted).reduce((t,r)=>t+r.amount,0);
    return `<tr><td>${esc(c.name)}</td><td>${esc(c.kind)}</td><td class="num">${fmt(c.amount)}</td><td>${c.from}</td><td>${c.to}</td><td>${esc(accName(c.expenseAccount))}</td><td class="num">${fmt(done)}</td><td class="num">${fmt(c.amount-done)}</td><td><button class="btn sec sm" onclick="cutoffDetail('${c.id}')">الجدول والترحيل</button></td>`;})}`;}
@@ -7005,7 +7103,7 @@ function posPrintReceipt(o){const w=window.open("","_blank");if(!w)return;const 
 function posOrdersView(){const sess=openPosSession();
  $("#posBody").innerHTML=`<div class="panel"><div class="bar"><h3 style="margin:0">${posOrderKind==="return"?"مرتجعات نقطة البيع":posOrderKind==="sale"?"مبيعات نقطة البيع":"طلبات نقطة البيع"}</h3><div class="sp"></div>
  ${bulkBar("posOrders")}<button class="btn sec sm" onclick="exportPosOrders()">تصدير Excel</button>
- <button class="btn sm" onclick="posTab='sell';render()">+ طلب بيع</button></div>
+ <button class="btn sm" onclick="posTab='sell';render()">+ جديد</button></div>
  ${tbl([chkHead("posOrders"),"الرقم","التاريخ","النوع","الجلسة","الإجمالي","نقدي","شبكة","المستخدم","الحالة"],
   S.posOrders.filter(o=>!posOrderKind||o.kind===posOrderKind).slice().reverse().map(o=>`<tr${rowOpen(`viewPosOrder('${o.id}')`)}><td>${delChk("posOrders",o.id)}</td><td>${esc(o.no)}</td><td>${o.date}</td>
   <td>${o.kind==="return"?'<span class="badge warn">مرتجع</span>':'<span class="badge ok">بيع</span>'}</td>
@@ -7059,7 +7157,7 @@ function posDoReturn(id){const o=S.posOrders.find(x=>x.id===id),sess=openPosSess
  S.journals.push(j);ret.journalId=j.id;S.posOrders.push(ret);
  save();closeModal();posPrintReceipt(ret);render();}
 function posSessionsView(){$("#posBody").innerHTML=`<div class="panel"><div class="bar"><h3 style="margin:0">جلسات نقطة البيع</h3><div class="sp"></div>
- ${bulkBar("posSessions")}<button class="btn sm" onclick="posOpenSession()">+ جلسة</button></div>
+ ${bulkBar("posSessions")}<button class="btn sm" onclick="posOpenSession()">+ جديد</button></div>
  ${tbl([chkHead("posSessions"),"الجلسة","التاريخ","المستخدم","افتتاح","صافي مبيعات","متوقع","معدود","فرق","الحالة"],
   S.posSessions.slice().reverse().map(s=>{const t=posSessionTotals(s);
   return `<tr${rowOpen(`viewPosSession('${s.id}')`)}><td>${delChk("posSessions",s.id)}</td><td>${esc(s.no)}</td><td>${s.date}</td><td>${esc(s.user||"")}</td>
@@ -7172,7 +7270,7 @@ function mfgOrders(){const wip=accountBalance(S,da("wip")||"a20").bal;
  <div class="card"><div class="t">إنتاج تحت التشغيل WIP</div><div class="v num">${fmt(wip)} <small>${cur()}</small></div></div>
  <div class="card"><div class="t">أوامر منتجة</div><div class="v num">${S.manufacturingOrders.filter(m=>m.state==="done").length}</div></div></div>
  <div class="panel"><div class="bar"><h3 style="margin:0">أوامر التصنيع</h3><div class="sp"></div>
- ${bulkBar("manufacturingOrders")}<button class="btn sm" onclick="editMO()">+ أمر تصنيع</button></div>
+ ${bulkBar("manufacturingOrders")}<button class="btn sm" onclick="editMO()">+ جديد</button></div>
  ${tbl([chkHead("manufacturingOrders"),"الرقم","المنتج","الكمية","المنتج فعليًا","مركز العمل","تكلفة الإنتاج","الحالة"],
   S.manufacturingOrders.slice().reverse().map(m=>{const c=manufacturingCost(m);
   return `<tr${rowOpen(`viewMO('${m.id}')`)}><td>${delChk("manufacturingOrders",m.id)}</td><td>${esc(m.no)}</td><td>${esc(itemOf(m.product).name)}</td>
@@ -7288,7 +7386,7 @@ function doProduceMO(id){const m=S.manufacturingOrders.find(x=>x.id===id);
   prod.cost=row&&row.qty>0.0001?row.unitCost:c.unit;}
  save();closeModal();render();alert("تم الإنتاج: "+produced+" وحدة بتكلفة إجمالية "+fmt(c.total)+" وتكلفة وحدة "+fmt(c.unit));}
 function mfgBoms(){$("#mfgBody").innerHTML=`<div class="panel"><div class="bar"><h3 style="margin:0">قوائم المواد BOM</h3><div class="sp"></div>
- ${bulkBar("boms")}<button class="btn sm" onclick="editBom()">+ قائمة مواد</button></div>
+ ${bulkBar("boms")}<button class="btn sm" onclick="editBom()">+ جديد</button></div>
  ${tbl([chkHead("boms"),"الاسم","المنتج النهائي","كمية الإنتاج","مكونات","تكلفة تقديرية"],
   S.boms.map(b=>{const cost=b.lines.reduce((t,l)=>t+l.qty*inventoryUnitCost(S,l.item,l.qty,S.invSettings.valuation),0);
   return `<tr${rowOpen(`viewBom('${b.id}')`)}><td>${delChk("boms",b.id)}</td><td>${esc(b.name)}</td><td>${esc(itemOf(b.product).name)}</td>
@@ -7318,7 +7416,7 @@ function saveBom(id){const name=$("#bom_name").value.trim();
  b.lines=bomLines.map(l=>({item:l.item,qty:+l.qty}));
  if(!id)S.boms.push(b);save();closeModal();render();}
 function mfgCenters(){$("#mfgBody").innerHTML=`<div class="panel"><div class="bar"><h3 style="margin:0">مراكز العمل</h3><div class="sp"></div>
- ${bulkBar("workCenters")}<button class="btn sm" onclick="editWorkCenter()">+ مركز عمل</button></div>
+ ${bulkBar("workCenters")}<button class="btn sm" onclick="editWorkCenter()">+ جديد</button></div>
  ${tbl([chkHead("workCenters"),"الكود","الاسم","تكلفة الساعة","طاقة يومية (ساعة)"],
   S.workCenters.map(w=>`<tr${rowOpen(`viewWorkCenter('${w.id}')`)}><td>${delChk("workCenters",w.id)}</td><td>${esc(w.code||"")}</td><td>${esc(w.name)}</td>
   <td class="num">${fmt(w.costPerHour)}</td><td class="num">${w.capacity||0}</td></tr>`))}</div>`;}
@@ -7454,7 +7552,7 @@ const GF_DEFS={
 };
 function gfPanel(coll,extra){ensureFunctional();const d=GF_DEFS[coll];
  const rows=(S[coll]||[]).filter(r=>!r.archived);
- return `${extra||""}<div class="bar"><button class="btn sm" onclick="gfEdit('${coll}')">+ ${d.t}</button>
+ return `${extra||""}<div class="bar"><button class="btn sm" onclick="gfEdit('${coll}')">+ جديد</button>
  <button class="btn sec sm" onclick="gfExport('${coll}')">تصدير Excel</button></div>
  ${tbl([...d.f.map(f=>f[1]),""],rows.map(r=>`<tr${rowOpen(`gfView('${coll}','${r.id}')`)}>${d.f.map(f=>`<td class="${typeof r[f[0]]==="number"?"num":""}">${gfEsc(gfVal(r,f))}</td>`).join("")}
  <td><button class="btn sec sm" onclick="gfEdit('${coll}','${r.id}')">تعديل</button></td></tr>`))}`;}
@@ -7602,32 +7700,8 @@ function gfNewCall(coll,r){
  if(ADV[coll])return ADV[coll];
  if(GF_DEFS[coll])return `gfEdit('${coll}')`;
  return "";}
-/* New-button label inside a record = the exact label outside in its list. */
-function gfNewLabel(coll,r){
- const M={items:"+ منتج",customers:"+ عميل",suppliers:"+ مورد",employees:"+ موظف",
-  employeeContracts:"+ عقد عمل",accounts:"+ حساب",analytic:"+ تحليلي",locations:"+ موقع",
-  warehouses:"+ إضافة",departments:"+ قسم",attendance:"+ تسجيل يدوي",
-  leaveRequests:"+ طلب إجازة",leaveTypes:"+ نوع إجازة",boms:"+ قائمة مواد",
-  workCenters:"+ مركز عمل",  manufacturingOrders:"+ أمر تصنيع",journals:"+ قيد جديد",posOrders:"+ طلب بيع",posSessions:"+ جلسة",
-  productCategories:"+ فئة",uoms:"+ وحدة قياس",payrollRuns:"إنشاء مسير الشهر"};
- if(M[coll])return M[coll];
- if(coll==="sales")return (r.kind==="عرض سعر"||r.kind==="أمر بيع")?"+ عرض سعر":"+ فاتورة جديدة";
- if(coll==="purch")return (r.kind==="طلب عرض سعر"||r.kind==="أمر شراء")?"+ طلب عرض سعر":"+ فاتورة جديدة";
- if(coll==="stockOps")return "+ "+(OP_TYPES[r.type]||"جديد");
- if(coll==="payments")return r.partyKind==="customer"?"+ دفعة عميل":"+ دفعة مورد";
- if(coll==="employeeLoans")return "+ "+(r.kind||"سلفة");
- if(coll==="purchaseAgreements")return "+ "+(r.agreementType||"اتفاقية عادية");
- const ADV={activities:"+ نشاط/ملاحظة",attachmentsMeta:"+ مرفق",
-  bankStatements:"استيراد كشف بنك",recurringEntries:"+ قيد متكرر",assets:"+ أصل ثابت",
-  budgets:"+ موازنة",currencies:"+ عملة",crmLeads:"+ فرصة بيع",
-  pricelistRules:"+ قاعدة أسعار",recurringInvoices:"+ فاتورة متكررة",
-  portalTokens:"رابط بوابة عميل",emailTemplates:"+ قالب رسالة",
-  reservations:"حجز مخزون",stockRoutes:"+ قاعدة مسار",qualityChecks:"فحص جودة",
-  landedCosts:"تكلفة إضافية",vendorQuotes:"+ عرض مورد",approvals:"طلب اعتماد",
-  expenseClaims:"مطالبة مصروف"};
- if(ADV[coll])return ADV[coll];
- if(GF_DEFS[coll])return "+ "+GF_DEFS[coll].t;
- return "";}
+/* New-button label inside a record: «+ جديد» on every screen. */
+function gfNewLabel(coll,r){return gfNewCall(coll,r)?"+ جديد":"";}
 /* The list scope a record belongs to, for its exact outside bulk options. */
 function gfListScope(coll,r){
  if(coll==="sales")return (r.kind==="عرض سعر"||r.kind==="أمر بيع")?"salesOrd":"salesInv";
@@ -7985,7 +8059,7 @@ function gfAgreementToVendor(id,vendorId){const a=S.purchaseAgreements.find(x=>x
  S.purch.push(d);save();closeModal();render();toast("تم إنشاء "+d.no+" للمورد البديل");}
 function gfTenderPanel(){ensureFunctional();
  const tenders=S.purchaseAgreements.filter(a=>a.agreementType==="دعوة مناقصة");
- return `<div class="bar"><button class="btn sec sm" onclick="gfNewTender()">+ دعوة مناقصة</button></div>
+ return `<div class="bar"><button class="btn sec sm" onclick="gfNewTender()">+ جديد</button></div>
  ${tbl(["الرقم","المورد الرئيسي","القيمة","الحالة",""],tenders.map(a=>`<tr${rowOpen(`viewAgreement('${a.id}')`)}>
  <td>${gfEsc(a.no)}</td><td>${gfEsc(partyName("purch",a.party))}</td><td class="num">${fmt(a.totalValue||a.lines.reduce((t,l)=>t+l.qty*l.price,0))}</td>
  <td>${gfEsc(a.state||"")}</td><td><button class="btn sec sm" onclick="gfAlternativeVendors('${a.id}')">مقارنة عروض الموردين</button></td></tr>`))}`;}
@@ -8177,7 +8251,7 @@ function gfContactsPanel(){ensureFunctional();
  for(const v of S.suppliers){const k=v.vat||v.phone||v.name;
   if(map.has(k))map.get(k).supplier=v;else map.set(k,{name:v.name,phone:v.phone||"",vat:v.vat||"",supplier:v});}
  const rows=[...map.values()];
- return `<div class="bar"><button class="btn sec sm" onclick="gfNewContact()">+ جهة اتصال موحدة</button></div>
+ return `<div class="bar"><button class="btn sec sm" onclick="gfNewContact()">+ جديد</button></div>
  ${tbl(["الجهة","الجوال","الرقم الضريبي","النوع",""],rows.map(r=>`<tr><td>${gfEsc(r.name)}</td>
  <td>${gfEsc(r.phone)}</td><td>${gfEsc(r.vat)}</td>
  <td>${r.customer&&r.supplier?'<span class="badge ok">عميل ومورد</span>':r.customer?"عميل":"مورد"}</td>
@@ -8282,7 +8356,7 @@ async function gfBankExcel(input){const file=input.files[0];if(!file)return;
 /* consignment + batch/wave transfers */
 function gfConsignmentPanel(){ensureFunctional();
  const locs=S.locations.filter(l=>l.consignment);
- return `<div class="bar"><button class="btn sec sm" onclick="gfNewConsignment()">+ موقع أمانة لدى عميل</button></div>
+ return `<div class="bar"><button class="btn sec sm" onclick="gfNewConsignment()">+ جديد</button></div>
  ${tbl(["الموقع","المستودع","الأصناف","القيمة"],locs.map(l=>{
   const items=S.items.map(i=>({i,q:stockOf(S,i.id,l.id)})).filter(x=>x.q);
   return `<tr><td>${gfEsc(l.name)}</td><td>${gfEsc(whName(l.warehouse))}</td>
@@ -8313,7 +8387,7 @@ function gfImpairAsset(id){const a=S.assets.find(x=>x.id===id);if(!a)return;
  save();render();toast("تم إنشاء قيد اضمحلال مسودة");}
 function gfCwipPanel(){ensureFunctional();
  const cwip=S.assets.filter(a=>a.cwip);
- return `<div class="bar"><button class="btn sec sm" onclick="gfNewCwip()">+ مشروع تحت التنفيذ CWIP</button></div>
+ return `<div class="bar"><button class="btn sec sm" onclick="gfNewCwip()">+ جديد</button></div>
  ${tbl(["المشروع","التكلفة المتراكمة","القيمة التخريدية","الحالة",""],cwip.map(a=>`<tr>
  <td>${gfEsc(a.name)}</td><td class="num">${fmt(a.cost)}</td><td class="num">${fmt(a.scrapValue||0)}</td>
  <td>${a.capitalized?"رُسمل كأصل":"تحت التنفيذ"}</td>
@@ -9085,6 +9159,169 @@ function enhanceRecordHead(){
 const _uxOpenModal=openModal;
 openModal=function(html,wide){_uxOpenModal(html,wide);
  try{enhanceRecordHead();}catch(e){}};
+
+
+/* ===== UX: breadcrumb (where am I) + calm status colours ===== */
+function _crumbCurrent(){
+ const on=document.querySelector(".module-bar .dd-menu button.on");
+ if(on)return on.textContent.replace(/✓/g,"").trim();
+ const single=document.querySelector(".module-bar > button.on");
+ if(single)return single.textContent.replace(/▾/g,"").trim();
+ const h=document.querySelector("#main .panel .bar > h3, #main .panel > h3");
+ return h?h.textContent.trim():"";}
+function enhanceScreenHead(){
+ const main=document.getElementById("main");if(!main)return;
+ colorizeBadges(main);
+ if(typeof view==="undefined"||view==="dash")return;
+ const h2=main.querySelector(":scope > h2");if(!h2)return;
+ let crumb=main.querySelector(":scope > .screen-crumb");
+ const cur=_crumbCurrent(),mod=MODULE_NAMES[view]||h2.textContent.trim();
+ if(!crumb){crumb=document.createElement("div");crumb.className="screen-crumb";
+  crumb.innerHTML=`<button type="button" onclick="go('dash')">الرئيسية</button><span class="sep">/</span>`+
+   `<button type="button" onclick="go('${view}')">${esc(mod)}</button>`+
+   (cur&&cur!==mod?`<span class="sep">/</span><span class="cur">${esc(cur)}</span>`:"");
+  h2.after(crumb);}
+ else{const c=crumb.querySelector(".cur");
+  if(c&&cur&&c.textContent!==cur)c.textContent=cur;}}
+function colorizeBadges(root){
+ (root||document).querySelectorAll(".badge").forEach(b=>{
+  const t=b.textContent.trim();
+  b.classList.remove("ok","warn","bad","info");
+  if(/مدفوعة بالكامل|مفوترة|مرحّل|مكتمل|مكتملة|معتمد|معتمدة|نشط|متوازن|مستلم|مسلّم|تم/.test(t))b.classList.add("ok");
+  else if(/متأخر|ملغ|مرفوض|منتهي|غير متوازن|موقوف|محظور/.test(t))b.classList.add("bad");
+  else if(/مؤكد|مرسل|قيد|جزئي|معلّق|معلق|بانتظار/.test(t))b.classList.add("info");
+  else if(/مسودة|غير مدفوعة|مستحق|منخفض|تنبيه/.test(t))b.classList.add("warn");});}
+const _uxRender=render;
+render=function(){_uxRender();try{enhanceScreenHead();}catch(e){}};
+let _crumbTimer=null;
+new MutationObserver(()=>{clearTimeout(_crumbTimer);
+ _crumbTimer=setTimeout(()=>{try{enhanceScreenHead();colorizeBadges(document.getElementById("box"));}catch(e){}},80);})
+ .observe(document.getElementById("main"),{childList:true,subtree:true});
+
+
+/* ===== declutter sweep: essentials visible, extras in ⋯ / متقدم =====
+   Nothing is deleted: secondary list actions move into a ⋯ menu,
+   extra filters collapse under «فلاتر», extra dashboard cards/panels
+   and optional empty form fields collapse under «متقدم», chatter too. */
+function _moreMenu(nodes){
+ const dd=document.createElement("span");dd.className="dd declutter-menu";
+ dd.innerHTML=`<button type="button" class="btn sec sm" aria-haspopup="true" aria-label="المزيد" onclick="toggleDD(this)">⋯</button><span class="dd-menu"></span>`;
+ const menu=dd.querySelector(".dd-menu");
+ nodes.forEach(n=>{
+  if(n.classList&&n.classList.contains("dd")){ /* flatten Excel ▾ etc. */
+   [...n.querySelectorAll(".dd-menu > button")].forEach(b=>menu.appendChild(b));n.remove();}
+  else menu.appendChild(n);});
+ return dd;}
+const _SECONDARY=/تصدير|استيراد|قالب|طباعة|حذف المحدد|حذف كل|نسخ|أرشفة|استعادة|إرسال بالبريد|Excel|WPS|مزامنة|إعادة حساب|تسوية/;
+function declutterBars(root){
+ root.querySelectorAll(".panel > .bar:not([data-declutter])").forEach(bar=>{
+  bar.dataset.declutter="1";
+  const kids=[...bar.children].filter(el=>el.matches("button,.dd")&&
+   _SECONDARY.test((el.textContent||"").trim())&&!/^\+/.test((el.textContent||"").trim()));
+  if(!kids.length)return;
+  const menu=_moreMenu(kids);
+  const newBtn=[...bar.children].find(el=>/^\+\s*جديد/.test((el.textContent||"").trim()));
+  if(newBtn)bar.insertBefore(menu,newBtn);else{
+   const sp=bar.querySelector(":scope > .sp");if(sp)sp.after(menu);else bar.appendChild(menu);}});}
+function declutterTools(root){
+ root.querySelectorAll(".list-tools:not([data-declutter])").forEach(bar=>{
+  const extras=[...bar.children].filter(el=>!el.matches('input[type=search]')&&
+   !el.classList.contains("lt-count"));
+  if(extras.length<2)return;
+  bar.dataset.declutter="1";
+  const det=document.createElement("details");det.className="lt-more";
+  det.innerHTML=`<summary>⋯ فلاتر</summary><div class="lt-more-body"></div>`;
+  const body=det.querySelector(".lt-more-body");
+  extras.forEach(el=>body.appendChild(el));
+  const count=bar.querySelector(".lt-count");
+  if(count)bar.insertBefore(det,count);else bar.appendChild(det);});}
+function declutterCards(root){
+ /* keep first card row (max 4) visible; rest under متقدم */
+ const groups=[...root.querySelectorAll(".cards, .dash-grid")].filter(g=>!g.closest("details.more-box"));
+ let seen=0;const extra=[];
+ groups.forEach(g=>{[...g.children].forEach(c=>{seen++;if(seen>4)extra.push(c);});});
+ /* home sections beyond the first grid: headings + grids collapse too */
+ const secs=[...root.querySelectorAll(":scope > .dash-sec")].filter(h=>!h.closest("details.more-box"));
+ if(extra.length||secs.length>1){
+  const det=document.createElement("details");det.className="more-box";
+  det.innerHTML=`<summary>⋯ متقدم</summary><div class="more-body" style="display:block"></div>`;
+  const body=det.querySelector(".more-body");
+  const firstGrid=groups[0]||root.querySelector(":scope > .dash-grid, :scope > .cards");
+  if(firstGrid)firstGrid.after(det);else root.appendChild(det);
+  secs.slice(1).forEach(h=>{let n=h;const move=[h];
+   while(n.nextElementSibling&&!n.nextElementSibling.classList.contains("dash-sec")
+    &&n.nextElementSibling!==det){n=n.nextElementSibling;move.push(n);}
+   move.forEach(el=>body.appendChild(el));});
+  const rest=extra.filter(c=>c.isConnected);
+  if(rest.length){const g=document.createElement("div");g.className="dash-grid";
+   rest.forEach(c=>g.appendChild(c));body.appendChild(g);}
+  groups.forEach(g=>{if(!g.children.length)g.remove();});}
+ /* dashboard panels (alert tables etc.) collapse when not a list screen */
+ root.querySelectorAll(".panel:not([data-declutter])").forEach(panel=>{
+  if(panel.closest("details.more-box")||panel.querySelector(".bar button, table input, table select"))return;
+  panel.dataset.declutter="1";
+  const det=document.createElement("details");det.className="more-box";
+  const h=panel.querySelector("h3");
+  det.innerHTML=`<summary>⋯ ${h?esc(h.textContent.trim()):"متقدم"}</summary>`;
+  panel.before(det);det.appendChild(panel);});}
+const _ESSENTIAL=/^(اسم|الاسم|كود|الكود|العميل|المورد|الموظف|المنتج|الصنف|التاريخ|تاريخ|المبلغ|الكمية|السعر|سعر|التكلفة|الحالة|النوع|الوحدة|الفئة|القسم|المستودع|الموقع|الجوال|الهاتف|الراتب|الأجر|كلمة المرور|اسم المستخدم|العنوان|المرجع|رقم|الدفتر|الحساب|طريقة|البيان|الوصف|السبب|من|إلى|الشهر|السنة|العملة|الضريبة|الخصم|الإجمالي|المستودع المصدر|المستودع الهدف)/;
+function _fieldEssential(f){
+ const label=(f.querySelector("label")?.textContent||"").replace(/\*/g,"").trim();
+ if(/طريقة تسعير|طريقة تقييم|Upsell|معامل التحويل|حساب الإيراد|حساب المصروف|حساب تقييم|حساب انحراف/.test(label))return false;
+ if(_ESSENTIAL.test(label))return true;
+ const inp=f.querySelector("input,select,textarea");
+ if(!inp)return true;
+ if(inp.type==="checkbox"||inp.type==="radio")return inp.checked;
+ const v=(inp.value||"").trim();
+ if(inp.tagName==="SELECT")return inp.selectedIndex>0;
+ return v!==""&&v!=="0"&&v!=="0.00";}
+function declutterForm(box){
+ if(!box||box.dataset.declutterForm)return;
+ const fields=[...box.querySelectorAll(".f")].filter(f=>!f.closest("table,.more-box"));
+ if(fields.length<=6)return;
+ const extra=fields.filter(f=>!_fieldEssential(f));
+ if(extra.length<2)return;
+ box.dataset.declutterForm="1";
+ const det=document.createElement("details");det.className="more-box";
+ det.innerHTML=`<summary>⋯ متقدم</summary><div class="more-body"></div>`;
+ const body=det.querySelector(".more-body");
+ extra.forEach(f=>body.appendChild(f));
+ const foot=box.querySelector(".foot");
+ if(foot)box.insertBefore(det,foot);else box.appendChild(det);}
+function declutterRecord(box){
+ if(!box)return;
+ /* secondary record-head actions into ⋯; keep back/new/primary/gear */
+ const acts=box.querySelector(".record-head .acts");
+ if(acts&&!acts.dataset.declutter){
+  acts.dataset.declutter="1";
+  const kids=[...acts.children].filter(el=>{
+   const t=(el.textContent||"").trim();
+   if(el.classList.contains("dd"))return false; /* gear stays */
+   if(/رجوع|^\+\s*جديد/.test(t))return false;
+   const b=el.matches("button")?el:el.querySelector("button");
+   if(b&&b.classList.contains("btn")&&!b.classList.contains("sec")
+    &&!b.classList.contains("danger"))return false; /* primary stays */
+   return true;});
+  if(kids.length>1)acts.appendChild(_moreMenu(kids));}
+ /* chatter / history collapse */
+ box.querySelectorAll("#gfChatter:not([data-declutter])").forEach(ch=>{
+  ch.dataset.declutter="1";
+  const det=document.createElement("details");det.className="more-box";
+  det.innerHTML=`<summary>⋯ متقدم</summary>`;
+  ch.before(det);det.appendChild(ch);});
+ declutterForm(box);}
+function declutterAll(){
+ const main=document.getElementById("main");
+ if(main){declutterBars(main);declutterTools(main);
+  if(typeof view!=="undefined"&&["dash","acc","inv","sales","purch","hr"].includes(view)
+   &&!main.querySelector(".panel > .bar button"))
+   declutterCards(main);
+  else if(typeof view!=="undefined"&&view==="dash")declutterCards(main);}
+ declutterRecord(document.getElementById("box"));}
+let _declTimer=null;
+new MutationObserver(()=>{clearTimeout(_declTimer);
+ _declTimer=setTimeout(()=>{try{declutterAll();}catch(e){}},90);})
+ .observe(document.body,{childList:true,subtree:true});
 
 setLoading(true);checkAuth().then(async ok=>{if(ok){await load();applyHash();render();}}).finally(()=>setLoading(false));
 </script>
