@@ -844,34 +844,58 @@ def guard_save(user_rec, old, new):
         return "لا يمكن حذف سجل التدقيق"
     # Legitimate side effects only from posting in the owning workflow:
     # sales/purchases posting creates journals, payments and stock ops;
-    # HR payroll posting creates journals. Accounting posting alone must
-    # NOT create stock operations (accountant cannot receive in warehouse).
+    # HR payroll posting creates journals. Customer invoices and vendor
+    # bills live in the sales/purch collections but are Accounting
+    # documents (Accounting -> invoices/bills menus), so an accountant
+    # with acc create/edit/post works on invoice-kind records there --
+    # never on quotes/orders/RFQs -- and posting one legitimately
+    # creates its journal/payment/stock op and refreshes item cost.
     def _coll_changed(coll):
         o = {r.get("id"): r for r in (old.get(coll) or []) if isinstance(r, dict)}
         n = {r.get("id"): r for r in (new.get(coll) or []) if isinstance(r, dict)}
         return o != n
+    INVOICE_KINDS = ("فاتورة", "إشعار دائن")
+    def _is_invoice(r):
+        return isinstance(r, dict) and r.get("kind") in INVOICE_KINDS
+    # invoice documents this save posts (draft -> posted): their linked
+    # journals/ops may be replaced in the same save (repost cleanup)
+    posting_doc_ids = set()
+    for coll in ("sales", "purch"):
+        o = {r.get("id"): r for r in (old.get(coll) or []) if isinstance(r, dict)}
+        for r in (new.get(coll) or []):
+            if _is_invoice(r) and _is_posted(r) and \
+                    not _is_posted(o.get(r.get("id"), {})):
+                posting_doc_ids.add(r.get("id"))
     side_allowed = set()
+    side_create = set()
     if (can("sales", "post") and _coll_changed("sales")) or \
-       (can("purch", "post") and _coll_changed("purch")):
-        side_allowed |= {"journals", "payments", "stockOps", "movements"}
+       (can("purch", "post") and _coll_changed("purch")) or \
+       (can("acc", "post") and posting_doc_ids):
+        side_allowed |= {"journals", "payments", "stockOps", "movements",
+                         "items"}
+        side_create |= {"journals", "payments", "stockOps", "movements"}
     if can("hr", "post") and (_coll_changed("payrollRuns") or
                               _coll_changed("employeeLoans") or
                               _coll_changed("expenseClaims")):
         side_allowed |= {"journals", "payments"}
+        side_create |= {"journals", "payments"}
     if can("pos", "post") and _coll_changed("posOrders"):
         side_allowed |= {"journals", "payments", "stockOps", "movements"}
+        side_create |= {"journals", "payments", "stockOps", "movements"}
     if can("mfg", "post") and _coll_changed("manufacturingOrders"):
         side_allowed |= {"journals", "payments", "stockOps", "movements", "items"}
+        side_create |= {"journals", "payments", "stockOps", "movements", "items"}
     # bank-statement reconciliation moves suspense -> bank (clearing journal)
     if (can("acc", "post") or can("acc", "edit")) and _coll_changed("bankStatements"):
         side_allowed |= {"journals", "payments"}
+        side_create |= {"journals", "payments"}
     # products are also managed from Sales/Purchases; categories from Accounting settings
     # partners are also managed from Accounting (Customers/Vendors menus);
     # activities/attachments/approvals/landed costs from each app's daily menu
     MULTI_MODULE = {"items": ["inv", "sales", "purch"],
                     "productCategories": ["inv", "acc"],
                     "customers": ["sales", "acc"],
-                    "suppliers": ["purch"],
+                    "suppliers": ["purch", "acc"],
                     "activities": ["acc", "inv", "sales", "purch", "hr"],
                     "attachmentsMeta": ["acc", "inv", "sales", "purch", "hr"],
                     "approvals": ["purch", "hr"],
@@ -892,21 +916,42 @@ def guard_save(user_rec, old, new):
         changed = [r for i, r in new_by.items()
                    if i in old_by and r != old_by[i]]
         side = coll in side_allowed
-        if added and not (can_any("create") or side):
+        # Accounting documents inside sales/purch: invoice-kind records
+        # follow acc permissions; orders/quotes keep their own module.
+        acc_doc = coll in ("sales", "purch")
+        def _derived_only(r):
+            # state/progress refresh the client recomputes on every
+            # render (refreshAllOrderStates) + posting link fields
+            o = old_by.get(r.get("id"), {})
+            keys = set(o) | set(r)
+            return all(o.get(k) == r.get(k) for k in keys
+                       if k not in ("state", "posted", "postedAt",
+                                    "progress", "journalId", "stockOpId",
+                                    "returnOpId", "reversedBy",
+                                    "reversalOf", "clearing",
+                                    "clearedDate", "clearedRef"))
+        if added and not (can_any("create") or coll in side_create or
+                          (acc_doc and can("acc", "create") and
+                           all(_is_invoice(r) for r in added))):
             return f"لا تملك صلاحية إنشاء في وحدة {module}"
         if removed and not can_any("delete"):
-            return f"لا تملك صلاحية حذف في وحدة {module}"
+            # posting replaces this document's own linked journals/ops
+            linked = coll in ("journals", "payments", "stockOps",
+                              "movements") and posting_doc_ids and all(
+                r.get("docId") in posting_doc_ids or
+                r.get("sourceDocId") in posting_doc_ids
+                for r in removed)
+            if not linked:
+                return f"لا تملك صلاحية حذف في وحدة {module}"
         if changed and not (can_any("edit") or side):
-            # post-only users may flip state/posted flags, nothing else
-            def _state_only(r):
-                o = old_by.get(r.get("id"), {})
-                keys = set(o) | set(r)
-                return all(o.get(k) == r.get(k) for k in keys
-                           if k not in ("state", "posted", "postedAt",
-                                        "reversedBy", "reversalOf",
-                                        "clearing", "clearedDate",
-                                        "clearedRef"))
-            if not (can_any("post") and all(_state_only(r) for r in changed)):
+            def _changed_ok(r):
+                if acc_doc and _is_invoice(r) and can("acc", "edit"):
+                    return True
+                if _derived_only(r) and (can_any("post") or
+                                         can_any("view")):
+                    return True
+                return False
+            if not all(_changed_ok(r) for r in changed):
                 return f"لا تملك صلاحية تعديل في وحدة {module}"
         if coll == "journals":
             for r in added + changed:
@@ -917,7 +962,9 @@ def guard_save(user_rec, old, new):
                         return "قيد مرحّل غير متوازن: " + str(r.get("ref") or "")
         for r in added + changed:
             was = _is_posted(old_by.get(r.get("id"), {}))
-            if _is_posted(r) and not was and not (can_any("post") or side):
+            if _is_posted(r) and not was and not (
+                    can_any("post") or side or
+                    (acc_doc and _is_invoice(r) and can("acc", "post"))):
                 return f"لا تملك صلاحية ترحيل/اعتماد في وحدة {module}"
     return None
 
@@ -969,8 +1016,10 @@ VIEW_MULTI = {"items": ["inv", "sales", "purch", "pos", "mfg"],
               "uoms": ["inv", "sales", "purch"],
               "warehouses": ["inv", "sales", "purch", "pos", "mfg"],
               "locations": ["inv", "sales", "purch", "pos", "mfg"],
-              "customers": ["sales", "pos"],
-              "suppliers": ["purch"],
+              "customers": ["sales", "pos", "acc"],
+              "suppliers": ["purch", "acc"],
+              "sales": ["sales", "acc"],
+              "purch": ["purch", "acc"],
               "activities": ["acc", "inv", "sales", "purch", "hr", "pos", "mfg"],
               "attachmentsMeta": ["acc", "inv", "sales", "purch", "hr", "pos", "mfg"],
               "savedFilters": ["acc", "inv", "sales", "purch", "hr", "pos", "mfg"],
