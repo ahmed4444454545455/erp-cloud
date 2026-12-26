@@ -4,7 +4,9 @@ Env vars: PORT, ADMIN_USER, ADMIN_PASSWORD, SECRET_KEY, DATA_DIR, DATABASE_URL
 If DATABASE_URL is set, state+auth persist in PostgreSQL (Neon/Supabase);
 otherwise JSON files under DATA_DIR (local fallback).
 """
-import base64, copy, hashlib, hmac, json, os, re, secrets, time
+import base64, copy, datetime, hashlib, hmac, json, os, re, secrets, threading, time
+DATA_LOCK = threading.RLock()
+from xml.sax.saxutils import escape as xml_escape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -15,11 +17,13 @@ DATA_FILE = DATA_DIR / "data.json"
 AUTH_FILE = DATA_DIR / "auth.json"
 USERS_FILE = DATA_DIR / "users.json"
 COMPANIES_FILE = DATA_DIR / "companies.json"
+REVOKED_FILE = DATA_DIR / "revoked_tokens.json"
 DEFAULT_COMPANY_ID = "default"
 SECRET = (os.environ.get("SECRET_KEY") or secrets.token_hex(32)).encode()
 ADMIN_USER = os.environ.get("ADMIN_USER", "admin")
 DEFAULT_PASSWORD = os.environ.get("ADMIN_PASSWORD", "")
 DATABASE_URL = os.environ.get("DATABASE_URL", "").strip()
+BASE_DOMAIN = os.environ.get("BASE_DOMAIN", "").strip().lower().strip(".")
 DB_MODE = "postgres" if DATABASE_URL else "json"
 
 
@@ -128,12 +132,27 @@ def company_admin(cid):
             return u
     return None
 
+def subscription_status(c):
+    """(expired, days_left_or_None) from subscriptionEnd; no end = open."""
+    end = str((c or {}).get("subscriptionEnd") or "").strip()
+    if not end:
+        return False, None
+    try:
+        end_d = datetime.date.fromisoformat(end)
+    except Exception:
+        return False, None
+    days = (end_d - datetime.date.today()).days
+    return days < 0, days
+
 def public_company(c, include_admin=False):
     out = {"id": c["id"], "code": c.get("code", ""), "name": c.get("name", ""),
            "active": c.get("active", True), "seedMode": c.get("seedMode", "demo"),
            "subscriptionNote": c.get("subscriptionNote", ""),
            "subscriptionStart": c.get("subscriptionStart", ""),
            "subscriptionEnd": c.get("subscriptionEnd", "")}
+    expired, days_left = subscription_status(c)
+    out["subscriptionExpired"] = expired
+    out["subscriptionDaysLeft"] = days_left
     if include_admin:
         adm = company_admin(c["id"])
         out["adminUsername"] = adm["username"] if adm else ""
@@ -148,6 +167,44 @@ def valid_date(v):
         return True
     except Exception:
         return False
+
+
+RESERVED_SUBDOMAINS = {"www", "app", "api", "admin", "mail"}
+
+def subdomain_of(host):
+    """Tenant subdomain from Host, or None for base/onrender/local hosts.
+
+    BASE_DOMAIN (e.g. erp.example.com) pins the base: ahmed.erp.example.com
+    -> "ahmed"; the base itself and www -> None. Without it, any host with
+    3+ labels uses its first label, except *.onrender.com / localhost / IPs
+    which keep the current username+password login."""
+    host = str(host or "").split(",")[0].strip().lower()
+    host = host.split(":")[0].strip(".")
+    if not host or host == "localhost" or re.fullmatch(r"[0-9.]+", host):
+        return None
+    if host == "onrender.com" or host.endswith(".onrender.com"):
+        return None
+    if BASE_DOMAIN:
+        if host in (BASE_DOMAIN, "www." + BASE_DOMAIN):
+            return None
+        if host.endswith("." + BASE_DOMAIN):
+            sub = host[:-(len(BASE_DOMAIN) + 1)].split(".")[-1]
+            return None if sub in RESERVED_SUBDOMAINS else sub
+        return None
+    labels = host.split(".")
+    if len(labels) < 3 or labels[0] in RESERVED_SUBDOMAINS:
+        return None
+    return labels[0]
+
+def host_company(host):
+    """(company_or_None, subdomain_or_None) for a Host header value."""
+    sub = subdomain_of(host)
+    if not sub:
+        return None, None
+    comp = company_by_code(sub)
+    if comp and comp.get("active", True):
+        return comp, sub
+    return None, sub
 
 # ---------- users / roles / permissions ----------
 MODULES = ["dash", "acc", "inv", "sales", "purch", "pos", "mfg", "hr", "rep", "set"]
@@ -297,20 +354,26 @@ def authenticate(user, pw, company_code=""):
                     "role": "admin", "active": True, "super": True,
                     "companyId": cid}
         return None
+    # Login is username + password only (no company code on the login
+    # screen); the company is chosen inside Settings after login. If the
+    # same username exists in several companies, the password decides.
     candidates = [u for u in load_users() if u.get("username") == user]
     if company:
         candidates = [u for u in candidates
                       if u.get("companyId") == company["id"]]
-    if len(candidates) != 1:
-        return None  # unknown, or same username in several companies: need code
-    u = candidates[0]
-    if not u.get("active", True):
-        return None
-    comp = company_by_id(u.get("companyId", DEFAULT_COMPANY_ID))
-    if not comp or not comp.get("active", True):
-        return None
-    if hmac.compare_digest(hash_pw(pw, u["salt"]), u["hash"]):
-        return u
+    matches = []
+    for u in candidates:
+        if not u.get("active", True):
+            continue
+        comp = company_by_id(u.get("companyId", DEFAULT_COMPANY_ID))
+        if not comp or not comp.get("active", True):
+            continue
+        if subscription_status(comp)[0]:
+            continue  # subscription expired: auto-suspended
+        if hmac.compare_digest(hash_pw(pw, u["salt"]), u["hash"]):
+            matches.append(u)
+    if len(matches) == 1:
+        return matches[0]
     return None
 
 
@@ -322,9 +385,11 @@ def set_password(pw, username=None, company_id=None):
             if u["username"] == username and \
                     (company_id is None or u.get("companyId") == company_id):
                 u["salt"], u["hash"] = salt, hash_pw(pw, salt)
+                u["pwChangedAt"] = int(time.time()*1000)
         save_users(users)
         return
-    auth = {"salt": salt, "hash": hash_pw(pw, salt)}
+    auth = {"salt": salt, "hash": hash_pw(pw, salt),
+            "changedAt": int(time.time()*1000)}
     if DB_MODE == "postgres":
         _db_put("auth", auth)
         return
@@ -365,7 +430,8 @@ def save_state(obj, raw, company_id=DEFAULT_COMPANY_ID):
             _state_file(company_id, backup=True).write_bytes(f.read_bytes())
         except Exception:
             pass
-    tmp = DATA_DIR / ("data-" + company_id + ".tmp")
+    import uuid as _uuid
+    tmp = DATA_DIR / ("data-" + company_id + "-" + _uuid.uuid4().hex + ".tmp")
     tmp.write_bytes(raw)
     os.replace(tmp, f)
 
@@ -386,9 +452,13 @@ def delete_company_state(company_id):
 
 
 def make_token(username=ADMIN_USER, company_id=DEFAULT_COMPANY_ID):
-    exp = str(int(time.time()) + 7 * 24 * 3600)
+    now = int(time.time())
+    exp = str(now + 7 * 24 * 3600)
     user_b64 = base64.urlsafe_b64encode(username.encode()).decode().rstrip("=")
-    payload = f"{exp}|{user_b64}|{company_id}"
+    # jti makes every issued token unique, so revoking one session can
+    # never accidentally revoke a fresh login in the same millisecond.
+    payload = (f"{exp}|{user_b64}|{company_id}|{int(time.time()*1000)}"
+               f"|{secrets.token_hex(8)}")
     sig = hmac.new(SECRET, payload.encode(), hashlib.sha256).hexdigest()
     return f"{payload}.{sig}"
 
@@ -403,22 +473,87 @@ def token_user(tok):
         if not hmac.compare_digest(sig, good):
             return None
         if "|" in payload:
-            exp, user_b64, company_id = payload.split("|", 2)
+            bits = payload.split("|")
+            exp, user_b64, company_id = bits[0], bits[1], bits[2]
+            iat = int(bits[3]) if len(bits) > 3 else 0
             if int(exp) <= time.time():
                 return None
             username = base64.urlsafe_b64decode(
                 user_b64 + "=" * (-len(user_b64) % 4)).decode()
-            return username, company_id or DEFAULT_COMPANY_ID
+            return username, company_id or DEFAULT_COMPANY_ID, iat
         bits = payload.split(".", 1)
         if int(bits[0]) <= time.time():
             return None
-        return (bits[1] if len(bits) > 1 else ADMIN_USER), DEFAULT_COMPANY_ID
+        return (bits[1] if len(bits) > 1 else ADMIN_USER), DEFAULT_COMPANY_ID, 0
     except Exception:
         return None
 
 
 def valid_token(tok):
     return token_user(tok) is not None
+
+
+# ---------- server-side token revocation (logout really logs out) ----------
+# Tokens are stateless HMAC, so clearing the cookie alone left a copied
+# token valid for 7 days. Revoked token hashes (never the token itself)
+# are persisted until the token's own expiry, in the same store as the
+# rest of the data (Postgres row or JSON file).
+def load_revoked():
+    """{sha256(token): exp_epoch}; None if the store cannot be read."""
+    if DB_MODE == "postgres":
+        try:
+            data = _db_get("revoked_tokens")
+        except Exception:
+            return None
+        return data if isinstance(data, dict) else {}
+    if not REVOKED_FILE.exists():
+        return {}
+    try:
+        data = json.loads(REVOKED_FILE.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return None
+
+def _save_revoked(revoked):
+    if DB_MODE == "postgres":
+        _db_put("revoked_tokens", revoked)
+        return
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    tmp = DATA_DIR / ("revoked-" + secrets.token_hex(6) + ".tmp")
+    tmp.write_text(json.dumps(revoked), encoding="utf-8")
+    os.replace(tmp, REVOKED_FILE)
+
+def _token_hash(tok):
+    return hashlib.sha256(str(tok).encode()).hexdigest()
+
+def revoke_token(tok):
+    """Revoke one session token. True if stored (or already invalid)."""
+    if not tok or token_user(tok) is None:
+        return True  # nothing valid to revoke
+    try:
+        exp = int(str(tok).rsplit(".", 1)[0].split("|")[0].split(".")[0])
+    except Exception:
+        exp = int(time.time()) + 7 * 24 * 3600
+    with DATA_LOCK:
+        revoked = load_revoked()
+        if revoked is None:
+            return False
+        now = int(time.time())
+        revoked = {h: e for h, e in revoked.items()
+                   if isinstance(e, (int, float)) and e > now}
+        revoked[_token_hash(tok)] = exp
+        try:
+            _save_revoked(revoked)
+        except Exception:
+            return False
+    return True
+
+def token_revoked(tok):
+    revoked = load_revoked()
+    if revoked is None:
+        return True  # fail closed: revocation store unreadable
+    exp = revoked.get(_token_hash(tok))
+    return bool(exp and exp > time.time())
 
 
 # ---------- server-side permission guard on state save ----------
@@ -458,6 +593,220 @@ SETTINGS_KEYS = ["company", "generalSettings", "journalSettings",
                  "invSettings", "hrSettings", "lockDate", "moduleSettings"]
 # side-effect collections created by posting in another module
 SIDE_EFFECT = {"journals", "payments", "stockOps", "movements"}
+# Every top-level state key the client may legitimately send. Anything
+# else is rejected on save/restore instead of being stored blindly
+# (a non-admin could otherwise stash arbitrary keys, and a restore
+# could smuggle foreign structure into the tenant state).
+EXTRA_STATE_KEYS = {"auditLog", "_rev", "inventoryDiff", "lastBackupAt"}
+KNOWN_STATE_KEYS = set(COLLECTION_MODULE) | set(SETTINGS_KEYS) | EXTRA_STATE_KEYS
+_DICT_KEYS = {"company", "generalSettings", "journalSettings",
+              "invSettings", "hrSettings", "moduleSettings"}
+
+def _is_num(v):
+    return isinstance(v, (int, float)) and not isinstance(v, bool) \
+        and v == v and abs(v) != float("inf")
+
+def _valid_ymd(v):
+    if not isinstance(v, str):
+        return False
+    try:
+        datetime.date.fromisoformat(v)
+        return len(v) == 10
+    except Exception:
+        return False
+
+def validate_state_structure(state, old=None, strict=False):
+    """Arabic error string if the state shape is not trustworthy.
+
+    Unknown top-level keys are rejected; on a normal save a key that
+    already exists unchanged in the stored state is grandfathered so a
+    legacy tenant is not bricked, but adding/changing one is refused.
+    strict=True (restore) rejects unknown keys outright and requires
+    the core collections to be present."""
+    if not isinstance(state, dict):
+        return "بيانات غير صالحة"
+    for key in state:
+        if key not in KNOWN_STATE_KEYS:
+            if strict or not (isinstance(old, dict) and key in old
+                              and old[key] == state[key]):
+                return "مفتاح بيانات غير معروف: " + str(key)[:60]
+    if not isinstance(state.get("accounts"), list) or \
+            (strict and not state["accounts"]):
+        return "بيانات غير صالحة: دليل الحسابات مفقود"
+    if strict:
+        for coll in ("journals", "sales", "purch", "customers",
+                     "suppliers", "items"):
+            if not isinstance(state.get(coll), list):
+                return "نسخة غير مكتملة: " + coll + " مفقودة"
+        if not isinstance(state.get("company"), dict) or \
+                not str(state["company"].get("name") or "").strip():
+            return "نسخة غير صالحة: بيانات المنشأة مفقودة"
+    for coll in COLLECTION_MODULE:
+        lst = state.get(coll)
+        if lst is None:
+            continue
+        if not isinstance(lst, list):
+            return "سجلات غير صالحة في " + coll
+        ids = []
+        for rec in lst:
+            if not isinstance(rec, dict) or rec.get("id") in (None, "") \
+                    or not isinstance(rec.get("id"), (str, int)) \
+                    or isinstance(rec.get("id"), bool):
+                return "سجلات غير صالحة في " + coll
+            ids.append(str(rec["id"]))
+        if len(ids) != len(set(ids)):
+            return "معرفات مكررة في " + coll
+    for key in _DICT_KEYS:
+        if state.get(key) is not None and not isinstance(state[key], dict):
+            return "إعدادات غير صالحة في " + key
+    lock = state.get("lockDate")
+    if lock not in (None, "") and not _valid_ymd(lock):
+        return "تاريخ قفل الفترة غير صالح"
+    if state.get("auditLog") is not None and (
+            not isinstance(state["auditLog"], list) or any(
+                not isinstance(r, dict) for r in state["auditLog"])):
+        return "سجل التدقيق غير صالح"
+    if state.get("inventoryDiff") is not None and \
+            not _is_num(state["inventoryDiff"]):
+        return "بيانات غير صالحة في inventoryDiff"
+    if state.get("lastBackupAt") is not None and \
+            not isinstance(state["lastBackupAt"], str):
+        return "بيانات غير صالحة في lastBackupAt"
+    if state.get("_rev") is not None and not _is_num(state["_rev"]):
+        return "بيانات غير صالحة في _rev"
+    if not strict:
+        return None
+    # Restore-only deep checks (a normal save must not brick a legacy
+    # tenant over one old record): lines numeric, posted journals
+    # balanced, amounts numeric.
+    for coll in ("journals", "sales", "purch", "stockOps", "posOrders",
+                 "manufacturingOrders", "payrollRuns"):
+        for rec in state.get(coll) or []:
+            lines = rec.get("lines")
+            if lines is None:
+                continue
+            if not isinstance(lines, list) or any(
+                    not isinstance(l, dict) for l in lines):
+                return "بنود غير صالحة في " + coll
+            for l in lines:
+                for f in ("debit", "credit", "qty", "price", "discount",
+                          "tax", "cost", "amount", "net"):
+                    if l.get(f) is not None and not _is_num(l[f]):
+                        return "قيمة رقمية غير صالحة في " + coll
+    for j in state.get("journals") or []:
+        if j.get("state") == "posted" or j.get("posted"):
+            dr = sum(float(l.get("debit") or 0) for l in j.get("lines") or [])
+            cr = sum(float(l.get("credit") or 0) for l in j.get("lines") or [])
+            if abs(dr - cr) > 0.01:
+                return "قيد مرحّل غير متوازن: " + str(j.get("ref") or "")
+    for coll in ("sales", "purch"):
+        for rec in state.get(coll) or []:
+            for f in ("discount", "vat"):
+                if rec.get(f) is not None and not _is_num(rec[f]):
+                    return "قيمة رقمية غير صالحة في " + coll
+    for rec in state.get("payments") or []:
+        if rec.get("amount") is not None and not _is_num(rec["amount"]):
+            return "مبلغ دفعة غير صالح"
+    return None
+
+# ---------- period lock (lockDate), enforced on the server ----------
+# Transactional collections whose dated, finalised records may not be
+# added, edited, moved or deleted inside the locked period. The check
+# diffs old vs new, so unchanged locked records in an unrelated save
+# pass, and it uses the OLD lockDate: unlocking and editing a locked
+# record in the same save is refused (unlock first, then edit).
+LOCKED_COLLECTIONS = {
+    "journals", "payments", "sales", "purch", "stockOps", "movements",
+    "bankStatements", "payrollRuns", "employeeLoans", "expenseClaims",
+    "posOrders", "posSessions", "manufacturingOrders", "assets",
+    "fiscalClosings", "taxReturns", "fxRevaluations", "cutoffs",
+    "attendance", "leaveRequests", "purchaseAgreements",
+}
+# marker-only edits that legitimately touch a locked record afterwards:
+# reversal link, and bank/cash clearing of an already-posted payment.
+_LOCK_MARKER_KEYS = {"reversedBy", "clearing", "clearedDate", "clearedRef"}
+
+def _record_date(coll, rec):
+    """Effective YYYY-MM-DD of a record, or '' if it has none."""
+    if coll == "payrollRuns" and rec.get("month"):
+        m = str(rec["month"])[:7]
+        try:
+            y, mo = int(m[:4]), int(m[5:7])
+            import calendar as _cal
+            return datetime.date(y, mo, _cal.monthrange(y, mo)[1]).isoformat()
+        except Exception:
+            return ""
+    if coll == "fiscalClosings" and rec.get("year"):
+        return str(rec["year"])[:4] + "-12-31"
+    if coll == "taxReturns":
+        v = rec.get("to") or rec.get("date") or ""
+        return v if _valid_ymd(v) else ""
+    for f in ("date", "startDate", "fromDate", "purchaseDate", "start"):
+        v = rec.get(f)
+        if _valid_ymd(v):
+            return v
+    return ""
+
+def _lock_applies(coll, rec):
+    """Only finalised records are locked; drafts stay editable."""
+    state = rec.get("state")
+    if coll == "journals":
+        return bool(rec.get("posted")) or state in (None, "", "posted")
+    if coll in ("sales", "purch"):
+        return bool(rec.get("posted")) or state == "posted"
+    if coll == "stockOps":
+        return state in (None, "", "done")
+    if coll == "payrollRuns":
+        return state not in (None, "", "draft")
+    if coll == "expenseClaims":
+        return state not in ("draft", "مسودة", "مرفوض")
+    if coll == "leaveRequests":
+        return state not in ("draft", "مسودة", "مرفوض", "rejected")
+    if coll == "manufacturingOrders":
+        return state in ("done", "confirmed", "posted", "مكتمل")
+    if coll == "posOrders":
+        return state not in ("draft", "مسودة", "cancelled", "ملغي")
+    return True
+
+def lock_violation(old, new):
+    """Arabic error if the save touches the locked period, else None."""
+    if not isinstance(old, dict) or not isinstance(new, dict):
+        return None
+    lock = old.get("lockDate")
+    if not _valid_ymd(lock):
+        return None
+    for coll in LOCKED_COLLECTIONS:
+        old_by = {str(r.get("id")): r for r in (old.get(coll) or [])
+                  if isinstance(r, dict)}
+        new_by = {str(r.get("id")): r for r in (new.get(coll) or [])
+                  if isinstance(r, dict)}
+        for rid, rec in new_by.items():
+            prev = old_by.get(rid)
+            if prev is None:  # added
+                if _lock_applies(coll, rec) and \
+                        _record_date(coll, rec) and \
+                        _record_date(coll, rec) <= lock:
+                    return (f"الفترة مقفلة حتى {lock} — لا يمكن إضافة "
+                            f"سجل بتاريخ داخلها في {coll}")
+            elif prev != rec:  # changed
+                diff = {k for k in set(prev) | set(rec)
+                        if prev.get(k) != rec.get(k)}
+                if diff <= _LOCK_MARKER_KEYS:
+                    continue
+                dates = [d for d in (_record_date(coll, prev),
+                                     _record_date(coll, rec)) if d]
+                if dates and min(dates) <= lock and (
+                        _lock_applies(coll, prev)
+                        or _lock_applies(coll, rec)):
+                    return (f"الفترة مقفلة حتى {lock} — لا يمكن تعديل "
+                            f"سجل بتاريخ داخلها في {coll}")
+        for rid, rec in old_by.items():  # removed
+            if rid not in new_by and _lock_applies(coll, rec) and \
+                    _record_date(coll, rec) and \
+                    _record_date(coll, rec) <= lock:
+                return (f"الفترة مقفلة حتى {lock} — لا يمكن حذف "
+                        f"سجل بتاريخ داخلها في {coll}")
+    return None
 
 def _is_posted(rec):
     return bool(rec.get("posted")) or rec.get("state") in (
@@ -465,6 +814,14 @@ def _is_posted(rec):
 
 def guard_save(user_rec, old, new):
     """Return Arabic error string if the change exceeds permissions."""
+    # Unknown keys and the period lock bind everyone, super included:
+    # they are data-integrity rules, not role permissions.
+    err = validate_state_structure(new, old=old)
+    if err:
+        return err
+    err = lock_violation(old, new)
+    if err:
+        return err
     if user_rec.get("super"):
         return None
     perms = perms_of(user_rec)
@@ -474,7 +831,11 @@ def guard_save(user_rec, old, new):
         return "إنشاء البيانات الأولى للأدمن فقط" if not can("set", "edit") else None
     for key in SETTINGS_KEYS:
         if key not in old or old.get(key) is None:
-            continue  # first-time migration adding the key
+            # first-time migration adding the key — except actually
+            # setting a period lock, which needs settings permission
+            if key == "lockDate" and new.get(key) and not can("set", "edit"):
+                return "لا تملك صلاحية تعديل الإعدادات"
+            continue
         ov, nv = old.get(key), new.get(key)
         if ov != nv and not can("set", "edit"):
             return "لا تملك صلاحية تعديل الإعدادات"
@@ -493,12 +854,16 @@ def guard_save(user_rec, old, new):
        (can("purch", "post") and _coll_changed("purch")):
         side_allowed |= {"journals", "payments", "stockOps", "movements"}
     if can("hr", "post") and (_coll_changed("payrollRuns") or
-                              _coll_changed("employeeLoans")):
+                              _coll_changed("employeeLoans") or
+                              _coll_changed("expenseClaims")):
         side_allowed |= {"journals", "payments"}
     if can("pos", "post") and _coll_changed("posOrders"):
         side_allowed |= {"journals", "payments", "stockOps", "movements"}
     if can("mfg", "post") and _coll_changed("manufacturingOrders"):
         side_allowed |= {"journals", "payments", "stockOps", "movements", "items"}
+    # bank-statement reconciliation moves suspense -> bank (clearing journal)
+    if (can("acc", "post") or can("acc", "edit")) and _coll_changed("bankStatements"):
+        side_allowed |= {"journals", "payments"}
     # products are also managed from Sales/Purchases; categories from Accounting settings
     # partners are also managed from Accounting (Customers/Vendors menus);
     # activities/attachments/approvals/landed costs from each app's daily menu
@@ -537,7 +902,9 @@ def guard_save(user_rec, old, new):
                 keys = set(o) | set(r)
                 return all(o.get(k) == r.get(k) for k in keys
                            if k not in ("state", "posted", "postedAt",
-                                        "reversedBy", "reversalOf"))
+                                        "reversedBy", "reversalOf",
+                                        "clearing", "clearedDate",
+                                        "clearedRef"))
             if not (can_any("post") and all(_state_only(r) for r in changed)):
                 return f"لا تملك صلاحية تعديل في وحدة {module}"
         if coll == "journals":
@@ -554,6 +921,43 @@ def guard_save(user_rec, old, new):
     return None
 
 
+
+def restore_company_error(meta, data, old_state, comp):
+    """Arabic error if a backup does not belong to this establishment.
+
+    The current client strips the _backup envelope and posts only
+    {data}, so identity is checked from the data itself (company name
+    and VAT against the stored state); when the envelope is present
+    its companyCode/company must match too. Placeholder/empty stored
+    identity (fresh tenant) does not block a first restore."""
+    meta = meta if isinstance(meta, dict) else {}
+    if meta.get("app") not in (None, "", "erp-cloud"):
+        return "ملف النسخة ليس من هذا النظام"
+    code = str(meta.get("companyCode") or "").strip().lower()
+    if code and comp and code != str(comp.get("code") or "").lower():
+        return "النسخة الاحتياطية لمنشأة أخرى (الكود لا يطابق هذه المنشأة)"
+    new_co = data.get("company") or {}
+    new_name = str(new_co.get("name") or "").strip()
+    meta_name = str(meta.get("company") or "").strip()
+    if meta_name and new_name and meta_name != new_name:
+        return "بيانات المنشأة في النسخة غير متسقة"
+    old_co = (old_state or {}).get("company") or {}
+    old_name = str(old_co.get("name") or "").strip()
+    placeholders = {"", "اسم المنشأة", "الشركة الافتراضية"}
+    if old_name not in placeholders and new_name != old_name:
+        return ("النسخة الاحتياطية لمنشأة أخرى — اسم المنشأة في النسخة "
+                "لا يطابق المنشأة الحالية")
+    if not old_state and comp:
+        reg_name = str(comp.get("name") or "").strip()
+        if meta_name and reg_name not in placeholders \
+                and meta_name != reg_name:
+            return "النسخة الاحتياطية لمنشأة أخرى"
+    old_vat = str(old_co.get("vat") or "").strip()
+    new_vat = str(new_co.get("vat") or "").strip()
+    if old_vat and new_vat and old_vat != new_vat:
+        return ("النسخة الاحتياطية لمنشأة أخرى — الرقم الضريبي لا يطابق "
+                "المنشأة الحالية")
+    return None
 
 # ---------- server-side data visibility (least privilege) ----------
 # A logged-in user only receives collections of modules they may view;
@@ -595,19 +999,55 @@ def hidden_collections(user_rec):
             hidden.add(key)
     return hidden
 
+def _can_view(user_rec, module):
+    return "view" in perms_of(user_rec).get(module, [])
+
 def filter_state(user_rec, state):
-    hidden = hidden_collections(user_rec)
-    if not hidden or not isinstance(state, dict):
+    if not isinstance(state, dict):
         return state
+    if user_rec.get("super") or user_rec.get("role") == "admin":
+        return state
+    hidden = hidden_collections(user_rec)
     out = copy.deepcopy(state)
     for coll in hidden:
         if coll in out:
             out[coll] = []
+    # portal tokens are credentials: admin only, even for sales viewers
+    if "portalTokens" in out:
+        out["portalTokens"] = []
+    if not _can_view(user_rec, "acc"):
+        # account/analytic names are accounting data; codes+ids stay so
+        # screens keep working, names are restored on save (merge_hidden)
+        for coll in ("accounts", "analytic"):
+            for rec in out.get(coll) or []:
+                if isinstance(rec, dict) and rec.get("name"):
+                    rec["name"] = ""
+    if not _can_view(user_rec, "set"):
+        # general settings: keep only what daily screens print/use
+        gs = out.get("generalSettings") or {}
+        out["generalSettings"] = {k: gs[k] for k in
+            ("currency", "timezone", "dateFormat", "invoicePrefix",
+             "invoiceTerms", "language") if k in gs}
+        co = out.get("company") or {}
+        out["company"] = {k: co[k] for k in
+            ("name", "vat", "cr", "phone", "email", "address", "logoText")
+            if k in co}
+        # module settings only for modules the user may view
+        ms = out.get("moduleSettings") or {}
+        out["moduleSettings"] = {m: v for m, v in ms.items()
+                                 if _can_view(user_rec, m)}
+        for key in ("journalSettings", "invSettings", "hrSettings",
+                    "lockDate"):
+            if key in out and not (key == "hrSettings" and _can_view(user_rec, "hr")) \
+               and not (key == "lockDate" and (_can_view(user_rec, "acc") or _can_view(user_rec, "hr"))):
+                out[key] = {} if isinstance(out[key], dict) else ""
     return out
 
 def merge_hidden(user_rec, old, new):
-    """Restore hidden collections from old; auditLog keeps old + appends."""
+    """Restore hidden/redacted data from old; auditLog keeps old + appends."""
     if not isinstance(old, dict) or not isinstance(new, dict):
+        return new
+    if user_rec.get("super") or user_rec.get("role") == "admin":
         return new
     for coll in hidden_collections(user_rec):
         if coll == "auditLog":
@@ -629,23 +1069,317 @@ def merge_hidden(user_rec, old, new):
             new[coll] = copy.deepcopy(old_list) + extra
         elif coll in old:
             new[coll] = copy.deepcopy(old[coll])
+    if "portalTokens" in old:
+        new["portalTokens"] = copy.deepcopy(old["portalTokens"])
+    if not _can_view(user_rec, "acc"):
+        for coll in ("accounts", "analytic"):
+            old_names = {r.get("id"): r.get("name")
+                         for r in (old.get(coll) or []) if isinstance(r, dict)}
+            for rec in new.get(coll) or []:
+                if isinstance(rec, dict) and rec.get("id") in old_names \
+                        and not rec.get("name"):
+                    rec["name"] = old_names[rec["id"]]
+    if not _can_view(user_rec, "set"):
+        for key in ("generalSettings", "company", "journalSettings",
+                    "invSettings", "hrSettings", "lockDate"):
+            if key in old:
+                new[key] = copy.deepcopy(old[key])
+        old_ms = old.get("moduleSettings") or {}
+        new_ms = new.get("moduleSettings") or {}
+        for m, v in old_ms.items():
+            if not _can_view(user_rec, m):
+                new_ms[m] = copy.deepcopy(v)
+        new["moduleSettings"] = new_ms
     return new
 
+# ---------- ZATCA preparation (QR + UBL XML; no live ZATCA connection) ----------
+def _doc_breakdown(doc):
+    """Money breakdown that reconciles exactly as printed in the XML.
+
+    Per line: gross = qty*price, line allowance = gross*line discount%,
+    extension = gross - allowance. Document discount% then applies to
+    the sum of extensions, grouped by VAT rate so each document-level
+    AllowanceCharge carries its own TaxCategory (ZATCA requirement)
+    and each TaxSubtotal taxable base is net of its allowance."""
+    lines, groups = [], {}
+    for l in doc.get("lines") or []:
+        qty = float(l.get("qty") or 0)
+        price = float(l.get("price") or 0)
+        disc_pct = float(l.get("discount") or 0)
+        tax = l.get("tax")
+        rate = float(doc.get("vat") or 0) if tax is None else float(tax or 0)
+        gross = round(qty * price, 2)
+        allowance = round(gross * disc_pct / 100, 2)
+        ext = round(gross - allowance, 2)
+        lines.append({"qty": qty, "price": price, "disc_pct": disc_pct,
+                      "rate": rate, "gross": gross, "allowance": allowance,
+                      "ext": ext, "src": l})
+        g = groups.setdefault(rate, {"ext": 0.0})
+        g["ext"] = round(g["ext"] + ext, 2)
+    doc_disc_pct = float(doc.get("discount") or 0)
+    line_ext_total = round(sum(l["ext"] for l in lines), 2)
+    allowance_total = taxable_total = vat_total = 0.0
+    for rate, g in groups.items():
+        g["allowance"] = round(g["ext"] * doc_disc_pct / 100, 2)
+        g["taxable"] = round(g["ext"] - g["allowance"], 2)
+        g["vat"] = round(g["taxable"] * rate / 100, 2)
+        allowance_total = round(allowance_total + g["allowance"], 2)
+        taxable_total = round(taxable_total + g["taxable"], 2)
+        vat_total = round(vat_total + g["vat"], 2)
+    return {"lines": lines, "groups": groups,
+            "doc_disc_pct": doc_disc_pct,
+            "line_ext_total": line_ext_total,
+            "allowance_total": allowance_total,
+            "net": taxable_total, "vat": vat_total,
+            "total": round(taxable_total + vat_total, 2)}
+
+def _doc_totals(doc):
+    b = _doc_breakdown(doc)
+    return b["net"], b["vat"], b["total"]
+
+def zatca_qr_tlv(state, doc):
+    """Phase-1 QR payload: TLV (seller, VAT no, timestamp, total, VAT)."""
+    co = state.get("company") or {}
+    net, vat, total = _doc_totals(doc)
+    ts = str(doc.get("date") or "") + "T00:00:00Z"
+    fields = [str(co.get("name") or ""), str(co.get("vat") or ""), ts,
+              f"{total:.2f}", f"{vat:.2f}"]
+    out = b""
+    for i, v in enumerate(fields, 1):
+        b = v.encode("utf-8")[:255]
+        out += bytes([i, len(b)]) + b
+    return base64.b64encode(out).decode()
+
+# ZATCA party identification scheme IDs, mapped from the field names
+# the client actually stores (cr) plus common identity fields if present.
+_PARTY_ID_FIELDS = [("cr", "CRN"), ("tin", "TIN"),
+                    ("nationalId", "NAT"), ("nat", "NAT"),
+                    ("iqamaNo", "IQA"), ("passportNo", "PAS"),
+                    ("gccId", "GCC"), ("otherId", "OTH")]
+
+def _party_xml(party):
+    """PartyIdentification + PostalAddress + PartyTaxScheme + legal name.
+
+    Only data actually stored is emitted — empty VAT/CR elements are
+    omitted rather than sent blank (a blank CompanyID is invalid, and
+    a B2C customer legitimately has no VAT number)."""
+    party = party or {}
+    out = ""
+    seen_schemes = set()
+    for field, scheme in _PARTY_ID_FIELDS:
+        val = str(party.get(field) or "").strip()
+        if val and scheme not in seen_schemes:
+            seen_schemes.add(scheme)
+            out += (f'\n    <cac:PartyIdentification>'
+                    f'<cbc:ID schemeID="{scheme}">{xml_escape(val)}</cbc:ID>'
+                    f'</cac:PartyIdentification>')
+    street = str(party.get("address") or party.get("street") or "").strip()
+    district = str(party.get("district") or party.get("neighborhood")
+                   or "").strip()
+    city = str(party.get("city") or "").strip()
+    postal = str(party.get("postalCode") or party.get("postal")
+                 or party.get("zip") or "").strip()
+    building = str(party.get("buildingNumber") or party.get("building")
+                   or "").strip()
+    addr = ""
+    if street:
+        addr += f"\n      <cbc:StreetName>{xml_escape(street)}</cbc:StreetName>"
+    if building:
+        addr += f"\n      <cbc:BuildingNumber>{xml_escape(building)}</cbc:BuildingNumber>"
+    if district:
+        addr += (f"\n      <cbc:CitySubdivisionName>{xml_escape(district)}"
+                 f"</cbc:CitySubdivisionName>")
+    if city:
+        addr += f"\n      <cbc:CityName>{xml_escape(city)}</cbc:CityName>"
+    if postal:
+        addr += f"\n      <cbc:PostalZone>{xml_escape(postal)}</cbc:PostalZone>"
+    addr += ('\n      <cac:Country><cbc:IdentificationCode>SA'
+             '</cbc:IdentificationCode></cac:Country>')
+    out += f"\n    <cac:PostalAddress>{addr}\n    </cac:PostalAddress>"
+    vat = str(party.get("vat") or "").strip()
+    if vat:
+        out += (f'\n    <cac:PartyTaxScheme><cbc:CompanyID>'
+                f'{xml_escape(vat)}</cbc:CompanyID>'
+                f'\n      <cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme>'
+                f'</cac:PartyTaxScheme>')
+    out += (f'\n    <cac:PartyLegalEntity><cbc:RegistrationName>'
+            f'{xml_escape(str(party.get("name") or ""))}'
+            f'</cbc:RegistrationName></cac:PartyLegalEntity>')
+    return out
+
+def _allowance_xml(amount, base, pct, rate=None):
+    """One AllowanceCharge (discount). Document-level charges carry a
+    TaxCategory; line-level ones do not."""
+    tax_cat = ""
+    if rate is not None:
+        cat = "S" if rate > 0 else "Z"
+        tax_cat = (f'\n      <cac:TaxCategory><cbc:ID>{cat}</cbc:ID>'
+                   f'<cbc:Percent>{rate:g}</cbc:Percent>'
+                   f'\n        <cac:TaxScheme><cbc:ID>VAT</cbc:ID>'
+                   f'</cac:TaxScheme></cac:TaxCategory>')
+    return (f'\n    <cac:AllowanceCharge>'
+            f'\n      <cbc:ChargeIndicator>false</cbc:ChargeIndicator>'
+            f'\n      <cbc:AllowanceChargeReasonCode>95'
+            f'</cbc:AllowanceChargeReasonCode>'
+            f'\n      <cbc:AllowanceChargeReason>Discount'
+            f'</cbc:AllowanceChargeReason>'
+            f'\n      <cbc:MultiplierFactorNumeric>{pct:g}'
+            f'</cbc:MultiplierFactorNumeric>'
+            f'\n      <cbc:Amount currencyID="SAR">{amount:.2f}</cbc:Amount>'
+            f'\n      <cbc:BaseAmount currencyID="SAR">{base:.2f}'
+            f'</cbc:BaseAmount>{tax_cat}'
+            f'\n    </cac:AllowanceCharge>')
+
+def zatca_xml(state, doc):
+    """UBL 2.1 e-invoice XML per ZATCA profile structure (unsigned,
+    not submitted/cleared: live connection needs a registered
+    establishment, certificate and ZATCA onboarding).
+
+    Discounts are explicit AllowanceCharge elements (line and
+    document level) so LineExtensionAmount, TaxExclusiveAmount and
+    the per-rate TaxSubtotals reconcile; the customer party carries
+    its stored identity (CR/other ID scheme, address, VAT if any)."""
+    co = state.get("company") or {}
+    cust = next((c for c in state.get("customers") or []
+                 if c.get("id") == doc.get("party")), {})
+    items = {i.get("id"): i for i in state.get("items") or []}
+    b = _doc_breakdown(doc)
+    credit = doc.get("kind") == "إشعار دائن"
+    # standard (B2B, customer has VAT) vs simplified (B2C) subtype
+    subtype = "0100000" if str(cust.get("vat") or "").strip() else "0200000"
+    lines = ""
+    for n, l in enumerate(b["lines"], 1):
+        src = l["src"]
+        name = (items.get(src.get("item")) or {}).get("name") \
+            or src.get("desc") or ""
+        cat = "S" if l["rate"] > 0 else "Z"
+        # line VAT is on the extension after line discount, before the
+        # document-level allowance (which has its own TaxCategory)
+        line_vat = round(l["ext"] * l["rate"] / 100, 2)
+        allowance = _allowance_xml(l["allowance"], l["gross"],
+                                   l["disc_pct"]) \
+            if l["allowance"] > 0 else ""
+        lines += f"""
+  <cac:InvoiceLine><cbc:ID>{n}</cbc:ID>
+    <cbc:InvoicedQuantity unitCode="PCE">{l["qty"]:g}</cbc:InvoicedQuantity>
+    <cbc:LineExtensionAmount currencyID="SAR">{l["ext"]:.2f}</cbc:LineExtensionAmount>{allowance}
+    <cac:TaxTotal><cbc:TaxAmount currencyID="SAR">{line_vat:.2f}</cbc:TaxAmount></cac:TaxTotal>
+    <cac:Item><cbc:Name>{xml_escape(str(name))}</cbc:Name>
+      <cac:ClassifiedTaxCategory><cbc:ID>{cat}</cbc:ID><cbc:Percent>{l["rate"]:g}</cbc:Percent>
+      <cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme></cac:ClassifiedTaxCategory></cac:Item>
+    <cac:Price><cbc:PriceAmount currencyID="SAR">{l["price"]:.2f}</cbc:PriceAmount></cac:Price>
+  </cac:InvoiceLine>"""
+    doc_allowances = ""
+    if b["allowance_total"] > 0:
+        for rate in sorted(b["groups"]):
+            g = b["groups"][rate]
+            if g["allowance"] > 0:
+                doc_allowances += _allowance_xml(
+                    g["allowance"], g["ext"], b["doc_disc_pct"], rate=rate)
+    subtotals = ""
+    for rate in sorted(b["groups"]):
+        g = b["groups"][rate]
+        cat = "S" if rate > 0 else "Z"
+        subtotals += f"""
+    <cac:TaxSubtotal><cbc:TaxableAmount currencyID="SAR">{g["taxable"]:.2f}</cbc:TaxableAmount>
+      <cbc:TaxAmount currencyID="SAR">{g["vat"]:.2f}</cbc:TaxAmount>
+      <cac:TaxCategory><cbc:ID>{cat}</cbc:ID><cbc:Percent>{rate:g}</cbc:Percent>
+      <cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme></cac:TaxCategory>
+    </cac:TaxSubtotal>"""
+    allowance_total_xml = (
+        f'\n    <cbc:AllowanceTotalAmount currencyID="SAR">'
+        f'{b["allowance_total"]:.2f}</cbc:AllowanceTotalAmount>'
+        if b["allowance_total"] > 0 else "")
+    return f"""<?xml version="1.0" encoding="UTF-8"?>
+<Invoice xmlns="urn:oasis:names:specification:ubl:schema:xsd:Invoice-2"
+ xmlns:cac="urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2"
+ xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2">
+  <cbc:ProfileID>reporting:1.0</cbc:ProfileID>
+  <cbc:ID>{xml_escape(str(doc.get("no") or ""))}</cbc:ID>
+  <cbc:UUID>{xml_escape(str(doc.get("id") or ""))}</cbc:UUID>
+  <cbc:IssueDate>{xml_escape(str(doc.get("date") or ""))}</cbc:IssueDate>
+  <cbc:InvoiceTypeCode name="{subtype}">{381 if credit else 388}</cbc:InvoiceTypeCode>
+  <cbc:DocumentCurrencyCode>SAR</cbc:DocumentCurrencyCode>
+  <cbc:TaxCurrencyCode>SAR</cbc:TaxCurrencyCode>
+  <cac:AdditionalDocumentReference><cbc:ID>QR</cbc:ID>
+    <cac:Attachment><cbc:EmbeddedDocumentBinaryObject mimeCode="text/plain">{zatca_qr_tlv(state, doc)}</cbc:EmbeddedDocumentBinaryObject></cac:Attachment>
+  </cac:AdditionalDocumentReference>
+  <cac:AccountingSupplierParty><cac:Party>{_party_xml(co)}
+  </cac:Party></cac:AccountingSupplierParty>
+  <cac:AccountingCustomerParty><cac:Party>{_party_xml(cust)}
+  </cac:Party></cac:AccountingCustomerParty>{doc_allowances}
+  <cac:TaxTotal><cbc:TaxAmount currencyID="SAR">{b["vat"]:.2f}</cbc:TaxAmount>{subtotals}
+  </cac:TaxTotal>
+  <cac:LegalMonetaryTotal>
+    <cbc:LineExtensionAmount currencyID="SAR">{b["line_ext_total"]:.2f}</cbc:LineExtensionAmount>
+    <cbc:TaxExclusiveAmount currencyID="SAR">{b["net"]:.2f}</cbc:TaxExclusiveAmount>
+    <cbc:TaxInclusiveAmount currencyID="SAR">{b["total"]:.2f}</cbc:TaxInclusiveAmount>{allowance_total_xml}
+    <cbc:PayableAmount currencyID="SAR">{b["total"]:.2f}</cbc:PayableAmount>
+  </cac:LegalMonetaryTotal>{lines}
+</Invoice>
+"""
+
 _login_fails = {}
+_portal_fails = {}
 
 class H(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
 
     def send_bytes(self, code, body, ctype="application/json; charset=utf-8", extra=None):
+        if getattr(self, "_data_lock_held", False):
+            self._data_lock_held = False
+            try: DATA_LOCK.release()
+            except Exception: pass
         self.send_response(code)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Referrer-Policy", "same-origin")
+        # The app is one self-contained page with inline script/style
+        # and inline handlers, so 'unsafe-inline' is required until it
+        # is split into files; everything else is locked to same-origin
+        # (no external script/style/font/connect, no framing, no
+        # object/base hijack). Print windows use blob:/data: images.
+        self.send_header("Content-Security-Policy",
+            "default-src 'self'; script-src 'self' 'unsafe-inline'; "
+            "style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
+            "font-src 'self' data:; connect-src 'self'; "
+            "worker-src 'self'; manifest-src 'self'; "
+            "object-src 'none'; base-uri 'self'; form-action 'self'; "
+            "frame-ancestors 'none'")
+        # Browsers only honour HSTS over HTTPS, so sending it always is
+        # safe locally and protects the deployed https origin (and its
+        # tenant subdomains) from downgrade.
+        self.send_header("Strict-Transport-Security",
+                         "max-age=31536000; includeSubDomains")
+        self.send_header("Permissions-Policy",
+                         "camera=(), microphone=(), geolocation=()")
         for k, v in (extra or {}).items():
             self.send_header(k, v)
         self.end_headers()
         self.wfile.write(body)
+
+    def host_tenant(self):
+        return host_company(self.headers.get("Host") or "")
+
+    def cookie_token(self):
+        for part in (self.headers.get("Cookie") or "").split(";"):
+            part = part.strip()
+            if part.startswith("session="):
+                return part[8:]
+        return ""
+
+    def _is_https(self):
+        return self.headers.get("X-Forwarded-Proto") == "https" or \
+            self.headers.get("Host", "").endswith("onrender.com")
+
+    def session_cookie(self, token, max_age=604800):
+        secure = "; Secure" if self._is_https() else ""
+        return (f"session={token}; HttpOnly; Path=/; Max-Age={max_age}; "
+                f"SameSite=Lax" + secure)
 
     def session_user(self):
         for part in (self.headers.get("Cookie") or "").split(";"):
@@ -654,16 +1388,27 @@ class H(BaseHTTPRequestHandler):
                 parsed = token_user(part[8:])
                 if not parsed:
                     return None
-                username, company_id = parsed
+                if token_revoked(part[8:]):
+                    return None  # logged out / superseded session
+                username, company_id, iat = parsed
+                comp, sub = self.host_tenant()
+                if sub and (not comp or comp["id"] != company_id):
+                    return None  # session belongs to another tenant's domain
                 if username == ADMIN_USER:
+                    auth = stored_auth() or {}
+                    if iat and int(auth.get("changedAt") or 0) > iat:
+                        return None  # password changed: old sessions revoked
                     if not company_by_id(company_id):
                         company_id = DEFAULT_COMPANY_ID
                     return {"username": ADMIN_USER, "name": "مدير النظام العام",
                             "role": "admin", "active": True, "super": True,
                             "companyId": company_id}
                 u = find_user(username, company_id)
+                if u and iat and int(u.get("pwChangedAt") or 0) > iat:
+                    return None  # password changed: old sessions revoked
                 comp = company_by_id(company_id)
-                if u and u.get("active", True) and comp and comp.get("active", True):
+                if u and u.get("active", True) and comp and comp.get("active", True) \
+                        and not subscription_status(comp)[0]:
                     return u
                 return None
         return None
@@ -677,7 +1422,7 @@ class H(BaseHTTPRequestHandler):
 
     def body_json(self):
         n = int(self.headers.get("Content-Length") or 0)
-        if n > 20 * 1024 * 1024:
+        if n > 64 * 1024 * 1024:
             return {}
         try:
             return json.loads(self.rfile.read(n).decode("utf-8"))
@@ -689,6 +1434,12 @@ class H(BaseHTTPRequestHandler):
         if p == "/api/health":
             return self.send_bytes(200, json.dumps({"ok": True, "db": DB_MODE}).encode())
         if p.startswith("/api/portal/"):
+            _pk = self.client_address[0] if self.client_address else "?"
+            _pn = time.time()
+            _pf = [t for t in _portal_fails.get(_pk, []) if _pn - t < 600]
+            if len(_pf) >= 60:
+                return self.send_bytes(429, b"too many requests", "text/plain")
+            _portal_fails[_pk] = _pf + [_pn]
             parts = p.split("/")
             if len(parts) != 5:
                 return self.send_bytes(404, b"not found", "text/plain")
@@ -769,6 +1520,56 @@ class H(BaseHTTPRequestHandler):
                           if x.get("companyId") == cid],
                 "roles": ROLE_NAMES, "rolePerms": ROLE_PERMS,
                 "modules": MODULES, "actions": ACTIONS})
+        if p == "/api/backup":
+            u = self.session_user()
+            if not u:
+                return self.send_bytes(401, b'{"error":"login required"}')
+            if not (u.get("super") or u.get("role") == "admin"):
+                return self.send_json(403, {"error": "النسخة الاحتياطية لأدمن المنشأة فقط"})
+            try:
+                state = load_state(u.get("companyId", DEFAULT_COMPANY_ID))
+            except Exception:
+                return self.send_bytes(500, b'{"error":"database unavailable"}')
+            if state is None:
+                return self.send_json(404, {"error": "لا توجد بيانات بعد"})
+            comp = company_by_id(u.get("companyId", DEFAULT_COMPANY_ID)) or {}
+            payload = {"_backup": {"app": "erp-cloud", "version": 2,
+                       "company": (state.get("company") or {}).get("name", ""),
+                       "companyCode": comp.get("code", ""),
+                       "exportedAt": datetime.datetime.now().isoformat(timespec="seconds")},
+                       "data": state}
+            fname = "erp-backup-" + (comp.get("code") or "erp") + "-" + \
+                datetime.date.today().isoformat() + ".json"
+            return self.send_bytes(200, json.dumps(payload, ensure_ascii=False).encode(),
+                extra={"Content-Disposition": f'attachment; filename="{fname}"'})
+        if p in ("/api/zatca/qr", "/api/zatca/xml"):
+            u = self.session_user()
+            if not u:
+                return self.send_bytes(401, b'{"error":"login required"}')
+            from urllib.parse import urlparse, parse_qs
+            doc_id = (parse_qs(urlparse(self.path).query).get("doc") or [""])[0]
+            try:
+                state = load_state(u.get("companyId", DEFAULT_COMPANY_ID)) or {}
+            except Exception:
+                return self.send_bytes(500, b'{"error":"database unavailable"}')
+            doc = next((d for d in state.get("sales") or []
+                        if d.get("id") == doc_id), None)
+            if not doc:
+                return self.send_json(404, {"error": "الفاتورة غير موجودة"})
+            if p == "/api/zatca/xml":
+                return self.send_bytes(200, zatca_xml(state, doc).encode(),
+                    "application/xml; charset=utf-8",
+                    extra={"Content-Disposition":
+                           f'attachment; filename="{doc.get("no") or "invoice"}.xml"'})
+            try:
+                import io as _io
+                import qrcode, qrcode.image.svg
+                img = qrcode.make(zatca_qr_tlv(state, doc),
+                                  image_factory=qrcode.image.svg.SvgPathImage)
+                buf = _io.BytesIO(); img.save(buf)
+                return self.send_bytes(200, buf.getvalue(), "image/svg+xml")
+            except Exception:
+                return self.send_json(500, {"error": "مكتبة QR غير متاحة على الخادم"})
         if p == "/api/data":
             if not self.authed():
                 return self.send_bytes(401, b'{"error":"login required"}')
@@ -782,7 +1583,9 @@ class H(BaseHTTPRequestHandler):
             return self.send_bytes(200, json.dumps(filter_state(self.session_user(), state), ensure_ascii=False).encode())
         rel = "index.html" if p in ("/", "") else p.lstrip("/")
         # whitelist only: never serve data/, auth/users JSON, source or docs
-        if rel != "index.html" and not (rel.startswith("fonts/")
+        if rel not in ("index.html", "landing.html", "manifest.webmanifest",
+                       "sw.js", "icon.svg", "icon-192.png", "icon-512.png",
+                       "icon-maskable-512.png") and not (rel.startswith("fonts/")
                                         and rel.endswith(".ttf")
                                         and "/" not in rel[6:]):
             return self.send_bytes(404, b"not found", "text/plain")
@@ -792,12 +1595,20 @@ class H(BaseHTTPRequestHandler):
         if not f.is_file():
             return self.send_bytes(404, b"not found", "text/plain")
         ctype = {".html": "text/html; charset=utf-8", ".ttf": "font/ttf",
+                 ".webmanifest": "application/manifest+json; charset=utf-8",
+                 ".js": "text/javascript; charset=utf-8",
+                 ".svg": "image/svg+xml", ".png": "image/png",
                  ".txt": "text/plain; charset=utf-8", ".md": "text/plain; charset=utf-8"}.get(
                      f.suffix.lower(), "application/octet-stream")
         self.send_bytes(200, f.read_bytes(), ctype)
 
     def do_POST(self):
         p = self.path.split("?")[0]
+        origin = self.headers.get("Origin") or ""
+        if origin:
+            from urllib.parse import urlparse as _up
+            if _up(origin).netloc.lower() != (self.headers.get("Host") or "").lower():
+                return self.send_json(403, {"error": "طلب من مصدر غير مسموح"})
         if p == "/api/login":
             _key = (self.client_address[0] if self.client_address else "?")
             _now = time.time()
@@ -805,19 +1616,41 @@ class H(BaseHTTPRequestHandler):
             if len(_fails) >= 20:
                 return self.send_json(429, {"error": "محاولات دخول كثيرة — انتظر قليلًا"})
             d = self.body_json()
+            comp, sub = self.host_tenant()
+            if sub and not comp:
+                _login_fails[_key] = _fails + [_now]
+                return self.send_bytes(401, b'{"error":"bad credentials"}')
             rec = authenticate(str(d.get("user", "")).strip(),
                                str(d.get("password", "")),
+                               comp["code"] if comp else
                                str(d.get("company", "")).strip())
             if rec:
-                cookie = (f"session={make_token(rec['username'], rec.get('companyId', DEFAULT_COMPANY_ID))}; HttpOnly; "
-                          "Path=/; Max-Age=604800; SameSite=Lax")
+                cookie = self.session_cookie(make_token(
+                    rec['username'], rec.get('companyId', DEFAULT_COMPANY_ID)))
                 _login_fails.pop(_key, None)
                 return self.send_bytes(200, b'{"ok":true}', extra={"Set-Cookie": cookie})
             _login_fails[_key] = _fails + [_now]
+            # distinguish expired subscription so the client can renew
+            uname = str(d.get("user", "")).strip().split("@")[0]
+            for cand in load_users():
+                if cand.get("username") == uname and hmac.compare_digest(
+                        hash_pw(str(d.get("password", "")), cand["salt"]), cand["hash"]):
+                    ccomp = company_by_id(cand.get("companyId", DEFAULT_COMPANY_ID))
+                    if ccomp and subscription_status(ccomp)[0]:
+                        return self.send_json(403, {"error":
+                            "انتهى اشتراك المنشأة — تواصل مع مدير النظام للتجديد"})
             return self.send_bytes(401, b'{"error":"bad credentials"}')
         if p == "/api/logout":
+            # Revoke the token server-side, not just clear the cookie:
+            # a copied token must stop working immediately.
+            ok = revoke_token(self.cookie_token())
+            clear = self.session_cookie("", max_age=0)
+            if not ok:
+                return self.send_json(500, {"error":
+                    "تعذر إلغاء الجلسة على الخادم — حاول مرة أخرى"},
+                    extra={"Set-Cookie": clear})
             return self.send_bytes(200, b'{"ok":true}',
-                                   extra={"Set-Cookie": "session=; HttpOnly; Path=/; Max-Age=0"})
+                                   extra={"Set-Cookie": clear})
         if not self.authed():
             return self.send_bytes(401, b'{"error":"login required"}')
         me = self.session_user()
@@ -836,16 +1669,22 @@ class H(BaseHTTPRequestHandler):
                              me.get("companyId", DEFAULT_COMPANY_ID))
             except Exception:
                 return self.send_bytes(500, b'{"error":"database unavailable"}')
-            return self.send_json(200, {"ok": True, "rev": obj.get("_rev")})
+            import time as _t; _t.sleep(1.05)
+            revoke_token(self.cookie_token())  # old session dies here too
+            cookie = self.session_cookie(make_token(
+                me['username'], me.get('companyId', DEFAULT_COMPANY_ID)))
+            return self.send_json(200, {"ok": True}, extra={"Set-Cookie": cookie})
         if p == "/api/switch-company":
+            if self.host_tenant()[1]:
+                return self.send_json(403, {"error": "المنشأة محددة من الدومين الفرعي"})
             if not me.get("super"):
                 return self.send_json(403, {"error": "التبديل بين المنشآت لمدير النظام العام فقط"})
             d = self.body_json()
             comp = company_by_id(str(d.get("companyId", "")))
             if not comp:
                 return self.send_json(404, {"error": "المنشأة غير موجودة"})
-            cookie = (f"session={make_token(me['username'], comp['id'])}; "
-                      "HttpOnly; Path=/; Max-Age=604800; SameSite=Lax")
+            revoke_token(self.cookie_token())  # previous tenant session ends
+            cookie = self.session_cookie(make_token(me['username'], comp['id']))
             return self.send_json(200, {"ok": True,
                                         "company": public_company(comp)},
                                   extra={"Set-Cookie": cookie})
@@ -956,6 +1795,7 @@ class H(BaseHTTPRequestHandler):
                     if adm_pw:
                         adm["salt"] = secrets.token_hex(16)
                         adm["hash"] = hash_pw(adm_pw, adm["salt"])
+                        adm["pwChangedAt"] = int(time.time()*1000)
                 target["name"] = name
                 target["code"] = code
                 target["active"] = bool(active)
@@ -971,6 +1811,27 @@ class H(BaseHTTPRequestHandler):
                     return self.send_bytes(500, b'{"error":"database unavailable"}')
                 return self.send_json(200, {"ok": True, "companies": [
                     public_company(c, True) for c in companies]})
+            elif action == "renew":
+                try:
+                    months = int(d.get("months") if d.get("months") not in (None, "") else 1)
+                except (TypeError, ValueError):
+                    return self.send_json(400, {"error": "عدد الشهور غير صحيح"})
+                if months < 1 or months > 60:
+                    return self.send_json(400, {"error": "عدد الشهور من 1 إلى 60"})
+                today = datetime.date.today()
+                cur_end = target.get("subscriptionEnd") or ""
+                try:
+                    base = max(today, datetime.date.fromisoformat(cur_end))
+                except Exception:
+                    base = today
+                y = base.year + (base.month - 1 + months) // 12
+                m = (base.month - 1 + months) % 12 + 1
+                import calendar as _cal
+                day = min(base.day, _cal.monthrange(y, m)[1])
+                if not target.get("subscriptionStart"):
+                    target["subscriptionStart"] = today.isoformat()
+                target["subscriptionEnd"] = datetime.date(y, m, day).isoformat()
+                target["active"] = True
             elif action == "disable":
                 if cid == DEFAULT_COMPANY_ID:
                     return self.send_json(400, {"error": "لا يمكن إيقاف المنشأة الافتراضية"})
@@ -1072,6 +1933,7 @@ class H(BaseHTTPRequestHandler):
                         return self.send_json(400, {"error": "كلمة المرور 6 أحرف على الأقل"})
                     target["salt"] = secrets.token_hex(16)
                     target["hash"] = hash_pw(pw, target["salt"])
+                    target["pwChangedAt"] = int(time.time()*1000)
                 else:
                     if d.get("name"):
                         target["name"] = str(d["name"]).strip()
@@ -1096,10 +1958,79 @@ class H(BaseHTTPRequestHandler):
             return self.send_json(200, {"ok": True, "users": [
                 public_user(x) for x in users
                 if x.get("companyId") == me.get("companyId", DEFAULT_COMPANY_ID)]})
+        if p == "/api/restore":
+            if not (me.get("super") or me.get("role") == "admin"):
+                return self.send_json(403, {"error": "الاستعادة لأدمن المنشأة فقط"})
+            d = self.body_json()
+            data = d.get("data") if isinstance(d, dict) else None
+            if not isinstance(data, dict):
+                return self.send_json(400, {"error": "ملف نسخة احتياطية غير صالح"})
+            # strict structural integrity: known keys only, core
+            # collections present, unique ids, numeric lines, balanced
+            # posted journals, valid lockDate/settings shapes
+            err = validate_state_structure(data, strict=True)
+            if err:
+                return self.send_json(400, {"error": err})
+            cid = me.get("companyId", DEFAULT_COMPANY_ID)
+            DATA_LOCK.acquire()
+            self._data_lock_held = True
+            try:
+                old_state = load_state(cid)
+            except Exception:
+                return self.send_bytes(500, b'{"error":"database unavailable"}')
+            err = restore_company_error(
+                d.get("_backup"), data, old_state, company_by_id(cid))
+            if err:
+                return self.send_json(400, {"error": err})
+            # audit trail of the restore itself survives in the new state
+            log = data.get("auditLog") if isinstance(data.get("auditLog"), list) else []
+            log.append({"id": "restore-" + secrets.token_hex(4),
+                        "at": datetime.datetime.now().isoformat(timespec="seconds"),
+                        "user": me["username"], "action": "استعادة نسخة احتياطية",
+                        "mode": "استبدال كامل من الخادم"})
+            data["auditLog"] = log
+            data["_rev"] = int((old_state or {}).get("_rev") or 0) + 1
+            body = json.dumps(data, ensure_ascii=False).encode()
+            try:
+                save_state(data, body, cid)  # keeps previous state as backup row/file
+            except Exception:
+                return self.send_bytes(500, b'{"error":"database unavailable"}')
+            return self.send_json(200, {"ok": True, "rev": data["_rev"]})
+        if p == "/api/alerts/email":
+            u = self.session_user()
+            if not u:
+                return self.send_json(401, {"error": "login required"})
+            if not (u.get("super") or u.get("role") == "admin"):
+                return self.send_json(403, {"error": "إرسال التنبيهات لمدير المنشأة فقط"})
+            host = os.environ.get("SMTP_HOST", "").strip()
+            if not host:
+                return self.send_json(501, {"error": "البريد غير مهيأ على الخادم: اضبط SMTP_HOST وSMTP_USER وSMTP_PASS وSMTP_FROM في متغيرات البيئة"})
+            data = self.body_json()
+            to = str(data.get("to") or "").strip()
+            if "@" not in to or len(to) > 200:
+                return self.send_json(400, {"error": "بريد مستلم غير صحيح"})
+            try:
+                import smtplib
+                from email.message import EmailMessage
+                msg = EmailMessage()
+                msg["From"] = os.environ.get("SMTP_FROM") or os.environ.get("SMTP_USER", "")
+                msg["To"] = to
+                msg["Subject"] = str(data.get("subject") or "تنبيهات")[:200]
+                msg.set_content(str(data.get("body") or "")[:20000])
+                port = int(os.environ.get("SMTP_PORT") or 587)
+                with smtplib.SMTP(host, port, timeout=20) as s:
+                    if os.environ.get("SMTP_TLS", "1") != "0":
+                        s.starttls()
+                    if os.environ.get("SMTP_USER"):
+                        s.login(os.environ["SMTP_USER"], os.environ.get("SMTP_PASS", ""))
+                    s.send_message(msg)
+                return self.send_json(200, {"ok": True})
+            except Exception as e:
+                return self.send_json(502, {"error": "تعذر إرسال البريد: " + str(e)[:160]})
         if p != "/api/data":
             return self.send_bytes(404, b"not found", "text/plain")
         n = int(self.headers.get("Content-Length") or 0)
-        if n > 20 * 1024 * 1024:
+        if n > 64 * 1024 * 1024:
             return self.send_json(413, {"error": "البيانات أكبر من الحد المسموح"})
         body = self.rfile.read(n)
         try:
@@ -1107,12 +2038,16 @@ class H(BaseHTTPRequestHandler):
         except Exception:
             return self.send_bytes(400, b"bad json", "text/plain")
         cid = me.get("companyId", DEFAULT_COMPANY_ID)
+        DATA_LOCK.acquire()
+        self._data_lock_held = True
         try:
             old_state = load_state(cid)
         except Exception:
             old_state = None
-        if not isinstance(obj, dict) or not isinstance(obj.get("accounts"), list):
-            return self.send_json(400, {"error": "بيانات غير صالحة"})
+        # unknown top-level keys / malformed collections / bad lockDate
+        _err = validate_state_structure(obj, old=old_state)
+        if _err:
+            return self.send_json(400, {"error": _err})
         for _j in obj.get("journals") or []:
             if isinstance(_j, dict) and _j.get("state") == "posted":
                 try:
@@ -1122,16 +2057,6 @@ class H(BaseHTTPRequestHandler):
                     return self.send_json(400, {"error": "قيد غير صالح"})
                 if abs(_dr - _cr) > 0.01:
                     return self.send_json(400, {"error": "قيد مرحّل غير متوازن: " + str(_j.get("ref") or "")})
-        for _coll in COLLECTION_MODULE:
-            _lst = obj.get(_coll)
-            if _lst is None:
-                continue
-            if not isinstance(_lst, list) or any(
-                    not isinstance(r, dict) or not r.get("id") for r in _lst):
-                return self.send_json(400, {"error": "سجلات غير صالحة في " + _coll})
-            _ids = [r["id"] for r in _lst]
-            if len(_ids) != len(set(_ids)):
-                return self.send_json(400, {"error": "معرفات مكررة في " + _coll})
         if old_state:
             obj = merge_hidden(me, old_state, obj)
             body = json.dumps(obj, ensure_ascii=False).encode()
