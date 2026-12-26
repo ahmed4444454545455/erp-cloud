@@ -127,6 +127,19 @@ button,.btn,.card{transition:transform .12s ease,box-shadow .12s ease,background
 .card:hover{box-shadow:0 8px 24px rgba(16,60,40,.10)}
 input:focus,select:focus,textarea:focus{outline:2px solid #2e9e6b33;border-color:#2e9e6b}
 table tbody tr{transition:background .1s ease}
+
+/* sticky record head: actions + title/status/breadcrumb always visible */
+.record-head{position:sticky;top:var(--hdrH,60px);z-index:35;background:#fff;margin:-21px -21px 16px;padding:11px 21px;border-bottom:1px solid #e3e8ee;border-radius:16px 16px 0 0;box-shadow:0 8px 16px rgba(28,39,51,.07)}
+.record-head-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.record-head .acts{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.record-head .ttl{margin-inline-start:auto;text-align:left;min-width:0}
+.record-head h3{margin:0;font-size:20px;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:44vw}
+.record-head .crumb{font-size:12.5px;color:#7a8794;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:44vw;margin-bottom:2px}
+.record-head .btn{white-space:nowrap}
+.module-bar{top:var(--hdrH,57px)}
+@media(max-width:760px){.record-head h3{font-size:17px;max-width:60vw}.record-head .crumb{max-width:60vw}}
+@media(max-width:480px){.record-head{margin:-16px -16px 14px;padding:10px 16px}.record-head h3,.record-head .crumb{max-width:92vw}}
+@media print{.record-head{display:none!important}}
 </style>
 </head>
 <body>
@@ -9008,6 +9021,70 @@ validateOp=function(id){
   S.stockOps.push(clone);prevClone=clone;}
  save();render();
  toast("تم اعتماد جزئي وإنشاء سلسلة باقي للكمية المتبقية");};
+
+
+/* ===== sticky record head on EVERY record/document screen =====
+   Actions that used to sit in the bottom .foot (save/confirm/post/print…)
+   plus the new-record button and admin gear are MOVED (never copied) into
+   one sticky bar at the top: options on the right, title/status on the
+   left, breadcrumb (module / previous screen) above the title, back first.
+   إغلاق/إلغاء are dropped there because رجوع does the same job. */
+function _hdrH(){const h=document.querySelector("header");
+ document.documentElement.style.setProperty("--hdrH",(h?h.offsetHeight:60)+"px");}
+window.addEventListener("resize",_hdrH);
+function enhanceRecordHead(){
+ _hdrH();
+ const box=document.getElementById("box");
+ if(!box||box.querySelector(":scope > .record-head"))return;
+ const recBar=box.querySelector(":scope > .record-bar");
+ const back=recBar?recBar.querySelector("button"):null;
+ const ra=box.querySelector(":scope > .record-actions");
+ let title=ra?ra.querySelector("h3"):box.querySelector(":scope > h3");
+ const acts=[],seen=new Set();
+ const addAct=el=>{const key=(el.textContent||"").trim()+"|"+(el.getAttribute&&el.getAttribute("onclick")||"");
+  if(seen.has(key))return;seen.add(key);acts.push(el);};
+ if(ra)[...ra.children].forEach(el=>{
+  if(el!==title&&!el.classList.contains("sp"))addAct(el);});
+ const foots=[...box.querySelectorAll(".foot")].filter(f=>!f.closest(".panel,table"));
+ foots.forEach(foot=>{[...foot.children].forEach(el=>{
+   if(el.matches("button,.dd")){
+    const t=(el.textContent||"").trim();
+    if(t==="إغلاق"||t==="إلغاء"){el.remove();return;}
+    addAct(el);}});});
+ const rank=el=>{const t=(el.textContent||"").trim();
+  if(el.classList.contains("dd"))return 4;                 /* gear last */
+  if(/جديد|جديدة/.test(t))return 1;                        /* new first */
+  const b=el.matches("button")?el:el.querySelector("button");
+  return b&&b.classList.contains("btn")&&!b.classList.contains("sec")&&!b.classList.contains("danger")?2:3;};
+ const ordered=acts.map((el,i)=>[rank(el),i,el]).sort((a,b)=>a[0]-b[0]||a[1]-b[1]).map(x=>x[2]);
+ if(!title){title=document.createElement("h3");title.textContent=_pageTitle(box.innerHTML);}
+ if(!title.querySelector(".badge")){
+  const b=[...box.children].slice(0,5).map(el=>el.querySelector?el.querySelector(".badge"):null).find(Boolean);
+  if(b)title.append(" ",b.cloneNode(true));}
+ const titleText=(title.textContent||"").trim();
+ const crumbs=[];
+ if(typeof view!=="undefined"&&view!=="dash"&&MODULE_NAMES[view])crumbs.push(MODULE_NAMES[view]);
+ const prev=_pageStack.length?_pageTitle(_pageStack[_pageStack.length-1].html):"";
+ if(prev&&prev!==titleText&&!crumbs.includes(prev))crumbs.push(prev);
+ const head=document.createElement("div");head.className="record-head";
+ const row=document.createElement("div");row.className="record-head-row";
+ const actsEl=document.createElement("div");actsEl.className="acts";
+ if(back)actsEl.appendChild(back);
+ ordered.forEach(el=>actsEl.appendChild(el));
+ const ttl=document.createElement("div");ttl.className="ttl";
+ if(crumbs.length){const c=document.createElement("div");c.className="crumb";
+  c.textContent=crumbs.join(" / ");ttl.appendChild(c);}
+ ttl.appendChild(title);
+ row.append(actsEl,ttl);head.appendChild(row);
+ box.prepend(head);
+ if(recBar)recBar.remove();
+ if(ra)ra.remove();
+ foots.forEach(f=>{if(!(f.textContent||"").trim())f.remove();});
+ applyPermUI();
+}
+const _uxOpenModal=openModal;
+openModal=function(html,wide){_uxOpenModal(html,wide);
+ try{enhanceRecordHead();}catch(e){}};
 
 setLoading(true);checkAuth().then(async ok=>{if(ok){await load();applyHash();render();}}).finally(()=>setLoading(false));
 </script>
