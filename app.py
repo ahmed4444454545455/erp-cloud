@@ -214,11 +214,26 @@ def _p(**kw):
     base.update(kw)
     return base
 V, C, E, D, P = "view", "create", "edit", "delete", "post"
-# Segregation of duties (v7.1): each role acts only in its own module;
-# other modules are view-only where needed. No role except admin deletes
-# by default, and posting never leaks into another module.
+# Segregation of duties: each role sees and acts only in its own
+# department (home shows only permitted modules). The one exception:
+# the accountant also gets inventory VIEW-only (read the basics, no
+# operations). Products/vendors/customers/payments/stock quantities a
+# role needs inside its own screens come via VIEW_MULTI below, without
+# opening the other module. No role except admin deletes by default.
 ROLE_PERMS = {
     "admin": {m: list(ACTIONS) for m in MODULES},
+    "accountant": _p(dash=[V], acc=[V, C, E, P], inv=[V], rep=[V]),
+    "sales": _p(dash=[V], sales=[V, C, E, P], rep=[V]),
+    "purchases": _p(dash=[V], purch=[V, C, E, P], rep=[V]),
+    "inventory": _p(dash=[V], inv=[V, C, E, P], rep=[V]),
+    "cashier": _p(dash=[V], pos=[V, C, E, P], rep=[V]),
+    "manufacturing": _p(dash=[V], mfg=[V, C, E, P], rep=[V]),
+    "hr": _p(dash=[V], hr=[V, C, E, P], rep=[V]),
+    "viewer": _p(dash=[V], acc=[V], inv=[V], sales=[V], purch=[V], pos=[V], mfg=[V], hr=[V], rep=[V]),
+}
+# Previous (v14) defaults: untouched stored copies migrate to the new
+# own-department defaults automatically; customized perms are preserved.
+PREV_ROLE_PERMS = {
     "accountant": _p(dash=[V], acc=[V, C, E, P], inv=[V], sales=[V],
                      purch=[V], pos=[V], mfg=[V], hr=[V], rep=[V]),
     "sales": _p(dash=[V], sales=[V, C, E, P], pos=[V, C, E, P], inv=[V], acc=[V], rep=[V]),
@@ -228,6 +243,7 @@ ROLE_PERMS = {
     "manufacturing": _p(dash=[V], mfg=[V, C, E, P], inv=[V], purch=[V], rep=[V]),
     "hr": _p(dash=[V], hr=[V, C, E, P], acc=[V], rep=[V]),
     "viewer": _p(dash=[V], acc=[V], inv=[V], sales=[V], purch=[V], pos=[V], mfg=[V], hr=[V], rep=[V]),
+    "admin": {m: list(ACTIONS) for m in MODULES},
 }
 # Pre-7.1 defaults, only to detect untouched (non-customized) stored perms
 # so corrected defaults apply to them automatically; customized preserved.
@@ -257,6 +273,8 @@ def is_customized(user_rec):
     role = user_rec.get("role", "viewer")
     # untouched copy of old (or current) defaults = not customized
     if _perms_equal(stored, OLD_ROLE_PERMS.get(role, {})):
+        return False
+    if _perms_equal(stored, PREV_ROLE_PERMS.get(role, {})):
         return False
     if _perms_equal(stored, ROLE_PERMS.get(role, {})):
         return False
@@ -289,7 +307,7 @@ def save_users(users):
     USERS_FILE.write_text(json.dumps(users, ensure_ascii=False), encoding="utf-8")
 
 def perms_of(user_rec):
-    if user_rec.get("super"):
+    if user_rec.get("super") or user_rec.get("role") == "admin":
         return {m: list(ACTIONS) for m in MODULES}
     perms = {m: list(v) for m, v in ROLE_PERMS.get(user_rec.get("role", "viewer"),
                                                     ROLE_PERMS["viewer"]).items()}
@@ -902,7 +920,14 @@ def guard_save(user_rec, old, new):
                     "landedCosts": ["purch", "inv"],
                     "savedFilters": ["acc", "inv", "sales", "purch", "hr", "pos", "mfg"],
                     "chatterNotes": ["acc", "inv", "sales", "purch", "hr", "pos", "mfg"],
-                    "customFields": ["set", "acc", "inv", "sales", "purch"]}
+                    "customFields": ["set", "acc", "inv", "sales", "purch"],
+              # own-screen basics without opening the other module:
+              # stock quantities for sales/purchasing/POS/manufacturing,
+              # stock operations for manufacturing, payment status for
+              # sales/purchasing document lists
+              "movements": ["inv", "sales", "purch", "pos", "mfg"],
+              "stockOps": ["inv", "mfg"],
+              "payments": ["acc", "sales", "purch"]}
     for coll, module in COLLECTION_MODULE.items():
         modules = MULTI_MODULE.get(coll, [module])
         def can_any(action, modules=modules):
@@ -1026,7 +1051,14 @@ VIEW_MULTI = {"items": ["inv", "sales", "purch", "pos", "mfg"],
               "chatterNotes": ["acc", "inv", "sales", "purch", "hr", "pos", "mfg"],
               "approvals": ["purch", "hr"],
               "landedCosts": ["purch", "inv"],
-              "customFields": ["set", "acc", "inv", "sales", "purch"]}
+              "customFields": ["set", "acc", "inv", "sales", "purch"],
+              # own-screen basics without opening the other module:
+              # stock quantities for sales/purchasing/POS/manufacturing,
+              # stock operations for manufacturing, payment status for
+              # sales/purchasing document lists
+              "movements": ["inv", "sales", "purch", "pos", "mfg"],
+              "stockOps": ["inv", "mfg"],
+              "payments": ["acc", "sales", "purch"]}
 # reference data every working screen needs (names/codes only in practice);
 # accounts stay visible so journals/invoices can label lines, amounts live
 # in journals/payments which are filtered by the acc module.

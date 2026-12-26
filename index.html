@@ -331,6 +331,19 @@ tfoot td{font-weight:700;background:#f2f7f5;border-top:2px solid #d9e9e2}
 @media(max-width:760px){.kanban{grid-template-columns:1fr 1fr}.cmd-overlay{padding-top:4vh}}
 @media(max-width:520px){.kanban{grid-template-columns:1fr}}
 @media print{.filter-chips,.view-toggle,.kpi-strip,.cmd-overlay{display:none!important}}
+
+/* ===== sticky headers/toolbars on every screen =====
+   Root causes fixed: .panel overflow-x:auto made it a scroll container
+   that trapped sticky children, and list control/search bars were not
+   sticky at all. Tables keep their own .table-wrap horizontal scroll. */
+html,body{overflow-x:clip}
+header{position:sticky;top:0;z-index:200}
+.panel{overflow:visible}
+.module-bar{position:sticky;top:var(--hdrH,57px);z-index:90;background:#fff}
+.panel>.control-bar,#main>.control-bar{position:sticky;top:calc(var(--hdrH,57px) + var(--modH,0px));z-index:80;background:#fff;padding-top:10px;box-shadow:0 8px 14px -10px rgba(28,39,51,.25)}
+.panel .list-tools{position:sticky;top:calc(var(--hdrH,57px) + var(--modH,0px) + var(--ctrlH,0px));z-index:75;background:#fff;padding-top:8px}
+.record-head{position:sticky;top:var(--hdrH,60px);z-index:85}
+@media print{header,.module-bar,.control-bar,.list-tools,.record-head{position:static!important;box-shadow:none}}
 </style>
 </head>
 <body>
@@ -579,7 +592,7 @@ window.fetch=function(url,opt){
 const MODULE_NAMES={dash:"التطبيقات",acc:"المحاسبة",inv:"المخزون",sales:"المبيعات",purch:"المشتريات",pos:"نقطة البيع",mfg:"التصنيع",hr:"الموارد البشرية",set:"الإعدادات"};
 const ACTION_NAMES={view:"عرض",create:"إنشاء",edit:"تعديل",delete:"حذف",post:"ترحيل/اعتماد"};
 function isAdminUser(){return !!(ME&&(ME.super||ME.role==="admin"));}
-function can(module,action){if(!ME)return true;if(ME.super)return true;
+function can(module,action){if(!ME)return true;if(ME.super||ME.role==="admin")return true;
  return ((ME.perms||{})[module]||[]).includes(action||"view");}
 function actorName(){return ME?(ME.name||ME.user):"admin";}
 function gs(){return (S&&S.generalSettings)||{};}
@@ -6163,7 +6176,7 @@ async function submitResetUserPw(username){const pw=$("#rp_pw").value;
 function editUser(username){
  const u=USERS_META.users.find(x=>x.username===username);if(!u)return;
  const rolePerms=USERS_META.rolePerms[u.role]||{};
- const eff=m=>(u.perms&&u.perms[m])?u.perms[m]:(rolePerms[m]||[]);
+ const eff=m=>(u.customized&&u.perms&&u.perms[m])?u.perms[m]:(rolePerms[m]||[]);
  openModal(`<h3>تعديل ${esc(u.username)}</h3>
   <div class="grid2">
    <div class="f"><label>الاسم</label><input id="eu_name" value="${esc(u.name)}"></div>
@@ -9174,7 +9187,12 @@ validateOp=function(id){
    left, breadcrumb (module / previous screen) above the title, back first.
    إغلاق/إلغاء are dropped there because رجوع does the same job. */
 function _hdrH(){const h=document.querySelector("header");
- document.documentElement.style.setProperty("--hdrH",(h?h.offsetHeight:60)+"px");}
+ const st=document.documentElement.style;
+ st.setProperty("--hdrH",(h?h.offsetHeight:60)+"px");
+ const mb=document.querySelector("#main .module-bar");
+ st.setProperty("--modH",(mb?mb.offsetHeight+16:0)+"px");
+ const cb=document.querySelector("#main .panel > .control-bar, #main > .control-bar");
+ st.setProperty("--ctrlH",(cb?cb.offsetHeight+16:0)+"px");}
 window.addEventListener("resize",_hdrH);
 function enhanceRecordHead(){
  _hdrH();
@@ -9262,7 +9280,7 @@ function colorizeBadges(root){
   else if(/مؤكد|مرسل|قيد|جزئي|معلّق|معلق|بانتظار/.test(t))b.classList.add("info");
   else if(/مسودة|غير مدفوعة|مستحق|منخفض|تنبيه/.test(t))b.classList.add("warn");});}
 const _uxRender=render;
-render=function(){_uxRender();try{enhanceScreenHead();}catch(e){}};
+render=function(){_uxRender();try{enhanceScreenHead();_hdrH();}catch(e){}};
 let _crumbTimer=null;
 new MutationObserver(()=>{clearTimeout(_crumbTimer);
  _crumbTimer=setTimeout(()=>{try{enhanceScreenHead();colorizeBadges(document.getElementById("box"));}catch(e){}},80);})
@@ -9441,6 +9459,7 @@ function uxSweep(){
  [main,box].forEach(root=>{if(!root)return;
   root.querySelectorAll(".panel > .bar, :scope > .bar").forEach(bar=>{
    bar.classList.add("control-bar");_primaryIn(bar,true);});});
+ try{_hdrH();}catch(e){}
  if(box&&box.children.length){
   const acts=box.querySelector(".record-head .acts");
   if(acts)_primaryIn(acts,false);
@@ -9498,22 +9517,31 @@ function _cmdBuild(){
   ["+ جديد — منتج","إنشاء",()=>{view="inv";invTab="products";render();editProduct();}],
   ["+ جديد — عميل","إنشاء",()=>{view="sales";salesTab="customers";render();editCustomer();}],
  ];
- const items=nav.map(([t,sub,fn])=>({t,sub,fn}));
+ const MOD_OF_SUB={"المحاسبة":"acc","المخزون":"inv","المبيعات":"sales","المشتريات":"purch",
+  "الموارد البشرية":"hr","نقطة البيع":"pos","التصنيع":"mfg","الإعدادات":"set"};
+ const CREATE_MOD={"+ جديد — فاتورة عميل":"acc","+ جديد — فاتورة مورد":"acc",
+  "+ جديد — عرض سعر":"sales","+ جديد — طلب عرض سعر شراء":"purch",
+  "+ جديد — منتج":"inv","+ جديد — عميل":"sales"};
+ const items=nav.filter(([t,sub])=>{
+   if(CREATE_MOD[t])return can(CREATE_MOD[t],"create");
+   const m=MOD_OF_SUB[sub];return !m||can(m,"view");})
+  .map(([t,sub,fn])=>({t,sub,fn}));
  if(!S)return items;
- const add=(arr,label,fmt,fn)=>{(arr||[]).forEach(r=>items.push({t:fmt(r),sub:label,fn:()=>fn(r)}));};
- add(S.customers,"عميل",r=>r.name,r=>viewCustomer(r.id));
- add(S.suppliers,"مورد",r=>r.name,r=>viewVendor(r.id));
- add(S.items,"منتج",r=>r.name+(r.code?" — "+r.code:""),r=>viewProduct(r.id));
- add(S.employees,"موظف",r=>r.name,r=>viewEmployee(r.id));
- add((S.sales||[]).filter(d=>d.kind==="فاتورة"),"فاتورة عميل",
+ const add=(mods,arr,label,fmt,fn)=>{if(!mods.some(m=>can(m,"view")))return;
+  (arr||[]).forEach(r=>items.push({t:fmt(r),sub:label,fn:()=>fn(r)}));};
+ add(["sales","acc"],S.customers,"عميل",r=>r.name,r=>viewCustomer(r.id));
+ add(["purch","acc"],S.suppliers,"مورد",r=>r.name,r=>viewVendor(r.id));
+ add(["inv"],S.items,"منتج",r=>r.name+(r.code?" — "+r.code:""),r=>viewProduct(r.id));
+ add(["hr"],S.employees,"موظف",r=>r.name,r=>viewEmployee(r.id));
+ add(["acc"],(S.sales||[]).filter(d=>d.kind==="فاتورة"),"فاتورة عميل",
   r=>r.no+" — "+partyName("sales",r.party),r=>viewDoc("sales",r.id));
- add((S.purch||[]).filter(d=>d.kind==="فاتورة"),"فاتورة مورد",
+ add(["acc"],(S.purch||[]).filter(d=>d.kind==="فاتورة"),"فاتورة مورد",
   r=>r.no+" — "+partyName("purch",r.party),r=>viewDoc("purch",r.id));
- add((S.sales||[]).filter(d=>d.kind==="عرض سعر"||d.kind==="أمر بيع"),"مبيعات",
+ add(["sales"],(S.sales||[]).filter(d=>d.kind==="عرض سعر"||d.kind==="أمر بيع"),"مبيعات",
   r=>r.no+" — "+customerOf(r.party).name,r=>viewSO(r.id));
- add((S.purch||[]).filter(d=>d.kind==="طلب عرض سعر"||d.kind==="أمر شراء"),"مشتريات",
+ add(["purch"],(S.purch||[]).filter(d=>d.kind==="طلب عرض سعر"||d.kind==="أمر شراء"),"مشتريات",
   r=>r.no+" — "+vendorOf(r.party).name,r=>viewPO(r.id));
- add(S.stockOps,"عملية مخزون",r=>r.no+" — "+(OP_TYPES[r.type]||r.type),r=>viewOp(r.id));
+ add(["inv"],S.stockOps,"عملية مخزون",r=>r.no+" — "+(OP_TYPES[r.type]||r.type),r=>viewOp(r.id));
  return items;
 }
 function openCommand(){
