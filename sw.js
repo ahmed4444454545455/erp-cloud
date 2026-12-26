@@ -1,4 +1,4 @@
-const C="erp-v10";const CORE=["./","index.html","manifest.webmanifest","icon.svg"];
+const C="erp-v11";const CORE=["./","index.html","manifest.webmanifest","icon.svg"];
 const ICONS=["icon-192.png","icon-512.png","icon-maskable-512.png"];
 /* icons cached best-effort: a missing icon must never fail SW install */
 self.addEventListener("install",e=>e.waitUntil(caches.open(C)

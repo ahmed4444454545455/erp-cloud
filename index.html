@@ -277,6 +277,59 @@ th{background:#fff;border-bottom:2px solid #e6ebef}
 tbody tr:nth-child(even) td{background:#fff}
 @media(max-width:760px){main{padding:14px 10px 30px}.modal{padding:10px}.box{padding:18px 16px}.record-head{margin:-18px -16px 0;padding:11px 16px}.status-ribbon{margin:0 -16px 18px;padding:9px 16px}.panel{padding:16px}}
 @media print{.status-ribbon,.record-tabs{display:none!important}.box{box-shadow:none;max-width:none}}
+
+/* ===== Odoo screen-by-screen: chips, kanban, command, KPI strip ===== */
+.cmd-btn{display:inline-flex;align-items:center;gap:7px}
+.cmd-overlay{position:fixed;inset:0;background:rgba(28,39,51,.45);z-index:1300;display:none;align-items:flex-start;justify-content:center;padding:9vh 16px 16px}
+.cmd-overlay.open{display:flex}
+.cmd-box{background:#fff;border-radius:16px;width:100%;max-width:620px;box-shadow:0 24px 60px rgba(0,0,0,.25);overflow:hidden}
+.cmd-box input{width:100%;border:0;border-bottom:1px solid #e6ebef;border-radius:0;padding:17px 20px;font-size:17px;min-height:58px}
+.cmd-box input:focus{outline:0;border-bottom:2px solid #0e7c66}
+.cmd-list{max-height:52vh;overflow:auto;padding:7px}
+.cmd-item{display:flex;align-items:center;gap:10px;width:100%;text-align:right;background:none;border:0;padding:11px 13px;border-radius:10px;cursor:pointer;font-size:15px;color:#1c2733}
+.cmd-item small{margin-inline-start:auto;color:#8a97a3;font-size:12.5px;white-space:nowrap}
+.cmd-item.on,.cmd-item:hover{background:#eef6f3}
+.filter-chips{display:flex;gap:7px;flex-wrap:wrap;align-items:center;margin:0 0 12px}
+.chip{border:1px solid #d5dde4;background:#fff;color:#33414f;border-radius:20px;padding:5px 14px;font-size:13.5px;font-weight:700;cursor:pointer;min-height:34px}
+.chip:hover{border-color:#0e7c66;color:#0e7c66}
+.chip.on{background:#0e7c66;border-color:#0e7c66;color:#fff}
+.chip .x{opacity:.75;margin-inline-start:5px}
+.view-toggle{display:inline-flex;border:1px solid #d5dde4;border-radius:10px;overflow:hidden}
+.view-toggle button{background:#fff;border:0;padding:7px 14px;font-size:13.5px;font-weight:700;color:#5b6a77;cursor:pointer;min-height:37px}
+.view-toggle button.on{background:#33414f;color:#fff}
+.kanban{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:13px}
+.kcard{background:#fff;border:1px solid #dde3e9;border-radius:14px;padding:16px;cursor:pointer;position:relative}
+.kcard:hover{border-color:#0e7c66;box-shadow:0 6px 18px rgba(28,39,51,.08)}
+.kcard .kt{font-weight:700;font-size:16px;margin-bottom:7px;padding-inline-end:26px}
+.kcard .km{color:#5b6a77;font-size:13.5px;line-height:1.85}
+.kcard .km b{color:#33414f}
+.kcard .kchk{position:absolute;top:13px;inset-inline-end:13px}
+.kcard .kcounters{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
+.kcount{background:#eef2f5;color:#33414f;border-radius:16px;padding:2px 11px;font-size:12.5px;font-weight:700}
+.kcount.bad{background:#fbeae8;color:#b3261e}.kcount.ok{background:#e6f2ef;color:#0e7c66}.kcount.warn{background:#fdf0e3;color:#a35b06}
+.kanban-cols{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(250px,1fr);gap:13px;overflow-x:auto;padding-bottom:8px}
+.kcol{background:#f4f6f8;border-radius:14px;padding:11px;min-height:120px}
+.kcol>h4{margin:2px 4px 11px;font-size:14px;color:#475665;display:flex;gap:7px;align-items:center}
+.kcol .kanban{grid-template-columns:1fr}
+.journal-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:14px}
+.jcard{background:#fff;border:1px solid #dde3e9;border-radius:14px;padding:19px}
+.jcard .jt{font-size:17px;font-weight:700;margin-bottom:15px}
+.jcard .jacts{display:flex;gap:8px}
+.op-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:13px;margin-bottom:16px}
+.op-card .op-counters{display:flex;gap:6px;flex-wrap:wrap;margin:9px 0 13px}
+.kpi-strip{display:flex;gap:9px;flex-wrap:wrap;margin:0 0 14px}
+.kpi{background:#f4f6f8;border:1px solid #e6ebef;border-radius:12px;padding:8px 16px;font-size:14px;color:#475665}
+.kpi b{font-size:17px;color:#17212b;margin-inline-start:6px}
+.kpi.bad b{color:#b3261e}
+tfoot td{font-weight:700;background:#f2f7f5;border-top:2px solid #d9e9e2}
+.rel-due{display:block;font-size:12px;color:#8a97a3;font-weight:700}
+.rel-due.late{color:#b3261e}.rel-due.soon{color:#a35b06}
+.set-tabs{display:flex;gap:7px;flex-wrap:wrap;align-items:center}
+.set-search{flex:1 1 220px;max-width:340px}
+.avatar{width:42px;height:42px;border-radius:50%;background:#e6f2ef;color:#0e7c66;font-weight:700;display:flex;align-items:center;justify-content:center;font-size:17px;margin-bottom:9px}
+@media(max-width:760px){.kanban{grid-template-columns:1fr 1fr}.cmd-overlay{padding-top:4vh}}
+@media(max-width:520px){.kanban{grid-template-columns:1fr}}
+@media print{.filter-chips,.view-toggle,.kpi-strip,.cmd-overlay{display:none!important}}
 </style>
 </head>
 <body>
@@ -286,6 +339,7 @@ tbody tr:nth-child(even) td{background:#fff}
   <h1 id="coName">نظام إدارة الأعمال</h1>
   <div class="sp"></div>
   <span id="saveState" style="display:none"></span><span id="meInfo" style="display:none"></span>
+  <button id="cmdBtn" class="btn sec sm cmd-btn" onclick="openCommand()" title="بحث (Ctrl+K)" aria-label="بحث"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>بحث</button>
   <button id="alertBtn" class="btn sec sm" onclick="showAlerts()" title="التنبيهات" aria-label="التنبيهات">🔔<span id="alertBadge" class="alert-badge" style="display:none"></span></button>
   <span class="dd"><button class="btn sec sm" onclick="toggleDD(this)" aria-label="المزيد">⋯</button><span class="dd-menu"><button onclick="changePassword()">كلمة المرور</button></span></span>
   <button class="btn sec sm" onclick="logout()">تسجيل خروج</button>
@@ -1390,7 +1444,7 @@ function renderNav(){
 function resetModule(v){
  if(v==="acc"){accTab="dash";repKind="tb";repAcc="";repParty="";accDocKind="فاتورة";bankKind="";payKindFilter="";}
  else if(v==="inv"){invTab="dash";invOpKind="";invLocView="warehouses";ledgerItem="";}
- else if(v==="sales"){salesTab="dash";salesDocKind="";salesCustView="customers";}
+ else if(v==="sales"){salesTab="dash";salesDocKind="";salesCustView="customers";salesMine=false;}
  else if(v==="purch"){purchTab="dash";purchDocKind="";purchVendView="vendors";agrType="اتفاقية عادية";}
  else if(v==="hr"){hrTab="dash";hrLeaveView="requests";hrLoanKind="سلفة";}
  else if(v==="pos"){posTab="sell";posOrderKind="";}
@@ -2441,11 +2495,19 @@ function journalCard(title,journal,docsKind){
  <button class="btn sec sm" onclick="accTab='${tab}';render()">فتح</button></div>`;
 }
 function accDash(){
- const items=[["invoices","فواتير العملاء"],["bills","فواتير الموردين"],
-  ["payments","الدفعات"],["customers","العملاء"],["vendors","الموردون"],
-  ["entries","القيود اليومية"],["bank","البنك والصندوق"],["reports","التقارير"]];
- $("#accBody").innerHTML=`<div class="apps">${items.map(([k,t])=>
-  `<button class="app-card" onclick="accTab='${k}';render()">${t}</button>`).join("")}</div>`;
+ const card=(t,tab,newCall)=>`<div class="jcard"><div class="jt">${t}</div>
+  <div class="jacts"><button class="btn sm" onclick="accTab='${tab}';render()">فتح</button>
+  ${newCall?`<button class="btn sec sm" onclick="${newCall}">+ جديد</button>`:""}</div></div>`;
+ $("#accBody").innerHTML=`<div class="journal-cards">
+  ${card("فواتير العملاء","invoices","editDoc('sales')")}
+  ${card("فواتير الموردين","bills","editDoc('purch')")}
+  ${card("الدفعات","payments","")}
+  ${card("القيود اليومية","entries","editJournal()")}
+  ${card("البنك والصندوق","bank","")}
+  ${card("العملاء","customers","editCustomer()")}
+  ${card("الموردون","vendors","editVendor()")}
+  ${card("التقارير","reports","")}
+ </div>`;
 }
 function accDocs(kind){
  const m=DOCMETA[kind],credit=accDocKind==="إشعار دائن";
@@ -3298,12 +3360,13 @@ function invDash(){
  const exp=expiryAlerts(S,today(),+ms("inv").expiryAlertDays||30);
  const card=(type)=>{const ops=S.stockOps.filter(o=>o.type===type);
   const pend=ops.filter(o=>o.state==="draft"||o.state==="confirmed").length;
-  return `<div class="card"><div class="t">${OP_TYPES[type]}</div><div class="v num">${ops.length}</div>
-  <div style="color:#7a8794;font-size:13px;margin:6px 0">مسودة/قيد التنفيذ: ${pend}</div>
+  const late=ops.filter(o=>(o.state==="draft"||o.state==="confirmed")&&(o.scheduledDate||o.date)<today()).length;
+  return `<div class="card op-card"><div class="t">${OP_TYPES[type]}</div><div class="v num">${ops.length}</div>
+  <div class="op-counters"><span class="kcount ${pend?"warn":"ok"}">بانتظار التنفيذ: ${pend}</span>${late?`<span class="kcount bad">متأخرة: ${late}</span>`:""}</div>
   <button class="btn sec sm" onclick="invOpKind='${type}';invTab='ops';render()">فتح</button>
   <button class="btn sm" onclick="editOp('${type}')">+ جديد</button></div>`;};
  $("#invBody").innerHTML=`
- <div class="cards">${card("receipt")}${card("delivery")}${card("transfer")}${card("adjustment")}${card("scrap")}</div>
+ <div class="op-cards">${card("receipt")}${card("delivery")}${card("transfer")}${card("adjustment")}${card("scrap")}</div>
  <div class="cards">
   <div class="card"><div class="t">قيمة المخزون (${S.invSettings.valuation==="fifo"?"FIFO":"متوسط التكلفة"})</div>
    <div class="v num">${fmt(val.total)} <small>${cur()}</small></div>
@@ -4092,34 +4155,15 @@ function vPurch(){
  ({dash:purchDash,orders:purchOrders,vendors:purchVendors,agreements:purchAgreements,products:()=>invProducts("purchBody"),analysis:purchAnalysis,advanced:()=>advView("purch","purchBody"),settings:()=>{$("#purchBody").innerHTML=moduleSettingsPanel("purch");}}[purchTab]||purchDash)();
 }
 function purchDash(){
- const rfqs=S.purch.filter(d=>d.kind==="طلب عرض سعر"&&["draft","sent"].includes(d.state));
- const pos=S.purch.filter(d=>d.kind==="أمر شراء"&&d.state==="confirmed");
- const toReceive=pos.filter(d=>poRemainingTotals(d).toReceive>0);
- const toBill=S.purch.filter(d=>d.kind==="أمر شراء"&&["confirmed","done"].includes(d.state)&&poRemainingTotals(d).toBill>0);
- const sug=reorderSuggestions(S);
- const late=pos.filter(d=>d.lines.some(l=>poLineStatus(S,d,l).toReceive>0&&(l.expectedDate||d.expectedDate)<today()));
- $("#purchBody").innerHTML=`
- <div class="cards">
-  <div class="card"><div class="t">طلبات عرض سعر</div><div class="v num">${rfqs.length}</div>
-   <div style="color:#7a8794;font-size:13px">${fmt(rfqs.reduce((t,d)=>t+calcDoc(d.lines,d.discount,d.vat).total,0))} ر.س</div>
-   <button class="btn sec sm" onclick="purchDocKind='طلب عرض سعر';purchTab='orders';render()">فتح</button></div>
-  <div class="card"><div class="t">أوامر شراء مؤكدة</div><div class="v num">${pos.length}</div>
-   <div style="color:#7a8794;font-size:13px">${fmt(pos.reduce((t,d)=>t+calcDoc(d.lines,d.discount,d.vat).total,0))} ر.س</div></div>
-  <div class="card"><div class="t">بانتظار الاستلام</div><div class="v num">${toReceive.length}</div>
-   <div style="color:#7a8794;font-size:13px">متأخرة: ${late.length} · أذون استلام مسودة: ${S.stockOps.filter(o=>o.type==="receipt"&&o.poId&&(o.state==="draft"||o.state==="confirmed")).length}</div></div>
-  <div class="card"><div class="t">بانتظار الفوترة</div><div class="v num">${toBill.length}</div>
-   <div style="color:#7a8794;font-size:13px">${fmt(toBill.reduce((t,d)=>t+calcDoc(d.lines,d.discount,d.vat).total,0))} ر.س</div></div>
-  <div class="card"><div class="t">فواتير موردين مرحّلة (الشهر)</div><div class="v num">${fmt(S.purch.filter(d=>d.posted&&d.kind==="فاتورة"&&(d.date||"").startsWith(today().slice(0,7))).reduce((t,d)=>t+calcDoc(d.lines,d.discount,d.vat).total,0))} <small>ر.س</small></div>
-   <div style="color:#7a8794;font-size:13px">ذمم موردين: ${fmt(outstandingAsOf("purch","").total)} ر.س</div></div>
-  <div class="card"><div class="t">مقترحات إعادة الطلب</div><div class="v num">${sug.length}</div>
-   <button class="btn sec sm" onclick="createPurchaseSuggestion()" ${sug.length?"":"disabled"}>إنشاء طلب عرض سعر</button></div>
- </div>
- <div class="panel"><h3>أوامر بانتظار الاستلام أو الفوترة</h3>
- ${tbl(["الأمر","المورد","المتوقع","للاستلام","للفوترة","الإجمالي","الحالة"],
-  [...new Set([...toReceive,...toBill])].map(d=>{const r=poRemainingTotals(d);
-   return `<tr${rowOpen(`viewPO('${d.id}')`)}><td>${esc(d.no)}</td><td>${esc(vendorOf(d.party).name)}</td><td>${d.expectedDate||""}</td>
-   <td class="num">${r.toReceive}</td><td class="num">${r.toBill}</td>
-   <td class="num">${fmt(calcDoc(d.lines,d.discount,d.vat).total)}</td><td>${poBadge(d.state,d)}</td></tr>`;}))}
+ const card=(t,call)=>`<div class="jcard"><div class="jt">${t}</div>
+  <div class="jacts"><button class="btn sm" onclick="${call}">فتح</button></div></div>`;
+ $("#purchBody").innerHTML=`<div class="journal-cards">
+  ${card("طلبات عرض الأسعار","purchDocKind='طلب عرض سعر';purchTab='orders';render()")}
+  ${card("أوامر الشراء","purchDocKind='أمر شراء';purchTab='orders';render()")}
+  ${card("الموردون","purchTab='vendors';render()")}
+  ${card("اتفاقيات الشراء","purchTab='agreements';render()")}
+  ${card("المنتجات","purchTab='products';render()")}
+  ${card("التقارير","purchTab='analysis';render()")}
  </div>`;
 }
 function purchOrders(){
@@ -4129,6 +4173,14 @@ function purchOrders(){
   ${bulkBar("purchOrd")}
   <button class="btn sec sm" onclick="exportPurchases()">تصدير Excel</button>
   <button class="btn sm" onclick="editPO()">+ جديد</button></div>
+ ${(()=>{const rfq=S.purch.filter(d=>d.kind==="طلب عرض سعر"&&["draft","sent"].includes(d.state)).length;
+   const conf=S.purch.filter(d=>d.kind==="أمر شراء"&&d.state==="confirmed");
+   const wait=conf.filter(d=>poRemainingTotals(d).toReceive>0).length;
+   const late=conf.filter(d=>poRemainingTotals(d).toReceive>0&&(d.expectedDate||"")<today()).length;
+   return `<div class="kpi-strip"><span class="kpi">طلبات عرض سعر<b>${rfq}</b></span>
+    <span class="kpi">أوامر مؤكدة<b>${conf.length}</b></span>
+    <span class="kpi">بانتظار الاستلام<b>${wait}</b></span>
+    <span class="kpi ${late?"bad":""}">متأخرة<b>${late}</b></span></div>`;})()}
  ${tbl([chkHead("purchOrd"),"الرقم","التاريخ","النوع","المورد","المتوقع","الإجمالي","الحالة"],
   docs.map(d=>{const t=calcDoc(d.lines,d.discount,d.vat);const isPO=true;
    const match=isPO&&d.kind==="أمر شراء"?threeWayMatch(S,d):null;
@@ -4458,7 +4510,7 @@ function exportPurchAnalysis(){
 
 
 /* ---------- sales v2 (Odoo-style) ---------- */
-let salesTab="dash";
+let salesTab="dash",salesMine=false;
 const SO_STATES={draft:"مسودة",sent:"مرسل",confirmed:"مؤكد",done:"مكتمل",cancel:"ملغي"};
 const soBadge=(st,d)=>`<span class="badge ${st==="done"||st==="confirmed"?"ok":st==="cancel"?"warn":""}">${d&&["confirmed","done"].includes(st)?soProgressLabel(d):(SO_STATES[st]||st)}</span>`;
 function customerOf(id){return S.customers.find(c=>c.id===id)||{name:"—",paymentTermsDays:30,creditLimit:0,pricelist:[]};}
@@ -4543,9 +4595,11 @@ function salesToInvoice(){
  </div>`;
 }
 function salesOrders(){
- const docs=S.sales.filter(d=>(d.kind==="عرض سعر"||d.kind==="أمر بيع")&&(!salesDocKind||d.kind===salesDocKind)).slice().reverse();
+ const docs=S.sales.filter(d=>(d.kind==="عرض سعر"||d.kind==="أمر بيع")&&(!salesDocKind||d.kind===salesDocKind)
+  &&(!salesMine||(d.salesperson||"")===actorName())).slice().reverse();
  $("#salesBody").innerHTML=`<div class="panel"><div class="bar">
   <h3 style="margin:0">${salesDocKind==="عرض سعر"?"عروض الأسعار":salesDocKind==="أمر بيع"?"أوامر البيع":"عروض الأسعار وأوامر البيع"}</h3><div class="sp"></div>
+  <button class="chip ${salesMine?"on":""}" onclick="salesMine=!salesMine;render()">عروضي</button>
   ${bulkBar("salesOrd")}
   <button class="btn sec sm" onclick="exportSales()">تصدير Excel</button>
   <button class="btn sm" onclick="editSO()">+ جديد</button></div>
@@ -5958,8 +6012,8 @@ function vSet(){
   ["data","البيانات"]];
  if(!setTabs.some(([k])=>k===setTab))setTab="general";
  $("#main").innerHTML=`<h2>الإعدادات</h2>
- <div class="bar module-bar"><span class="dd"><button class="btn on sm" aria-haspopup="true" onclick="toggleDD(this)">الإعدادات ▾</button>
- <span class="dd-menu"><span class="dd-head">الإعدادات</span>${setTabs.map(([k,t])=>`<button class="${setTab===k?"on":""}" ${setTab===k?'aria-current="page"':""} onclick="setTab='${k}';render()">${t}</button>`).join("")}</span></span></div>
+ <div class="bar module-bar"><div class="set-tabs">${setTabs.map(([k,t])=>`<button class="btn sec sm ${setTab===k?"on":""}" ${setTab===k?'aria-current="page"':""} onclick="setTab='${k}';render()">${t}</button>`).join("")}</div>
+ <div class="sp"></div><input type="search" class="set-search" placeholder="بحث في الإعدادات…" aria-label="بحث في الإعدادات" oninput="settingsSearch(this.value)"></div>
  <div class="panel" data-set="general"><h3>الإعدادات العامة</h3>
  <div class="grid2">
   <div class="f"><label>اسم الشركة</label><input id="c_name" value="${esc(S.company.name)}"></div>
@@ -9353,6 +9407,262 @@ let _uxTimer=null;
 new MutationObserver(()=>{clearTimeout(_uxTimer);
  _uxTimer=setTimeout(()=>{try{uxSweep();}catch(e){}},130);})
  .observe(document.body,{childList:true,subtree:true});
+
+
+/* ===== Odoo screen-by-screen layer: command search, filter chips,
+   kanban/list views, totals footer, relative due dates.
+   Own Arabic RTL touch; essentials only, nothing deleted. ===== */
+const _viewPref={};
+function settingsSearch(q){
+ q=ltNorm(q||"");
+ document.querySelectorAll("#main [data-set]").forEach(panel=>{
+  if(!q){panel.style.display=panel.dataset.set===setTab?"":"none";
+   panel.querySelectorAll(".f").forEach(f=>f.style.display="");return;}
+  let any=false;
+  panel.querySelectorAll(".f").forEach(f=>{
+   const hit=ltNorm(f.textContent).includes(q);
+   f.style.display=hit?"":"none";if(hit)any=true;});
+  if(!panel.querySelector(".f"))any=ltNorm(panel.textContent).includes(q);
+  panel.style.display=any?"":"none";});
+}
+/* --- unified search / command palette (Ctrl+K) --- */
+let _cmdItems=[],_cmdIdx=0;
+function _cmdBuild(){
+ const nav=[
+  ["الرئيسية","",()=>go("dash")],
+  ["المحاسبة — فواتير العملاء","المحاسبة",()=>{view="acc";accTab="invoices";render();}],
+  ["المحاسبة — فواتير الموردين","المحاسبة",()=>{view="acc";accTab="bills";render();}],
+  ["المحاسبة — الدفعات","المحاسبة",()=>{view="acc";accTab="payments";render();}],
+  ["المحاسبة — القيود اليومية","المحاسبة",()=>{view="acc";accTab="entries";render();}],
+  ["المحاسبة — البنك والصندوق","المحاسبة",()=>{view="acc";accTab="bank";render();}],
+  ["المحاسبة — التقارير","المحاسبة",()=>{view="acc";accTab="reports";render();}],
+  ["المخزون — المنتجات","المخزون",()=>{view="inv";invTab="products";render();}],
+  ["المخزون — العمليات","المخزون",()=>{view="inv";invTab="ops";render();}],
+  ["المخزون — الجرد","المخزون",()=>{view="inv";invTab="count";render();}],
+  ["المبيعات — عروض وأوامر البيع","المبيعات",()=>{view="sales";salesTab="orders";render();}],
+  ["المبيعات — عروضي","المبيعات",()=>{view="sales";salesTab="orders";salesMine=true;render();}],
+  ["المبيعات — العملاء","المبيعات",()=>{view="sales";salesTab="customers";render();}],
+  ["المشتريات — طلبات وأوامر الشراء","المشتريات",()=>{view="purch";purchTab="orders";render();}],
+  ["المشتريات — الموردون","المشتريات",()=>{view="purch";purchTab="vendors";render();}],
+  ["الموارد البشرية — الموظفون","الموارد البشرية",()=>{view="hr";hrTab="employees";render();}],
+  ["الموارد البشرية — الرواتب","الموارد البشرية",()=>{view="hr";hrTab="payroll";render();}],
+  ["نقطة البيع","نقطة البيع",()=>go("pos")],
+  ["التصنيع","التصنيع",()=>go("mfg")],
+  ["الإعدادات","الإعدادات",()=>go("set")],
+  ["+ جديد — فاتورة عميل","إنشاء",()=>{view="acc";accTab="invoices";render();editDoc("sales");}],
+  ["+ جديد — فاتورة مورد","إنشاء",()=>{view="acc";accTab="bills";render();editDoc("purch");}],
+  ["+ جديد — عرض سعر","إنشاء",()=>{view="sales";salesTab="orders";render();editSO();}],
+  ["+ جديد — طلب عرض سعر شراء","إنشاء",()=>{view="purch";purchTab="orders";render();editPO();}],
+  ["+ جديد — منتج","إنشاء",()=>{view="inv";invTab="products";render();editProduct();}],
+  ["+ جديد — عميل","إنشاء",()=>{view="sales";salesTab="customers";render();editCustomer();}],
+ ];
+ const items=nav.map(([t,sub,fn])=>({t,sub,fn}));
+ if(!S)return items;
+ const add=(arr,label,fmt,fn)=>{(arr||[]).forEach(r=>items.push({t:fmt(r),sub:label,fn:()=>fn(r)}));};
+ add(S.customers,"عميل",r=>r.name,r=>viewCustomer(r.id));
+ add(S.suppliers,"مورد",r=>r.name,r=>viewVendor(r.id));
+ add(S.items,"منتج",r=>r.name+(r.code?" — "+r.code:""),r=>viewProduct(r.id));
+ add(S.employees,"موظف",r=>r.name,r=>viewEmployee(r.id));
+ add((S.sales||[]).filter(d=>d.kind==="فاتورة"),"فاتورة عميل",
+  r=>r.no+" — "+partyName("sales",r.party),r=>viewDoc("sales",r.id));
+ add((S.purch||[]).filter(d=>d.kind==="فاتورة"),"فاتورة مورد",
+  r=>r.no+" — "+partyName("purch",r.party),r=>viewDoc("purch",r.id));
+ add((S.sales||[]).filter(d=>d.kind==="عرض سعر"||d.kind==="أمر بيع"),"مبيعات",
+  r=>r.no+" — "+customerOf(r.party).name,r=>viewSO(r.id));
+ add((S.purch||[]).filter(d=>d.kind==="طلب عرض سعر"||d.kind==="أمر شراء"),"مشتريات",
+  r=>r.no+" — "+vendorOf(r.party).name,r=>viewPO(r.id));
+ add(S.stockOps,"عملية مخزون",r=>r.no+" — "+(OP_TYPES[r.type]||r.type),r=>viewOp(r.id));
+ return items;
+}
+function openCommand(){
+ let ov=document.getElementById("cmdOverlay");
+ if(!ov){ov=document.createElement("div");ov.id="cmdOverlay";ov.className="cmd-overlay";
+  ov.innerHTML=`<div class="cmd-box"><input id="cmdInput" type="search" placeholder="بحث…" aria-label="بحث">
+   <div class="cmd-list" id="cmdList"></div></div>`;
+  ov.addEventListener("click",e=>{if(e.target===ov)closeCommand();});
+  document.body.appendChild(ov);
+  const inp=ov.querySelector("#cmdInput");
+  inp.addEventListener("input",()=>_cmdDraw(inp.value));
+  inp.addEventListener("keydown",e=>{
+   if(e.key==="Escape")closeCommand();
+   else if(e.key==="ArrowDown"){e.preventDefault();_cmdIdx=Math.min(_cmdIdx+1,_cmdItems.length-1);_cmdMark();}
+   else if(e.key==="ArrowUp"){e.preventDefault();_cmdIdx=Math.max(_cmdIdx-1,0);_cmdMark();}
+   else if(e.key==="Enter"&&_cmdItems[_cmdIdx]){const it=_cmdItems[_cmdIdx];closeCommand();it.fn();}});}
+ ov.classList.add("open");
+ const inp=ov.querySelector("#cmdInput");inp.value="";_cmdDraw("");setTimeout(()=>inp.focus(),30);
+}
+function closeCommand(){const ov=document.getElementById("cmdOverlay");if(ov)ov.classList.remove("open");}
+function _cmdDraw(q){
+ const nq=ltNorm(q||"");
+ _cmdItems=_cmdBuild().filter(it=>!nq||ltNorm(it.t+" "+it.sub).includes(nq)).slice(0,40);
+ _cmdIdx=0;
+ const list=document.getElementById("cmdList");if(!list)return;
+ list.innerHTML=_cmdItems.length?_cmdItems.map((it,i)=>
+  `<button type="button" class="cmd-item ${i===0?"on":""}" data-i="${i}">${esc(it.t)}<small>${esc(it.sub)}</small></button>`).join("")
+  :'<div class="empty">لا توجد نتائج</div>';
+ list.querySelectorAll(".cmd-item").forEach(b=>b.addEventListener("click",()=>{
+  const it=_cmdItems[+b.dataset.i];closeCommand();if(it)it.fn();}));
+}
+function _cmdMark(){
+ document.querySelectorAll("#cmdList .cmd-item").forEach((b,i)=>{
+  b.classList.toggle("on",i===_cmdIdx);
+  if(i===_cmdIdx)b.scrollIntoView({block:"nearest"});});
+}
+document.addEventListener("keydown",e=>{
+ if((e.ctrlKey||e.metaKey)&&String(e.key).toLowerCase()==="k"){e.preventDefault();openCommand();}
+ else if(e.key==="Escape")closeCommand();});
+
+/* --- filter chips from the list toolbar selects --- */
+function _filterChips(panel){
+ const tools=panel.querySelector(":scope .list-tools");
+ if(!tools||panel.querySelector(":scope .filter-chips"))return;
+ const sels=[...tools.querySelectorAll("select")];
+ if(!sels.length)return;
+ const wrap=document.createElement("div");wrap.className="filter-chips";
+ const draw=()=>{
+  wrap.innerHTML="";
+  sels.forEach(sel=>{
+   const label=(sel.getAttribute("aria-label")||"").trim();
+   [...sel.options].slice(1,9).forEach(opt=>{
+    const chip=document.createElement("button");chip.type="button";
+    chip.className="chip"+(sel.value===opt.value?" on":"");
+    chip.textContent=label&&label!=="الحالة"?label+": "+opt.textContent:opt.textContent;
+    chip.onclick=()=>{sel.value=sel.value===opt.value?"":opt.value;
+     sel.dispatchEvent(new Event("change",{bubbles:true}));draw();};
+    wrap.appendChild(chip);});});
+  wrap.style.display=wrap.children.length?"":"none";};
+ sels.forEach(sel=>sel.addEventListener("change",draw));
+ tools.after(wrap);draw();
+}
+/* --- relative due dates --- */
+function _relDue(panel){
+ const table=panel.querySelector("table");if(!table)return;
+ const heads=[...table.querySelectorAll("thead th")].map(h=>h.textContent.trim());
+ const cols=heads.map((h,i)=>/الاستحقاق|المتوقع|التسليم|الصلاحية|انتهاء/.test(h)?i:-1).filter(i=>i>=0);
+ if(!cols.length)return;
+ const t0=new Date(today()+"T00:00:00Z");
+ table.querySelectorAll("tbody > tr").forEach(row=>{
+  if(row.classList.contains("lt-empty"))return;
+  cols.forEach(ci=>{
+   const cell=row.children[ci];if(!cell||cell.querySelector(".rel-due"))return;
+   const m=/(\d{4})-(\d{2})-(\d{2})/.exec(cell.textContent);if(!m)return;
+   const days=Math.round((new Date(m[0]+"T00:00:00Z")-t0)/86400000);
+   const sp=document.createElement("span");
+   sp.className="rel-due"+(days<0?" late":days<=3?" soon":"");
+   sp.textContent=days<0?"متأخر منذ "+(-days)+" يوم":days===0?"اليوم":"بعد "+days+" يوم";
+   cell.appendChild(sp);});});
+}
+/* --- totals footer for numeric list columns (visible rows) --- */
+function _totalsFooter(panel){
+ const table=panel.querySelector("table");if(!table||table.dataset.totDone)return;
+ const heads=[...table.querySelectorAll("thead th")].map(h=>h.textContent.trim());
+ const moneyCols=heads.map((h,i)=>/الإجمالي|المبلغ|المتبقي|المدفوع|المسوّى|غير مسوّى|القيمة|مدين|دائن|التعرض|الأساسي|البدلات/.test(h)?i:-1)
+  .filter(i=>i>=0);
+ if(!moneyCols.length)return;
+ table.dataset.totDone="1";
+ const foot=document.createElement("tfoot");
+ const tr=document.createElement("tr");
+ tr.innerHTML=heads.map((h,i)=>`<td class="${moneyCols.includes(i)?"num":""}">${i===heads.findIndex(x=>x)?"الإجمالي":""}</td>`).join("");
+ foot.appendChild(tr);table.appendChild(foot);
+ const num=v=>{const n=parseFloat(String(v).replace(/,/g,"").replace(/[^\d.\-()]/g,""));
+  return isNaN(n)?0:(String(v).includes("(")?-Math.abs(n):n);};
+ const calc=()=>{
+  const rows=[...table.querySelectorAll("tbody > tr")].filter(r=>
+   r.style.display!=="none"&&!r.classList.contains("lt-empty"));
+  moneyCols.forEach(ci=>{
+   tr.children[ci].textContent=fmt(rows.reduce((t,r)=>t+num(r.children[ci]?r.children[ci].textContent:""),0));});};
+ panel.querySelectorAll(".list-tools input,.list-tools select").forEach(el=>{
+  el.addEventListener("input",()=>setTimeout(calc,60));
+  el.addEventListener("change",()=>setTimeout(calc,60));});
+ calc();
+}
+/* --- kanban / list views --- */
+function _cardFromRow(row,heads,titleCol){
+ const cells=[...row.children];
+ const title=(cells[titleCol]?cells[titleCol].textContent:"").trim()||"—";
+ const meta=[],counters=[];
+ heads.forEach((h,i)=>{
+  if(i===titleCol||!h)return;
+  const cell=cells[i];if(!cell)return;
+  const badges=[...cell.querySelectorAll(".badge")].map(b=>b.textContent.trim()).filter(Boolean);
+  const txt=cell.textContent.replace(/\s+/g," ").trim();
+  if(h==="الحالة"||badges.length&&txt.length<40)
+   badges.forEach(b=>counters.push(b));
+  else if(txt&&txt!=="—"&&meta.length<4)meta.push([h,txt]);});
+ const card=document.createElement("div");card.className="kcard";
+ const chk=row.querySelector("input.bulkchk");
+ card.innerHTML=`<div class="avatar">${esc(title.slice(0,1))}</div>
+  <div class="kt">${esc(title)}</div>
+  <div class="km">${meta.map(([h,v])=>`${esc(h)}: <b>${esc(v)}</b>`).join("<br>")}</div>
+  ${counters.length?`<div class="kcounters">${counters.map(c=>
+   `<span class="kcount ${/متأخر|ملغ|منخفض|تجاوز/.test(c)?"bad":/مرحّل|مدفوعة|مفوترة|نشط|متوفر|مكتمل/.test(c)?"ok":/مسودة|مستحق|جزئي/.test(c)?"warn":""}">${esc(c)}</span>`).join("")}</div>`:""}`;
+ if(chk){const c=document.createElement("input");c.type="checkbox";c.className="bulkchk kchk";
+  c.dataset.scope=chk.dataset.scope;c.value=chk.value;c.title="تحديد للحذف الجماعي";
+  c.addEventListener("click",e=>e.stopPropagation());card.appendChild(c);}
+ card.addEventListener("click",e=>{
+  if(e.target.closest("input,button,a,select"))return;row.click();});
+ return card;
+}
+function _kanban(panel){
+ const bar=panel.querySelector(":scope > .bar");if(!bar||bar.querySelector(".view-toggle"))return;
+ const table=panel.querySelector("table");if(!table)return;
+ const title=(bar.querySelector("h3")?.textContent||"").trim();
+ const flat=/^(العملاء|المنتجات|الموظفون|الموردون)$/.test(title);
+ const heads=[...table.querySelectorAll("thead th")].map(h=>h.textContent.trim());
+ const statusCol=heads.indexOf("الحالة");
+ if(!flat&&statusCol<0)return;
+ if(table.querySelector("tbody input:not([type=checkbox]),tbody select"))return;
+ const titleCol=flat?heads.findIndex(h=>/العميل|المنتج|الموظف|المورد/.test(h))
+  :Math.max(0,heads.findIndex(h=>/الرقم|الأمر|المرجع/.test(h)));
+ const key=title||"list";
+ if(_viewPref[key]===undefined)_viewPref[key]=flat?"kanban":"list";
+ const tog=document.createElement("span");tog.className="view-toggle";
+ tog.innerHTML=`<button type="button" data-v="list">قائمة</button><button type="button" data-v="kanban">بطاقات</button>`;
+ const newBtn=[...bar.children].find(el=>/^\+\s*جديد/.test((el.textContent||"").trim()));
+ if(newBtn)bar.insertBefore(tog,newBtn);else bar.appendChild(tog);
+ const wrap=table.closest(".table-wrap")||table;
+ let board=null;
+ const draw=()=>{
+  const mode=_viewPref[key];
+  tog.querySelectorAll("button").forEach(b=>b.classList.toggle("on",b.dataset.v===mode));
+  if(board){board.remove();board=null;}
+  if(mode==="list"){wrap.style.display="";return;}
+  wrap.style.display="none";
+  const rows=[...table.querySelectorAll("tbody > tr")].filter(r=>
+   r.style.display!=="none"&&!r.classList.contains("lt-empty"));
+  board=document.createElement("div");
+  if(!rows.length){board.className="empty";board.textContent="لا توجد بيانات";}
+  else if(flat){board.className="kanban";
+   rows.forEach(r=>board.appendChild(_cardFromRow(r,heads,titleCol)));}
+  else{board.className="kanban-cols";
+   const groups={};
+   rows.forEach(r=>{const st=(r.children[statusCol]?.textContent||"").replace(/\s+/g," ").trim()||"—";
+    (groups[st]=groups[st]||[]).push(r);});
+   Object.entries(groups).forEach(([st,rs])=>{
+    const col=document.createElement("div");col.className="kcol";
+    col.innerHTML=`<h4>${esc(st)}<span class="kcount">${rs.length}</span></h4>`;
+    const inner=document.createElement("div");inner.className="kanban";
+    rs.forEach(r=>inner.appendChild(_cardFromRow(r,heads,titleCol)));
+    col.appendChild(inner);board.appendChild(col);});}
+  wrap.after(board);};
+ tog.querySelectorAll("button").forEach(b=>b.onclick=()=>{
+  _viewPref[key]=b.dataset.v;draw();});
+ panel.querySelectorAll(".list-tools input,.list-tools select").forEach(el=>{
+  el.addEventListener("input",()=>setTimeout(()=>{if(_viewPref[key]==="kanban")draw();},80));
+  el.addEventListener("change",()=>setTimeout(()=>{if(_viewPref[key]==="kanban")draw();},80));});
+ draw();
+}
+function odooSweep(){
+ const main=document.getElementById("main");if(!main)return;
+ main.querySelectorAll(".panel").forEach(panel=>{
+  try{_filterChips(panel);_relDue(panel);_totalsFooter(panel);_kanban(panel);}catch(e){}});
+ colorizeBadges(main);
+}
+let _odooTimer=null;
+new MutationObserver(()=>{clearTimeout(_odooTimer);
+ _odooTimer=setTimeout(()=>{try{odooSweep();}catch(e){}},170);})
+ .observe(document.getElementById("main"),{childList:true,subtree:true});
+
 
 setLoading(true);checkAuth().then(async ok=>{if(ok){await load();applyHash();render();}}).finally(()=>setLoading(false));
 </script>
