@@ -538,6 +538,44 @@ function seed(){const d=today();return{
  employees:[{id:"e1",name:"موظف تجريبي",job:"محاسب",department:"dep1",manager:"",salary:5000,basic:5000,housing:0,transport:0,otherAllowance:0,phone:"",hire:d,contractStart:d,contractEnd:"",nationality:"",iqamaNo:"",iqamaExpiry:"",passportNo:"",passportExpiry:"",healthExpiry:"",gosiApplicable:true,active:true,iban:"",bankName:""}]
 };}
 let S=null,view="dash",saveTimer=null,ME=null,permWarned=false;
+/* Identity pin: this tab is locked to the user+company it signed in
+   with. The session cookie is shared by every tab of the browser, so
+   signing in as another user in another tab used to silently switch
+   this tab too (on reload / save-conflict / checkAuth). Now a changed
+   identity blocks the tab instead of being adopted. Only an explicit
+   login or company switch in THIS tab may change the pin. */
+let _pin=null;
+try{_pin=sessionStorage.getItem("erpIdentityPin")||null;}catch(e){}
+function identityOf(m){return m?m.user+"@"+((m.company&&m.company.id)||"default"):null;}
+function setPin(id){_pin=id;try{id?sessionStorage.setItem("erpIdentityPin",id):sessionStorage.removeItem("erpIdentityPin");}catch(e){}}
+let _identityBlocked=false;
+function showIdentityBlock(newId){
+ if(_identityBlocked)return;_identityBlocked=true;
+ const d=document.createElement("div");
+ d.id="identityBlock";
+ d.style.cssText="position:fixed;inset:0;z-index:99999;background:rgba(20,28,38,.72);display:flex;align-items:center;justify-content:center;padding:20px";
+ d.innerHTML='<div style="background:#fff;border-radius:14px;max-width:420px;width:100%;padding:24px;text-align:center">'
+  +'<h3 style="margin:0 0 10px">تغيّر المستخدم</h3>'
+  +'<p style="margin:0 0 18px;line-height:1.8">تم تسجيل الدخول بمستخدم آخر في هذا المتصفح. هذه الشاشة ما زالت على المستخدم السابق ولم يتم تبديلها.</p>'
+  +'<button class="btn" id="idBlockContinue" style="margin:4px">المتابعة بالمستخدم الجديد</button>'
+  +'<button class="btn sec" id="idBlockLogout" style="margin:4px">تسجيل خروج</button></div>';
+ document.body.appendChild(d);
+ document.getElementById("idBlockContinue").onclick=()=>{setPin(null);location.reload();};
+ document.getElementById("idBlockLogout").onclick=async()=>{setPin(null);try{await fetch("/api/logout",{method:"POST"});}catch(e){}location.reload();};
+}
+const _rawFetch=window.fetch.bind(window);
+window.fetch=function(url,opt){
+ try{
+  const u=String(url&&url.url||url||"");
+  const method=((opt&&opt.method)||"GET").toUpperCase();
+  if(_pin&&method!=="GET"&&u.includes("/api/")&&!u.includes("/api/login")&&!u.includes("/api/logout")){
+   opt=Object.assign({},opt);
+   const h=new Headers((opt&&opt.headers)||{});
+   h.set("X-ERP-Identity",_pin);opt.headers=h;
+  }
+ }catch(e){}
+ return _rawFetch(url,opt);
+};
 const MODULE_NAMES={dash:"التطبيقات",acc:"المحاسبة",inv:"المخزون",sales:"المبيعات",purch:"المشتريات",pos:"نقطة البيع",mfg:"التصنيع",hr:"الموارد البشرية",set:"الإعدادات"};
 const ACTION_NAMES={view:"عرض",create:"إنشاء",edit:"تعديل",delete:"حذف",post:"ترحيل/اعتماد"};
 function isAdminUser(){return !!(ME&&(ME.super||ME.role==="admin"));}
@@ -586,6 +624,7 @@ function save(){auditDiff();saveState("جارٍ الحفظ…");
  saveTimer=setTimeout(()=>{if(window._saving){saveTimer=setTimeout(save,300);return;}window._saving=true;try{fetch("/api/data",{method:"POST",headers:{"Content-Type":"application/json"},body:_body})
  .then(async r=>{const j=await r.json().catch(()=>({}));
   if(r.status===401)checkAuth();
+  else if(r.status===409&&j.error==="identity_changed"){saveState("تغيّر المستخدم");showIdentityBlock();}
   else if(r.status===409){saveState("تعارض حفظ");
    location.reload();}
   else if(r.status===403&&!permWarned){permWarned=true;
@@ -602,17 +641,19 @@ async function load(){
   if(ME&&ME.company&&ME.company.name)S.company.name=ME.company.name;}
  migrate();save();
 }
-async function checkAuth(){try{const r=await fetch("/api/me");
-  if(r.ok){ME=await r.json();document.getElementById("login").style.display="none";return true;}}catch(e){}
+async function checkAuth(allowChange){try{const r=await fetch("/api/me");
+  if(r.ok){const m=await r.json();const id=identityOf(m);
+   if(_pin&&id!==_pin&&!allowChange){showIdentityBlock(id);return false;}
+   setPin(id);ME=m;document.getElementById("login").style.display="none";return true;}}catch(e){}
  document.getElementById("login").style.display="flex";return false;}
 async function doLogin(){setLoading(true);try{const u=document.getElementById("lu").value.trim(),pw=document.getElementById("lp").value;
  const r=await fetch("/api/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({user:u,password:pw})});
- if(r.ok){document.getElementById("login").style.display="none";await checkAuth();await load();
+ if(r.ok){document.getElementById("login").style.display="none";await checkAuth(true);await load();
   _auditSuppress=true;auditEvent("تسجيل دخول",ME?ME.user:u,"دخول إلى المنشأة "+((ME&&ME.company&&ME.company.name)||""),"تسجيل دخول ناجح");
   _auditBaseline=auditSnapshot();_auditSuppress=false;save();applyHash();render();toast("تم تسجيل الدخول");}
  else document.getElementById("lerr").textContent="اسم المستخدم أو كلمة المرور غير صحيحة";
  }finally{setLoading(false);}}
-async function logout(){try{localStorage.removeItem(lsKey());}catch(e){}await fetch("/api/logout",{method:"POST"});location.reload();}
+async function logout(){try{localStorage.removeItem(lsKey());}catch(e){}setPin(null);await fetch("/api/logout",{method:"POST"});location.reload();}
 function changePassword(){
  openModal(`<h3>تغيير كلمة المرور</h3>
  <div class="f"><label>كلمة المرور الحالية <span class="req">*</span></label><input id="cp_cur" type="password" autocomplete="current-password"></div>
@@ -5894,7 +5935,7 @@ function saveHrSettings(){
 async function switchCompany(cid){
  const r=await fetch("/api/switch-company",{method:"POST",
   headers:{"Content-Type":"application/json"},body:JSON.stringify({companyId:cid})});
- if(r.ok){await checkAuth();await load();closeModal();view="dash";render();}
+ if(r.ok){await checkAuth(true);await load();closeModal();view="dash";render();}
  else alert("تعذر التبديل بين المنشآت");}
 let COMPANIES=null;
 async function renewCompany(id){

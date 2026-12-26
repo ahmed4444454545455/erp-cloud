@@ -1367,11 +1367,22 @@ class H(BaseHTTPRequestHandler):
         return host_company(self.headers.get("Host") or "")
 
     def cookie_token(self):
+        # Cookie renamed (erp_session): old duplicate "session" cookies
+        # left by earlier versions/domains are ignored completely, so
+        # they can never flip the signed-in user. If the browser ever
+        # sends two DIFFERENT erp_session values, refuse the session
+        # instead of silently picking one (which looked like the user
+        # switching by itself).
+        vals = []
         for part in (self.headers.get("Cookie") or "").split(";"):
             part = part.strip()
-            if part.startswith("session="):
-                return part[8:]
-        return ""
+            if part.startswith("erp_session="):
+                v = part[len("erp_session="):]
+                if v and v not in vals:
+                    vals.append(v)
+        if len(vals) != 1:
+            return ""
+        return vals[0]
 
     def _is_https(self):
         return self.headers.get("X-Forwarded-Proto") == "https" or \
@@ -1379,17 +1390,17 @@ class H(BaseHTTPRequestHandler):
 
     def session_cookie(self, token, max_age=604800):
         secure = "; Secure" if self._is_https() else ""
-        return (f"session={token}; HttpOnly; Path=/; Max-Age={max_age}; "
+        return (f"erp_session={token}; HttpOnly; Path=/; Max-Age={max_age}; "
                 f"SameSite=Lax" + secure)
 
     def session_user(self):
-        for part in (self.headers.get("Cookie") or "").split(";"):
-            part = part.strip()
-            if part.startswith("session="):
-                parsed = token_user(part[8:])
+        tok = self.cookie_token()
+        if tok:
+            if True:
+                parsed = token_user(tok)
                 if not parsed:
                     return None
-                if token_revoked(part[8:]):
+                if token_revoked(tok):
                     return None  # logged out / superseded session
                 username, company_id, iat = parsed
                 comp, sub = self.host_tenant()
@@ -1655,6 +1666,17 @@ class H(BaseHTTPRequestHandler):
         if not self.authed():
             return self.send_bytes(401, b'{"error":"login required"}')
         me = self.session_user()
+        # Identity pin: an open tab sends the identity it signed in
+        # with. If the shared browser cookie now belongs to another
+        # user/company (signed in from another tab), refuse the write
+        # instead of silently saving under the other user.
+        _pin = (self.headers.get("X-ERP-Identity") or "").strip()
+        if _pin and _pin != "%s@%s" % (
+                me["username"], me.get("companyId", DEFAULT_COMPANY_ID)):
+            return self.send_json(409, {
+                "error": "identity_changed",
+                "message": "تغيّر المستخدم المسجل في هذا المتصفح"})
+
         if p == "/api/change-password":
             d = self.body_json()
             pw = str(d.get("password", ""))
