@@ -344,6 +344,102 @@ header{position:sticky;top:0;z-index:200}
 .panel .list-tools{position:sticky;top:calc(var(--hdrH,57px) + var(--modH,0px) + var(--ctrlH,0px));z-index:75;background:#fff;padding-top:8px}
 .record-head{position:sticky;top:var(--hdrH,60px);z-index:85}
 @media print{header,.module-bar,.control-bar,.list-tools,.record-head{position:static!important;box-shadow:none}}
+
+/* ===== clean sticky layers: header + module bar ONLY =====
+   Four stacked sticky bars (header/module/control/search) piled up,
+   overlapped when a bar wrapped to two rows, and hid menus behind
+   the next bar. Now: header sticks at top, module bar sticks right
+   below it, everything else scrolls normally. Dropdowns sit in the
+   top layer and no ancestor clips them. */
+header{position:sticky;top:0;z-index:300;flex-wrap:nowrap;overflow:visible}
+header h1{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.layout,main,.panel,.box,.module-bar,.control-bar,.list-tools,.record-head{overflow:visible}
+.module-bar{position:sticky;top:var(--hdrH,57px);z-index:290}
+.panel>.control-bar,#main>.control-bar,.panel .list-tools{position:static;box-shadow:none}
+.record-head{position:sticky;top:var(--hdrH,60px);z-index:280}
+.dd{position:relative}
+.dd.open{z-index:400}
+.dd-menu{z-index:400}
+header .dd-menu,.user-menu{z-index:500}
+@media(max-width:760px){header{flex-wrap:wrap}}
+@media print{header,.module-bar,.record-head{position:static!important}}
+
+/* ===== compact header/filters: essentials in far less height =====
+   Header + module bar stay sticky (only two layers); title/new/search
+   share one row inside list panels; chips scroll inline, never wrap. */
+header{padding:5px 14px;gap:8px;min-height:44px}
+header h1{font-size:16px}
+header .btn.sm{min-height:34px;padding:5px 11px;font-size:13px;border-radius:9px}
+#appName{padding:2px 10px;font-size:12.5px}
+main{padding:12px 18px 28px}
+main>h2{display:inline-block;vertical-align:middle;font-size:19px;margin:0;line-height:1.25}
+.screen-crumb{display:inline-flex;vertical-align:middle;margin:0;margin-inline-start:12px;font-size:12.5px;gap:5px}
+.screen-crumb button{font-size:12.5px;padding:1px 3px}
+.module-bar{padding:5px 7px;gap:5px;margin:8px 0 10px;border-radius:11px}
+/* uxSweep tags the module bar .control-bar too; keep it sticky+compact */
+#main>.module-bar{position:sticky;top:var(--hdrH,44px);z-index:290;padding:5px 7px;margin:8px 0 10px}
+.module-bar .btn{min-height:33px;padding:5px 12px;font-size:13.5px;border-radius:9px}
+.panel{padding:13px 15px;margin-bottom:12px;border-radius:13px;
+ display:flex;flex-wrap:wrap;align-items:center;column-gap:10px}
+.panel>*{flex:1 1 100%;min-width:0}
+.panel>.bar{flex:1 1 auto;margin:0;padding:0;border:0}
+.panel>button,.panel>.btn{flex:0 1 auto}
+.panel>.list-tools{flex:1 1 300px;margin:0;padding:0;border:0}
+.panel>.filter-chips{flex:1 1 100%}
+.panel>.bar>h3,.panel>h3{font-size:16.5px}
+.bar{gap:6px;margin-bottom:9px}
+.btn{min-height:37px;padding:7px 15px;font-size:14px;border-radius:10px}
+.btn.sm{min-height:33px;padding:5px 12px;font-size:13px}
+.list-tools{gap:6px}
+.list-tools input[type=search]{flex:1 1 170px;max-width:300px;min-width:130px}
+.list-tools input,.list-tools select{min-height:34px;padding:5px 9px;font-size:13.5px;border-radius:9px}
+.list-tools label{font-size:12.5px;gap:4px}
+.list-tools .lt-count{font-size:12.5px}
+.list-tools .lt-more{flex:0 1 auto}
+.list-tools .lt-more[open]{flex-basis:100%}
+.list-tools .lt-more>summary{padding:2px;font-size:13px}
+.list-tools .lt-more .lt-more-body{padding-top:6px;gap:6px}
+.filter-chips{flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;gap:6px;
+ margin:8px 0 9px;padding-bottom:3px;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+.filter-chips::-webkit-scrollbar{display:none}
+.chip{flex:0 0 auto;white-space:nowrap;min-height:29px;padding:3px 12px;font-size:12.5px}
+.view-toggle button{min-height:31px;padding:4px 11px;font-size:13px}
+.kpi-strip{gap:6px;margin:0 0 9px}
+.kpi{padding:4px 12px;font-size:13px;border-radius:10px}
+.kpi b{font-size:15px}
+.bar.panel{padding:7px 11px!important;margin-bottom:10px}
+details.more-box{margin-bottom:10px}
+details.more-box>summary{min-height:33px;padding:5px 13px;font-size:13.5px}
+.record-head{padding:8px 32px}
+.status-ribbon{padding:6px 32px;margin-bottom:14px}
+.status-ribbon .step{padding:2px 10px;font-size:12.5px}
+th,td{padding:9px 11px}
+.apps{gap:11px;margin-bottom:12px}
+.app-card{min-height:104px;padding:18px 8px 13px}
+.app-card svg{width:37px;height:37px;margin-bottom:8px}
+@media(max-width:760px){
+ header{flex-wrap:nowrap;padding:5px 8px;gap:6px;min-height:42px}
+ header h1{font-size:14.5px}
+ #appName{display:none}
+ #cmdBtn{font-size:0;padding:5px 9px}
+ header .btn.sm{min-height:34px;padding:5px 9px}
+ main{padding:9px 9px 24px}
+ main>h2{font-size:17px}
+ .screen-crumb{margin-inline-start:8px;font-size:12px}
+ .module-bar{padding:4px 5px;gap:4px;margin:7px 0 8px}
+ .module-bar .btn{min-height:32px;padding:4px 9px;font-size:13px}
+ .panel{padding:11px 11px;margin-bottom:10px;column-gap:7px}
+ .panel>.bar{flex:1 1 100%}
+ .panel>.list-tools{flex:1 1 100%;margin-top:7px}
+ .btn{min-height:39px}.btn.sm{min-height:35px}
+ .list-tools input[type=search]{flex:1 1 130px;min-width:110px;max-width:none}
+ .list-tools input[type=date]{width:132px}
+ .list-tools input,.list-tools select{font-size:16px;min-height:36px}
+ .record-head{padding:8px 16px}
+ .status-ribbon{padding:6px 16px}
+ .app-card{min-height:88px;padding:13px 3px 10px}
+}
+@media print{header,.module-bar,.record-head{position:static!important}}
 </style>
 </head>
 <body>
@@ -9188,12 +9284,13 @@ validateOp=function(id){
    إغلاق/إلغاء are dropped there because رجوع does the same job. */
 function _hdrH(){const h=document.querySelector("header");
  const st=document.documentElement.style;
- st.setProperty("--hdrH",(h?h.offsetHeight:60)+"px");
+ st.setProperty("--hdrH",(h?Math.ceil(h.getBoundingClientRect().height):60)+"px");
  const mb=document.querySelector("#main .module-bar");
- st.setProperty("--modH",(mb?mb.offsetHeight+16:0)+"px");
- const cb=document.querySelector("#main .panel > .control-bar, #main > .control-bar");
- st.setProperty("--ctrlH",(cb?cb.offsetHeight+16:0)+"px");}
+ st.setProperty("--modH",(mb?Math.ceil(mb.getBoundingClientRect().height):0)+"px");
+ st.setProperty("--ctrlH","0px");}
 window.addEventListener("resize",_hdrH);
+if(window.ResizeObserver){const _ro=new ResizeObserver(()=>_hdrH());
+ const _h=document.querySelector("header");if(_h)_ro.observe(_h);}
 function enhanceRecordHead(){
  _hdrH();
  const box=document.getElementById("box");
