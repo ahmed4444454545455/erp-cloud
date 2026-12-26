@@ -237,6 +237,46 @@ details.more-box .more-body{display:grid;grid-template-columns:1fr 1fr;gap:6px 1
 .list-tools .lt-more .lt-more-body{display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding-top:9px}
 .card .sub{display:none}
 @media print{details.more-box,.lt-more{display:none!important}}
+
+/* ===== Odoo-inspired UX (own touch): calm sheet, one primary ===== */
+body{background:#edf0f3}
+main{max-width:1360px;padding:26px 28px 44px}
+.panel,.box{background:#fff;border-color:#dde3e9;border-radius:14px;box-shadow:0 8px 28px rgba(28,39,51,.07)}
+.panel{padding:22px 24px}
+.modal{max-width:1240px;padding:24px}
+.box{max-width:1180px;margin:0 auto;padding:28px 32px}
+.record-head{margin:-28px -32px 0;padding:14px 32px;border-radius:14px 14px 0 0;box-shadow:none;background:#fff}
+.btn{box-shadow:none}.btn:hover{transform:none;box-shadow:none}
+.btn.ghost,.btn.sec.ghost{background:transparent;border-color:transparent;color:#33414f}
+.btn.ghost:hover,.btn.sec.ghost:hover{background:#eef2f5;border-color:transparent;color:#17212b}
+.btn.primary-action{background:#0e7c66;color:#fff;border:1px solid #0e7c66}
+.control-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;background:#fff;border-bottom:1px solid #e6ebef;padding:0 0 14px;margin-bottom:16px}
+.panel>.control-bar{margin:-4px -4px 16px;padding:0 4px 14px}
+.list-tools{background:transparent;border:0;border-radius:0;padding:0 0 12px;border-bottom:1px solid #edf0f3}
+.status-ribbon{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0 -32px 22px;padding:10px 32px;background:#f7f9fa;border-bottom:1px solid #e6ebef}
+.status-ribbon .step{font-size:13px;font-weight:700;color:#8a97a3;padding:4px 12px;border-radius:20px}
+.status-ribbon .step.on{background:#0e7c66;color:#fff}
+.status-ribbon .step.done{color:#0e7c66;background:#e6f2ef}
+.status-ribbon .sep{color:#c2ccd4}
+.record-tabs{display:flex;gap:4px;border-bottom:1px solid #dde3e9;margin:24px 0 0}
+.record-tabs button{background:none;border:0;border-bottom:3px solid transparent;padding:10px 18px;font-size:15px;font-weight:700;color:#5b6a77;cursor:pointer}
+.record-tabs button.on{color:#0e7c66;border-bottom-color:#0e7c66}
+#gfChatter{box-shadow:none;border:0;border-radius:0;padding:20px 4px;margin:0}
+details.more-box>summary{background:transparent;border:0;border-bottom:3px solid transparent;border-radius:0;padding:9px 14px;color:#5b6a77}
+details.more-box[open]>summary{background:transparent;color:#0e7c66;border-bottom-color:#0e7c66}
+.box .f input,.box .f select,.box .f textarea{border:0;border-bottom:1px solid #d5dde4;border-radius:0;background:transparent;padding-inline:2px}
+.box .f input:hover,.box .f select:hover,.box .f textarea:hover{border-bottom-color:#8a97a3}
+.box .f input:focus,.box .f select:focus,.box .f textarea:focus{outline:0;border-bottom:2px solid #0e7c66}
+.box td input,.box td select{border:0;border-bottom:1px solid transparent;border-radius:0;background:transparent}
+.box td input:hover,.box td select:hover{border-bottom-color:#d5dde4}
+.box td input:focus,.box td select:focus{outline:0;border-bottom:2px solid #0e7c66}
+.empty{background:transparent;border:0;color:#8a97a3;padding:38px 20px;font-size:15px}
+.empty::before{content:"○";display:block;font-size:34px;line-height:1;margin-bottom:10px;color:#c2ccd4}
+.grid2{gap:8px 28px}.f{margin-bottom:18px}
+th{background:#fff;border-bottom:2px solid #e6ebef}
+tbody tr:nth-child(even) td{background:#fff}
+@media(max-width:760px){main{padding:14px 10px 30px}.modal{padding:10px}.box{padding:18px 16px}.record-head{margin:-18px -16px 0;padding:11px 16px}.status-ribbon{margin:0 -16px 18px;padding:9px 16px}.panel{padding:16px}}
+@media print{.status-ribbon,.record-tabs{display:none!important}.box{box-shadow:none;max-width:none}}
 </style>
 </head>
 <body>
@@ -1838,63 +1878,9 @@ function inventoryAccountsBalance(to){
  let bal=0;for(const a of accs)if(a)bal+=accountBalance(S,a,"",to).bal;
  return Math.round(bal*100)/100;}
 function vDash(){
- const pl=profitLoss(S,dashFrom,dashTo);
- const dt=dashboardTotals(dashFrom,dashTo);
- const cashBal=accountBalance(S,da("cash"),"",dashTo).bal;
- const bankBal=accountBalance(S,da("bank"),"",dashTo).bal;
- const past=dashTo&&dashTo<today();
- const invVal=invValue(),invAcc=inventoryAccountsBalance(dashTo);
- const invBal=past?invAcc:invVal;
- const vat=vatReport(S,dashFrom,dashTo);
- const recv=outstandingAsOf("sales",dashTo),pay=outstandingAsOf("purch",dashTo);
- const alive=a=>(a||[]).filter(x=>!x.archived).length;
- const money=v=>fmt(v)+' <small>'+cur()+'</small>';
- const card=(t,v,sub,go,mod)=>`<div class="card"${go&&(!mod||can(mod,"view"))?` onclick="${go}" title="فتح"`:''}>
-  <div class="t">${t}</div><div class="v num">${v}</div>${sub?`<div class="sub">${sub}</div>`:""}</div>`;
- const neg=v=>v<-0.005?' class="neg"':"";
- $ ("#main").innerHTML=`<h2>الرئيسية <span class="badge">${fmtDate(today())}</span></h2>
+ $("#main").innerHTML=`<h2>الرئيسية</h2>
  <div class="apps">${NAV.filter(([k])=>k!=="dash"&&can(k,"view")).map(([k,t])=>
-  `<button class="app-card" onclick="go('${k}')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${ICONS[k]}</svg>${t}</button>`).join("")}</div>
- ${periodBar("dash",dashFrom,dashTo)}
- ${overdraftBanner()}
- <h3 class="dash-sec">مؤشرات الفترة</h3>
- <div class="dash-grid">
-  ${card("المبيعات",money(dt.sales),"فواتير مرحّلة بدون ضريبة · شاملة نقطة البيع",
-    "accDocKind='فاتورة';view='acc';accTab='invoices';render()","acc")}
-  ${card("المشتريات",money(dt.purchases),"فواتير موردين مرحّلة بدون ضريبة",
-    "accDocKind='فاتورة';view='acc';accTab='bills';render()","acc")}
-  ${card(pl.profit<0?"صافي الخسارة":"صافي الربح",money(Math.abs(pl.profit)),
-    "إيرادات "+fmt(pl.rev)+" · مصروفات "+fmt(pl.exp),
-    "view='acc';accTab='reports';repKind='pl';render()","acc")}
-  ${card(vat.net<0?"ضريبة قابلة للاسترداد":"ضريبة مستحقة",money(Math.abs(vat.net)),
-    "مخرجات "+fmt(vat.output)+" · مدخلات "+fmt(vat.input),
-    "view='acc';accTab='tax';render()","acc")}
- </div>
- <h3 class="dash-sec">الأرصدة${dashTo?" حتى "+fmtDate(dashTo):" الحالية"}</h3>
- <div class="dash-grid">
-  ${card("النقدية والبنك",money(cashBal+bankBal),
-    `<span${neg(cashBal)}>الصندوق ${fmt(cashBal)}</span> · <span${neg(bankBal)}>البنك ${fmt(bankBal)}</span>`,
-    "view='acc';accTab='bank';bankKind='';render()","acc")}
-  ${card("قيمة المخزون",money(invBal),
-    past?"رصيد حسابات المخزون في الميزانية"
-     :(Math.abs(invVal-invAcc)>0.01?"حساب المخزون "+fmt(invAcc)+" — يوجد فرق":"مطابقة لحساب المخزون"),
-    "view='inv';invTab='reports';repSel.inv='valuation';render()","inv")}
-  ${card("ذمم العملاء",money(recv.total),
-    recv.overdue?`<span class="neg">متأخرة: ${recv.overdue} فاتورة</span>`:"لا فواتير متأخرة",
-    "accDocKind='فاتورة';view='acc';accTab='invoices';render()","acc")}
-  ${card("ذمم الموردون",money(pay.total),
-    pay.overdue?`<span class="neg">متأخرة: ${pay.overdue} فاتورة</span>`:"لا فواتير متأخرة",
-    "accDocKind='فاتورة';view='acc';accTab='bills';render()","acc")}
- </div>
- <h3 class="dash-sec">البيانات الحالية</h3>
- <div class="dash-grid">
-  ${card("المنتجات",alive(S.items),"","view='inv';invTab='products';render()","inv")}
-  ${card("العملاء",alive(S.customers),"","view='sales';salesTab='customers';salesCustView='customers';render()","sales")}
-  ${card("الموردون",alive(S.suppliers),"","view='purch';purchTab='vendors';purchVendView='vendors';render()","purch")}
-  ${card("الموظفون النشطون",(S.employees||[]).filter(e=>e.active!==false&&!e.archived).length,"",
-    "view='hr';hrTab='employees';render()","hr")}
- </div>
-`;
+  `<button class="app-card" onclick="go('${k}')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${ICONS[k]}</svg>${t}</button>`).join("")}</div>`;
 }
 
 
@@ -2455,23 +2441,11 @@ function journalCard(title,journal,docsKind){
  <button class="btn sec sm" onclick="accTab='${tab}';render()">فتح</button></div>`;
 }
 function accDash(){
- const vat=vatReport(S),bs=balanceSheet(S);
- const overdue=[...S.sales.filter(d=>isOverdueDoc(S,"sales",d)),
-  ...S.purch.filter(d=>isOverdueDoc(S,"purch",d))].length;
- $("#accBody").innerHTML=`${overdraftBanner()}
- <div class="cards">
-  ${journalCard("المبيعات","مبيعات","sales")}
-  ${journalCard("المشتريات","مشتريات","purch")}
-  ${journalCard("البنك","بنك")}
-  ${journalCard("الصندوق","صندوق")}
- </div>
- <div class="cards">
-  <div class="card"><div class="t">ضريبة مستحقة صافية</div><div class="v num">${fmt(vat.net)} <small>${cur()}</small></div></div>
-  <div class="card"><div class="t">فواتير متأخرة</div><div class="v num">${overdue}</div></div>
-  <div class="card"><div class="t">إجمالي الأصول</div><div class="v num">${fmt(bs.assets)} <small>${cur()}</small></div></div>
-  <div class="card"><div class="t">صافي الربح</div><div class="v num">${fmt(bs.profit)} <small>${cur()}</small></div></div>
- </div>
-`;
+ const items=[["invoices","فواتير العملاء"],["bills","فواتير الموردين"],
+  ["payments","الدفعات"],["customers","العملاء"],["vendors","الموردون"],
+  ["entries","القيود اليومية"],["bank","البنك والصندوق"],["reports","التقارير"]];
+ $("#accBody").innerHTML=`<div class="apps">${items.map(([k,t])=>
+  `<button class="app-card" onclick="accTab='${k}';render()">${t}</button>`).join("")}</div>`;
 }
 function accDocs(kind){
  const m=DOCMETA[kind],credit=accDocKind==="إشعار دائن";
@@ -9321,6 +9295,63 @@ function declutterAll(){
 let _declTimer=null;
 new MutationObserver(()=>{clearTimeout(_declTimer);
  _declTimer=setTimeout(()=>{try{declutterAll();}catch(e){}},90);})
+ .observe(document.body,{childList:true,subtree:true});
+
+
+/* ===== Odoo-inspired UX sweep: one primary, ghost secondary,
+   status ribbon, document/history tabs, unified control bars ===== */
+const _WORKFLOW=/حفظ|ترحيل|تأكيد|اعتماد|تسجيل دفعة|إنشاء فاتورة|إنشاء أمر|استلام|تسليم|إنتاج|فتح جلسة|إغلاق جلسة|صرف|دفع|إرسال|بدء|إنهاء|تحقق|إتمام/;
+function _primaryIn(bar,preferNew){
+ const btns=[...bar.querySelectorAll(":scope > button.btn, :scope > .dd > button.btn")]
+  .filter(b=>b.style.display!=="none"&&!b.closest(".dd-menu"));
+ if(!btns.length)return;
+ let primary=btns.find(b=>b.dataset.uxPrimary==="1");
+ if(!primary){
+  const news=btns.find(b=>/^\+\s*جديد/.test(b.textContent.trim()));
+  const work=btns.find(b=>_WORKFLOW.test(b.textContent.trim())&&!/رجوع/.test(b.textContent.trim()));
+  primary=preferNew?(news||work||btns.find(b=>!b.classList.contains("sec")&&!b.classList.contains("danger"))||btns[0])
+                   :(work||news||btns.find(b=>!b.classList.contains("sec")&&!b.classList.contains("danger"))||btns[0]);
+  if(primary)primary.dataset.uxPrimary="1";}
+ btns.forEach(b=>{
+  if(b===primary){b.classList.remove("sec","ghost");b.classList.add("primary-action");}
+  else if(!b.classList.contains("danger")){b.classList.add("sec","ghost");b.classList.remove("primary-action");}});}
+function _statusRibbon(box){
+ const head=box.querySelector(":scope > .record-head");
+ if(!head||box.querySelector(":scope > .status-ribbon"))return;
+ const badge=head.querySelector("h3 .badge");if(!badge)return;
+ const t=badge.textContent.trim();
+ let steps=null,cur=0;
+ if(/مسودة|عرض سعر|طلب عرض/.test(t)){steps=["مسودة","مؤكد","مرحّل"];cur=0;}
+ else if(/مؤكد|مرسل|قيد|جزئي|معلّق|بانتظار/.test(t)){steps=["مسودة","مؤكد","مرحّل"];cur=1;}
+ else if(/مرحّل|مفوترة|مدفوعة|مكتمل|مستلم|مسلّم|معتمد/.test(t)){steps=["مسودة","مؤكد","مرحّل"];cur=2;}
+ else if(/ملغ|مرفوض/.test(t)){steps=["مسودة","ملغي"];cur=1;}
+ const rib=document.createElement("div");rib.className="status-ribbon";
+ if(steps)rib.innerHTML=steps.map((x,i)=>
+  `${i?'<span class="sep">‹</span>':""}<span class="step ${i<cur?"done":i===cur?"on":""}">${x}</span>`).join("");
+ badge.remove();rib.appendChild(badge);head.after(rib);colorizeBadges(rib);}
+function _recordTabs(box){
+ const ch=box.querySelector("#gfChatter");
+ if(!ch||box.querySelector(":scope > .record-tabs"))return;
+ const det=ch.closest("details.more-box");
+ if(det){det.before(ch);det.remove();}
+ const tabs=document.createElement("div");tabs.className="record-tabs";
+ tabs.innerHTML=`<button type="button" class="on">المستند</button><button type="button">السجل</button>`;
+ ch.before(tabs);ch.style.display="none";
+ const[docBtn,histBtn]=tabs.children;
+ docBtn.onclick=()=>{docBtn.classList.add("on");histBtn.classList.remove("on");ch.style.display="none";};
+ histBtn.onclick=()=>{histBtn.classList.add("on");docBtn.classList.remove("on");ch.style.display="";};}
+function uxSweep(){
+ const main=document.getElementById("main"),box=document.getElementById("box");
+ [main,box].forEach(root=>{if(!root)return;
+  root.querySelectorAll(".panel > .bar, :scope > .bar").forEach(bar=>{
+   bar.classList.add("control-bar");_primaryIn(bar,true);});});
+ if(box&&box.children.length){
+  const acts=box.querySelector(".record-head .acts");
+  if(acts)_primaryIn(acts,false);
+  _statusRibbon(box);_recordTabs(box);}}
+let _uxTimer=null;
+new MutationObserver(()=>{clearTimeout(_uxTimer);
+ _uxTimer=setTimeout(()=>{try{uxSweep();}catch(e){}},130);})
  .observe(document.body,{childList:true,subtree:true});
 
 setLoading(true);checkAuth().then(async ok=>{if(ok){await load();applyHash();render();}}).finally(()=>setLoading(false));
